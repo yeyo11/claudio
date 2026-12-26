@@ -107,6 +107,14 @@ test("the owner invites and changes each member's role; their own and nobody's w
   assert.ok(!html.includes('people-leave'), 'the owner cannot leave');
 });
 
+test("a member's devices that this device holds as revoked are counted beside their devices", async () => {
+  const ana = member(ANA, 'Ana', 'member');
+  const revoked = { ...ana, devices: [...ana.devices, { device: `${ANA.slice(0, 63)}1`, name: 'PC-lost', revoked: true }] };
+  const html = await tab(status(), [shared({ members: [member(ME, 'Yeyo', 'owner', true), revoked] })]);
+  assert.match(html, /2 devices · 1 revoked and shut out/);
+  assert.ok(!(await tab(status(), [shared()])).includes('revoked and shut out'), 'nothing is said while no device is revoked');
+});
+
 test('a member reads the list and the rule, and may leave', async () => {
   const theirs = members.map((m) => ({ ...m, me: m.person === ANA }));
   const html = await tab(status(), [shared({ role: 'member', members: theirs })]);
@@ -272,11 +280,11 @@ test("an owner's device without the person key joined with the owner's ticket an
   assert.match(refusal, /holds your personal key, or it is your last device/);
 });
 
-test("the owner's ticket says an older Claudio cannot read it, and that other members do not shut out a revoked device of the owner", async () => {
+test("the owner's ticket says an older Claudio cannot read it, and that only members on an older one still let a revoked device of the owner write", async () => {
   const wrap = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{node}</TooltipProvider></QueryClientProvider>);
   for (const [lang, older, revoked] of [
-    ['en', /needs this version of Claudio or a newer one/, /not yet by the other members(&#x27;|') devices/],
-    ['es', /necesita esta versión de Claudio o una más reciente/, /todavía no para los de los demás miembros/],
+    ['en', /needs this version of Claudio or a newer one/, /shut out by every member(&#x27;|')s device on this version of Claudio or a newer one.*A member on an older version still lets it write as you/],
+    ['es', /necesita esta versión de Claudio o una más reciente/, /queda fuera en los dispositivos de todos los miembros con esta versión.*Un miembro con una versión más antigua aún le deja escribir como tú/],
   ] as const) {
     await i18n.changeLanguage(lang);
     const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);

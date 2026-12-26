@@ -1370,7 +1370,7 @@ export class SharedProjects {
       role: m.role,
       addedAt: isoTime(m.addedMs),
       removedAt: m.removedMs === null ? null : isoTime(m.removedMs),
-      devices: m.devices.map((d) => ({ device: d.device, name: d.name })),
+      devices: m.devices.map((d) => ({ device: d.device, name: d.name, ...(d.revoked ? { revoked: true } : {}) })),
       me: m.person === me,
     }));
     return {

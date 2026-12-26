@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -226,10 +226,13 @@ they came in.
   - if it carries a chat, it does not set Done (`item.set status done`, an `item.move` to `done`, or
     an `item.create` with that status) nor an intake, nor writes or approves a memory entry;
   - an `item.create` is allowed by the [intake policy](#the-intake-policy) at that entry, and an
-    `entry.approve` comes from an approver of the approval rule there.
+    `entry.approve` comes from an approver of the approval rule there;
+  - if its person revoked its device and this device holds that revocation, the op is within the
+    head the revocation records, or at most 1,024 ops past it with a clock before the revocation's
+    ([Replicated device revocations](#replicated-device-revocations)).
 - **Kept and excluded, never dropped.** An authentic op that fails is kept in the log and in the
   heads, and left out of the projection (`excluded`, with a reason: `not-a-member`,
-  `after-removal`, `viewer`, `done-by-a-chat`, `intake-by-a-chat`, `intake-agents`,
+  `after-removal`, `after-revocation`, `viewer`, `done-by-a-chat`, `intake-by-a-chat`, `intake-agents`,
   `intake-closed`, `memory-by-a-chat`, `approval-by-a-chat`, `not-an-approver`). An op that names a membership entry not held yet is
   `waiting` until it arrives. Any new membership entry rebuilds the projection from every op.
 - **Fields** are last-writer-wins on `(at, device id, op id)`, and every write is kept as the item's
@@ -284,6 +287,7 @@ replicas once every pair has met.
   <project id>/                 0700
     meta.json                   0600  remote, peers from the invite, the clock: this device's, not replicated
     members.log                 0600  membership entries, appended
+    revocations.json            0600  members' device revocations held (records, checked again at start)
     ops/                        0700
       <device id>.log           0600  that device's ops, appended in seq order
     sync.json                   0600  the sync layer's state (below): this device's, not replicated
@@ -350,11 +354,13 @@ owner's person key signed, since `project.join` compares the invitee with this d
 the device's first op, its certificate, is refused everywhere if another key signed it. A device the
 person revoked joins nothing (`not-enrolled`: the daemon gives the project methods no identity for a
 revoked device that knows it is revoked), whatever ticket it holds. **What shuts out a revoked device
-of the owner is the owner's own devices only**: the person's other devices that hold the revocation
-refuse its live sessions and leave it out of the audience they seal to. Another member's daemon does
-not know of it (revocations are not replicated in the project, [Limits](#limits)): it admits the
-device live, counts its ops with the owner's role, and seals git batches to it. A device that has not
-heard of its revocation, or a modified daemon, can still join with the owner's ticket. The invitee's
+of the owner is every member's daemon that replicates revocations**: the person's devices publish
+the revocation into the project, and each member's daemon of this version or later refuses the
+device's live sessions, leaves out what it wrote after the revocation's head, and seals nothing more
+to it ([Replicated device revocations](#replicated-device-revocations)). A member's daemon of 0.26.1
+does not: it admits the device live, counts its ops with the owner's role and seals git batches to
+it ([Limits](#limits)). A device that has not heard of its revocation, or a modified daemon, can
+still join with the owner's ticket; what it writes then counts only on those older daemons. The invitee's
 person id reaches the owner out of band (the core shows it); how is the next round's.
 
 ## The JSON-RPC API
@@ -372,9 +378,9 @@ device is locked; writes need it enrolled (`locked`, `not-enrolled` otherwise).
 | `project.leave` | `project` | `{project}`: this device forgets the project (its files, its refs' repository, its sync state) after any round of it, and every live session is checked again. An owner's device leaves only when it does not hold the person key and another device of the owner that this device's person list does not hold as revoked is in the project (its ops are here, or it issued the ticket this device joined with); `forbidden` otherwise |
 | `project.append` | `project`, `ops: [{type, …}]`, `chat?` | `{ops: [{type, op?, item?, entry?}], hash}` |
 | `project.state` | `project` | `{project, name, owner, role, members, policy, approval, heads, hash, items, channel, messages, milestones, intake, memory, counts}`, below |
-| `project.members` | `project` | `{project, owner, head, members: [{person, name, role, addedMs, removedMs, devices}], entries, offChain}` |
+| `project.members` | `project` | `{project, owner, head, members: [{person, name, role, addedMs, removedMs, devices: [{device, name, seq, revoked}]}], entries, offChain}`; `revoked`: the member revoked that device and this daemon enforces it |
 | `project.log` | `project`, `device?`, `item?`, `afterSeq?`, `limit?` (500, at most 10,000) | `{project, ops: [op with status and reason], more, heads, history}`; `history` is the item's writes when `item` is named |
-| `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
+| `project.sync` | `project` | one round of the git refs now, after any round running: `{project, refs, batches, unreadable, bad, ops, entries, refused, pushed, rerooted, sealedTo, revocations, revocationsRefused, revocationsPushed, tip, hash}`; `no-remote`, `bad-remote`, `git-failed` |
 | `project.syncStatus` | `project` | `{project, remote, live: [{device, person, name, sinceMs, dialledUs}], git: {tip, sealedTo, known, last}}`; `last` is the last round since the daemon started, `{atMs, ok, report}` |
 | `project.signal` | `project`, `payload` (at most 16 KiB), `to?` (a person) | `{devices}`: an ephemeral message of the core's (phase 4's claims) to the live sessions of the project's current members, or of one person's; never logged, never relayed. `forbidden` for a viewer, `not-a-member` once removed ([mesh-coordination.md](mesh-coordination.md)) |
 
@@ -459,6 +465,9 @@ knows of every person who is a member now, viewers included. A device is known f
   checks out and its person is a current member;
 - the invite: the owner's devices that the ticket names, which the owner signed;
 - this person's own device list, without its revoked devices.
+
+A device whose person revoked it, by a record the project holds, is left out whichever way it is
+known ([Replicated device revocations](#replicated-device-revocations)).
 
 `sync.json` keeps the devices learned (at most 1,024 per project) and the refs' state below. It
 holds nothing secret.
@@ -645,6 +654,75 @@ wrote them.
 - **Liveness** is QUIC's. The endpoint's keep-alive and idle timeout, which the heartbeat settings
   set (1 s and 3.5 s), close the session of a peer that went away.
 
+### Replicated device revocations
+
+Built 2026-12-26, as the plan designs it
+([plan](plans/people-projects-mesh.md#replicated-device-revocations)), in `project/revocation.rs`.
+A person revokes a device in their own device list (`devices.revoke`); every member's daemon of a
+shared project the person is in learns it, checks it against the person's key alone, and enforces it.
+
+- **The record.** A device of the person publishes, into each shared project where the person is a
+  member, one record: the person's whole device list (every entry chained and signed by the person
+  key, whose public half is the person id), the publisher's clock in the project, per revoked device
+  the last seq of it the publisher held there (0 when it held none), and the publisher's certificate.
+  The publisher signs the record with its device key. Nothing new is signed by the person key.
+- **Checked by every member** with the person id alone: every entry of the list, the publisher's
+  certificate (the person's, in the list, not revoked by it), the publisher's signature, and that each
+  head names a device the list revokes. A record of someone the project's chain does not name is not
+  kept. A refused record is logged; one a live peer sent costs it a strike.
+- **Enforced.** For a device its person revoked, by a record held for the project:
+  - **live**: its sessions are refused for that project and closed when the record arrives (code 4),
+    its frames there are not heard, and nothing is sent or relayed to it;
+  - **ops**: one past the head the record gives it is kept and excluded (`after-revocation`); one at
+    or below it still counts; a device the publisher never saw (head 0) keeps the removal's window,
+    at most 1,024 ops with a clock before the record's. The op of a revoked device that names its
+    certificate (`device`) still counts, so the log stays whole;
+  - **sealing**: the audience leaves it out, so the next batch and the next roster are sealed
+    without it, and the dial loop stops dialling it.
+- **Order does not matter.** Per person and publisher the larger record is kept (a longer list, then
+  a later clock, then the signature); across publishers a device's head and clock are the largest any
+  record gives it. A record that arrives after the ops it excludes works the projection out again, so
+  every daemon that holds the same records shows the same board. Each of the person's devices that
+  learns the revocation publishes its own record, and publishes again when its list grows, or when
+  it joins a project later (the dial loop's tick looks every second, cheaply).
+- **Live**: a new frame, `Revocations {project, records}`, one record per frame, sent when a session
+  opens and when records new here arrive, only to a peer whose hello announced it reads them: the
+  project hello carries `revocations: 1`, read as a trailing field, so a daemon of 0.26.1 reads the
+  hello as its own and announces nothing.
+- **Refs**: one ref per person whose revocations they are, `refs/claudio/v1r/<project>/<person>` with
+  opaque ids as the device refs, a single commit holding one blob (`claudio-mesh/revocations\n` and
+  the records) sealed to the audience, which already leaves the revoked devices out. The person's
+  devices write it, force-pushed, when the remote lacks a record of theirs this device holds or when
+  the blob this device pushed was sealed to another audience. Every member reads it at each round,
+  before the device refs, so the ops read in the same round are judged under it. A 0.26.1 daemon
+  fetches `refs/claudio/v1/<project>/*` only and never sees it.
+- **Stored** per project in `revocations.json` (0600), beside `meta.json`, and checked again at
+  start before the ops are loaded.
+- **What 0.26.1 still does.** A member's daemon of 0.26.1 keeps today's behaviour: it admits the
+  revoked device, counts its ops, seals to it, and relays its ops to the others, whose daemons leave
+  them out. Its sessions and refs rounds keep working. Its board `hash` differs from a newer daemon's
+  once a revocation excludes an op: boards are equal only between daemons that enforce the same
+  revocations. Mixed versions are a transition; the member updates to be protected.
+- **Tests** (`tests/revocations.rs`, real daemons, loopback, relays off; Jose on A and B, Ana a
+  member):
+  - `a_member_refuses_a_revoked_owner_device_and_its_later_ops_and_seals_nothing_more_to_it`: B is
+    off when A revokes it; Ana holds the revocation live within the second; B comes back unaware and
+    is refused by Ana every time; B's new item, read from B's ref, is kept and excluded on Ana and on
+    A, B's earlier item counts; Ana's next batch is sealed to two devices and B cannot open it; A's
+    and Ana's boards are equal; all of it holds across Ana's restart. Run with every daemon as
+    0.26.1 (`CLAUDIO_MESH_NO_REVOCATIONS=1`), it fails: Ana never learns of it;
+  - `a_member_who_learns_of_the_revocation_late_leaves_out_what_it_counted`: Ana is off at the
+    revocation and A off afterwards; B writes and Ana counts it live; when A comes back, Ana leaves
+    B's item out, closes B's session and her board equals A's;
+  - `a_forged_revocation_is_refused`: a record whose list another key signed under Jose's person id,
+    and a record of a stranger's list naming A, pushed into the namespace sealed to Ana: both
+    refused, A keeps counting;
+  - `a_daemon_of_0_26_1_keeps_syncing_without_the_protection`: Carl's daemon stands in for 0.26.1;
+    it keeps its sessions and its refs round, admits B and counts B's item, and relays it to Ana, who
+    leaves it out.
+  - Unit tests: `revocation.rs` (the cut and its window, six kinds of forgery, the same cuts in any
+    order, the blob), `live.rs` (a 0.26.1 hello and the new one read both ways).
+
 ### Measured
 
 Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`:
@@ -717,17 +795,18 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
   live only (plan §7.3).
 - **Compaction removes nothing from a forge** (spike S2): both hosts serve an unreachable commit by
   id. After a removal the guarantee is the re-keying alone.
-- **Another person's device revocations** are not replicated in the project yet. Their revoked
-  devices stay in the audience, and are admitted live while their person is a member.
-- **A lost or revoked device of the owner keeps acting as the owner on every other member's
-  device.** The owner's own devices refuse it once they hold the revocation; other members' daemons
-  admit it live, count its ops with the owner's role and seal batches to it. With that role it can
-  write items, create them under an owner-only intake policy, and approve shared decisions and memory
-  entries. It cannot change membership, the intake policy or the approval rule, which need the person
-  key. A member's lost device is shut out by removing the member; the owner cannot be removed, so
-  nothing shuts out the owner's. The owner accepts this when handing out the owner's own ticket, and
-  the invite dialog says it. The fix is replicated revocations
-  ([plan](plans/people-projects-mesh.md#replicated-device-revocations)), a format change not built.
+- **A revoked device is shut out only by daemons that replicate revocations** (this version and
+  later, [Replicated device revocations](#replicated-device-revocations)). A member whose daemon is
+  0.26.1 still admits a revoked device live, counts its ops (a lost owner's device keeps the owner's
+  role there: it writes items, creates them under an owner-only intake policy, approves decisions and
+  memory entries) and seals batches to it, until that member updates. The owner's screen does not say
+  yet which members run an older version.
+- **The window of a revocation trusts the revoked device's clock**: up to 1,024 ops past the head
+  the record gives it, with a clock before the record's, still count, as for a removal. A device that
+  keeps its clock back writes that many more.
+- **A device revoked before the revocation reaches a member** writes on there until it does: the
+  revocation travels live from a device of the person that is online, or through the refs at the
+  member's next round.
 - **A sealed blob is read whole into memory**, up to 256 MiB, so a member with push rights can make
   every reader do that.
 - **Roster addresses are hints** that a member gives. The handshake checks the key, not the address.
@@ -838,11 +917,10 @@ a test that fails without its fix: checked by putting each fix back as it was an
 
 **Low, accepted:**
 
-- **Another person's device revocations are not replicated** in the project (plan §7.6b; also under
-  [Not done yet](#not-done-yet)). A stolen device of another member keeps writing through the refs,
-  if it holds git credentials, and through relays, and stays in the audience until its person is
-  removed. This person's own revoked devices are refused live and left out of the audience. Fixing
-  it is the replicated revocations the plan describes: a format change, not a review fix.
+- **Another person's device revocations are replicated** since 2026-12-26
+  ([Replicated device revocations](#replicated-device-revocations)): a member's daemon of this
+  version refuses a stolen device of another member, leaves out its ops past the revocation's head
+  and seals nothing more to it. A member's daemon of 0.26.1 does not, until it updates.
 - **A removed member who keeps push rights on the remote** writes on to their ref. Their ops are
   kept and excluded (plan §7.6c), so they cost disk until compaction. Revoking push rights on the
   forge is part of removing someone.
@@ -855,8 +933,8 @@ a test that fails without its fix: checked by putting each fix back as it was an
   their ref again.
 - **The owner's own ticket cannot be taken back** before it expires: no member entry stands behind
   it to remove. It admits only devices the owner's person key certified. Revoking a device shuts it
-  out of the owner's own devices only: other members' devices still admit it and count its ops as the
-  owner's ([Limits](#limits)).
+  out of the owner's devices and of every member's daemon of this version or later; a member's daemon
+  of 0.26.1 still admits it and counts its ops as the owner's ([Limits](#limits)).
 - **A Claudio of 0.26.1 cannot read the owner's own ticket**: its core knows the roles `member` and
   `viewer` only, so inspecting or joining fails with "a value of the wrong shape". The invite dialog
   says the other device needs this version or a newer one, and a newer core that meets a ticket it
@@ -885,10 +963,8 @@ Its finding 1 is this layer's: policies and approval rules record heads, as remo
 ## Not done yet
 
 - The sync's [limits](#limits), compaction first.
-- **Device revocations** of another person's device are not replicated in the project yet (plan
-  §7.6b): a revoked device's later ops still count while its person is a member, and the owner's
-  revoked devices count on every other member's device for ever. The design is
-  [Replicated device revocations](plans/people-projects-mesh.md#replicated-device-revocations).
+- **Which members run a daemon that does not enforce revocations** (0.26.1) is not shown on the
+  owner's screen, and a project cannot require a minimum version: the owner decides both.
 - **Compaction**, which may later drop ops kept and excluded.
 - **A device that restarts from an old backup** would sign a second op at a seq already held. Peers
   keep the first one they saw and refuse the other, so such a device must not write until it caught

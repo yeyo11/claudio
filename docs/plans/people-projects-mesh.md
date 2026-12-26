@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-16T12:00:00Z
-updated_at: 2026-12-25T18:00:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - plan
     - people
@@ -1275,9 +1275,23 @@ Progress, newest last. Each entry: date, what landed or started, where it runs, 
 
 ## Replicated device revocations
 
-**Status, 2026-12-25: proposed, not built. The owner decides whether to build it, or to keep the
-limit as accepted.** Until then the limit is written where the owner creates the owner's own ticket
-and in [mesh-projects.md, Limits](../mesh-projects.md#limits).
+**Status, 2026-12-26: built, as designed below, on the owner's approval.** What was built and how it
+was tested is [mesh-projects.md, Replicated device revocations](../mesh-projects.md#replicated-device-revocations).
+Three choices the design left open were taken while building it:
+
+- **A device's cut across several records** (each of the person's devices that learns the
+  revocation publishes its own): the largest head and the latest clock any record gives it, so what
+  counts depends on the set of records held, never on their order. Per publisher the larger record
+  is kept (a longer list, then a later clock, then the signature).
+- **The record carries the publisher's certificate**, checked against the list, so a member checks
+  a record that reaches it before the publisher's certificate op does.
+- **The person's devices write the person's ref** in the new namespace (force-pushed, one commit);
+  a device writes it again when the remote lacks a record of its own, so two devices of the person
+  that publish at once converge. The capability is `revocations: 1` in the project hello, and
+  `CLAUDIO_MESH_NO_REVOCATIONS` starts a daemon that stands in for 0.26.1 in the tests.
+
+Work item 6's first half (the People tab marks a member's revoked devices) is built; the owner's
+screen does not say yet which members run an older version (the second question below).
 
 ### The gap
 

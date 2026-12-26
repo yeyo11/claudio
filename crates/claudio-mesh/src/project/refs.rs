@@ -17,6 +17,13 @@
 //!   same checks as any peer's ops ([`crate::daemon::Daemon::project_ingest`]), then writes and
 //!   pushes this device's new batch. Fetching first means a writer seals after it has heard of the
 //!   latest removal the remote holds (plan §7.6b).
+//! - **Revocations** ([`super::revocation`]) travel beside the device refs, under a namespace a
+//!   daemon of 0.26.1 never fetches: one ref per person whose revocations they are,
+//!   `refs/claudio/v1r/<project>/<person>` (opaque ids as below), each a single commit holding one
+//!   blob sealed to the audience, which leaves the revoked devices out. The person's devices write
+//!   it (force-pushed: it carries every record of theirs this device holds, and a device that finds
+//!   records of its own missing from it writes it again); every member's daemon reads it each round,
+//!   before the device refs, so their ops are judged under it.
 //! - **Opaque names.** `<project>` and `<device>` in a ref's name are keyed hashes of the project
 //!   id, and of the project and device ids: a reader of the remote who is not a member learns
 //!   neither id, nor that one device writes to two projects (plan §7.6b). Commit authors, dates and
@@ -41,6 +48,7 @@ use crate::keys::{FORMAT_VERSION, now_ms, pk_from_hex};
 const BATCH_MAGIC: &[u8] = b"claudio-mesh/batch\n";
 const REF_PROJECT_CONTEXT: &str = "claudio-mesh 2026-12-18 ref name of a project";
 const REF_DEVICE_CONTEXT: &str = "claudio-mesh 2026-12-18 ref name of a device in a project";
+const REF_PERSON_CONTEXT: &str = "claudio-mesh 2026-12-26 ref name of a person's revocations in a project";
 /// Rounds in a row that read a ref again because some of its ops could not be taken, before it
 /// counts as read anyway
 pub const MAX_REREADS: u32 = 3;
@@ -101,6 +109,25 @@ pub fn own_ref(project: &str, device: &str) -> String {
     format!("{}/{}", remote_dir(project), device_part(project, device))
 }
 
+/// Where the revocation refs of a project live on the remote: a namespace 0.26.1 never fetches.
+pub fn revocations_remote_dir(project: &str) -> String {
+    format!("refs/claudio/v1r/{}", opaque(REF_PROJECT_CONTEXT, project.as_bytes()))
+}
+
+/// Where this daemon's repository keeps what it fetched of them.
+pub fn revocations_tracking_dir(project: &str) -> String {
+    format!("refs/claudio-remote/v1r/{}", opaque(REF_PROJECT_CONTEXT, project.as_bytes()))
+}
+
+fn person_part(project: &str, person: &str) -> String {
+    opaque(REF_PERSON_CONTEXT, format!("{project}/{person}").as_bytes())
+}
+
+/// The ref of one person's revocations in a project, the same name here and on the remote.
+pub fn revocations_ref(project: &str, person: &str) -> String {
+    format!("{}/{}", revocations_remote_dir(project), person_part(project, person))
+}
+
 /// What a round did, as `project.sync` answers it.
 #[derive(Debug, Default)]
 struct Report {
@@ -116,6 +143,10 @@ struct Report {
     /// This device's ref was missing or behind on the remote, and was pushed again
     repaired: bool,
     sealed_to: usize,
+    /// Revocation records new here, refused, and whether this device wrote its person's ref
+    revocations: usize,
+    revocations_refused: usize,
+    revocations_pushed: bool,
 }
 
 /// The largest sealed batch written (plan §7.6d): GitHub warns above 50 MB, and both forges refuse a
@@ -243,6 +274,12 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     // ---- read: every ref that moved since it was read last ----
     git.fetch(&remote, &rdir, &tdir).await.map_err(git_err)?;
     let identity = seal::identity(&me.device_sk).map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
+    // The revocations first, so the ops read below are judged under them
+    let mine_on_remote = if d.revocations_on() {
+        read_revocations(d, &git, &remote, project, &me.person, &identity, &mut rep).await?
+    } else {
+        None
+    };
     let (read, rereads) = d.sync.with_state(project, |s| (s.read.clone(), s.rereads.clone()));
     // Per ref, its entries: each ref's are merged apart, so the forgeries one writer sends cost
     // that writer's entries their check, never another's (see `Chain::merge`)
@@ -525,6 +562,9 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         }
     }
     rep.sealed_to = devices.len();
+    if d.revocations_on() {
+        write_revocations(d, &git, &remote, project, &me.person, &devices, mine_on_remote, &mut rep).await;
+    }
     let hash = d.with_projects(|ps| ps.get(project).map(|p| p.hash())).unwrap_or_default();
     Ok(json!({
         "project": project,
@@ -539,9 +579,109 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         "rerooted": rep.rerooted,
         "repaired": rep.repaired,
         "sealedTo": rep.sealed_to,
+        "revocations": rep.revocations,
+        "revocationsRefused": rep.revocations_refused,
+        "revocationsPushed": rep.revocations_pushed,
         "tip": tip,
         "hash": hash,
     }))
+}
+
+/// What this device's person's revocation ref held on the remote, as read this round: its commit,
+/// and the ids of the records it carried (none when it could not be opened here).
+type MineOnRemote = Option<(String, Option<BTreeSet<String>>)>;
+
+/// Fetches the project's revocation refs and takes every record they carry.
+async fn read_revocations(
+    d: &Arc<Daemon>,
+    git: &Git,
+    remote: &str,
+    project: &str,
+    person: &str,
+    identity: &age::x25519::Identity,
+    rep: &mut Report,
+) -> Result<MineOnRemote, RpcError> {
+    let (vr, vt) = (revocations_remote_dir(project), revocations_tracking_dir(project));
+    git.fetch(remote, &vr, &vt).await.map_err(git_err)?;
+    let mine = format!("{vt}/{}", person_part(project, person));
+    let mut mine_on_remote = None;
+    let mut records = Vec::new();
+    for (name, tip) in git.refs(&vt).await.map_err(git_err)? {
+        let mut budget = git::MAX_BLOB;
+        let blobs = git.batches(std::slice::from_ref(&tip), &mut budget).await.map_err(git_err)?;
+        let opened = blobs
+            .first()
+            .and_then(|b| seal::open(identity, b).ok().flatten())
+            .and_then(|plain| super::revocation::decode_blob(&plain).ok());
+        if name == mine {
+            let ids = opened.as_ref().map(|rs| rs.iter().map(|r| r.id()).collect());
+            mine_on_remote = Some((tip.clone(), ids));
+        }
+        // One sealed before this device joined the audience is read once its writer seals it again
+        records.extend(opened.unwrap_or_default());
+    }
+    if !records.is_empty()
+        && let Some((added, refused, _)) = d.project_revocations_in(project, records, None)
+    {
+        rep.revocations += added;
+        rep.revocations_refused += refused;
+    }
+    Ok(mine_on_remote)
+}
+
+/// Writes this device's person's revocation ref when the remote lacks a record of theirs this device
+/// holds, or when the blob this device pushed last was sealed to another audience. A failure is
+/// reported, not raised: the round's own push went through.
+#[allow(clippy::too_many_arguments)]
+async fn write_revocations(
+    d: &Arc<Daemon>,
+    git: &Git,
+    remote: &str,
+    project: &str,
+    person: &str,
+    devices: &BTreeSet<String>,
+    on_remote: MineOnRemote,
+    rep: &mut Report,
+) {
+    let records =
+        d.with_projects(|ps| ps.get(project).map(|p| p.revocations().records_of(person))).unwrap_or_default();
+    if records.is_empty() {
+        return;
+    }
+    let ids: BTreeSet<String> = records.iter().map(|r| r.id()).collect();
+    let (last_tip, last_sealed) =
+        d.sync.with_state(project, |s| (s.revocations_tip.clone(), s.revocations_sealed_to.clone()));
+    let needed = match &on_remote {
+        None | Some((_, None)) => true,
+        Some((tip, Some(held))) => {
+            !ids.is_subset(held) || (Some(tip) == last_tip.as_ref() && *devices != last_sealed)
+        }
+    };
+    if !needed {
+        return;
+    }
+    let name = revocations_ref(project, person);
+    let recipients: Vec<_> =
+        devices.iter().filter_map(|dev| seal::recipient(&pk_from_hex(dev).ok()?).ok()).collect();
+    let r = async {
+        let sealed = seal::seal(&recipients, &super::revocation::encode_blob(&records))?;
+        let commit = git.write_batch(&name, None, &sealed).await?;
+        match git.push(remote, &name, true).await? {
+            Pushed::Ok => Ok(commit),
+            Pushed::Rejected(m) | Pushed::Refused(m) => bail!("the push was refused: {m}"),
+        }
+    }
+    .await;
+    match r {
+        Ok(commit) => {
+            rep.revocations_pushed = true;
+            d.sync.with_state_saved(project, |s| {
+                s.revocations_tip = Some(commit);
+                s.revocations_sealed_to = devices.clone();
+            });
+        }
+        Err(e) => eprintln!("claudio-mesh: project {}: revocations not pushed: {e:#}", &project[..8]),
+    }
 }
 
 #[cfg(test)]

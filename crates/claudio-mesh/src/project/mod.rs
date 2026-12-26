@@ -13,6 +13,7 @@ pub mod op;
 pub mod projection;
 pub mod rank;
 pub mod refs;
+pub mod revocation;
 pub mod seal;
 pub mod store;
 pub mod sync;
@@ -33,6 +34,7 @@ use self::op::{
     check_value, linked, verify_run,
 };
 use self::projection::{Projection, Verdict, verdict};
+use self::revocation::{Record, Revocations};
 use self::store::{Disk, Meta};
 use crate::daemon::RpcError;
 use crate::keys::{DeviceCert, FORMAT_VERSION, check_name, now_ms, pk_from_hex};
@@ -128,6 +130,8 @@ pub struct Project {
     disk: Option<Disk>,
     /// While a `project.append` runs: what it writes, held for one write at its end
     held: Option<Held>,
+    /// Members' device revocations held for this project, and the cut each revoked device gets
+    revocations: Revocations,
 }
 
 /// The writes of one `project.append`. Spike S2 measured 1,000 ops at 3.4–5.2 s (plan §7.6d): one
@@ -171,6 +175,7 @@ impl Project {
             proj: Projection::default(),
             disk,
             held: None,
+            revocations: Revocations::default(),
         }
     }
 
@@ -191,6 +196,14 @@ impl Project {
         chain.merge(entries);
         let meta = disk.load_meta()?;
         let mut p = Project::new(chain, meta, None);
+        // The revocations first, so the ops below are judged under them at once
+        let stored = disk.load_revocations()?;
+        if !stored.is_empty() {
+            let t = p.revocations.take(id, stored, |person| p.chain.named(person));
+            for r in t.refused {
+                eprintln!("claudio-mesh: project {}: a stored revocation refused: {r}", &id[..8]);
+            }
+        }
         for file in disk.load_ops()? {
             let Some(device) = file.first().map(|o| o.device.0.clone()) else { continue };
             let n = file.len();
@@ -507,7 +520,7 @@ impl Project {
             }
         }
         for (op, id) in &new_ops {
-            let v = verdict(op, &self.chain);
+            let v = self.judge(op);
             if let Some(item) = self.proj.apply(op, id, v, &self.chain) {
                 rep.items.insert(item);
             }
@@ -554,7 +567,7 @@ impl Project {
         let mut proj = Projection::default();
         for l in self.logs.values() {
             for (op, id) in l.ops.iter().zip(&l.ids) {
-                proj.apply(op, id, verdict(op, &self.chain), &self.chain);
+                proj.apply(op, id, self.judge(op), &self.chain);
             }
         }
         self.proj = proj;
@@ -1143,7 +1156,8 @@ impl Project {
                         Some(Body::Device { cert }) => cert.device_name.clone(),
                         _ => String::new(),
                     };
-                    json!({"device": d, "name": name, "seq": l.ops.len()})
+                    let revoked = self.revocations.revoked(&person, d);
+                    json!({"device": d, "name": name, "seq": l.ops.len(), "revoked": revoked})
                 })
                 .collect();
             m["devices"] = json!(devices);
@@ -1178,7 +1192,7 @@ impl Project {
             .into_iter()
             .take(limit)
             .map(|(o, id)| {
-                let (status, reason) = verdict(o, &self.chain).json();
+                let (status, reason) = self.judge(o).json();
                 let mut v = o.to_json(id);
                 v["status"] = json!(status);
                 v["reason"] = json!(reason);
@@ -1192,7 +1206,69 @@ impl Project {
     }
 
     pub fn verdict_of(&self, op: &Op) -> Verdict {
+        self.judge(op)
+    }
+
+    /// An op's verdict: the chain's, unless its person revoked its device and it is past the cut
+    /// the revocation records (as a removal's: within the head, or a bounded number past it with a
+    /// clock before the revocation's). A device's certificate still counts, so the log stays whole.
+    fn judge(&self, op: &Op) -> Verdict {
+        if !matches!(op.body, Body::Device { .. })
+            && let Some(cut) = self.revocations.cut(&op.person.0, &op.device.0)
+            && !cut.before(&op.device.0, op.seq, op.at)
+        {
+            return Verdict::Excluded("after-revocation");
+        }
         verdict(op, &self.chain)
+    }
+
+    // ---- revocations ----------------------------------------------------------------------------
+
+    /// Takes members' revocation records (checked one by one); a cut that changed works the
+    /// projection out again, so a revocation that arrives after the ops it excludes leaves every
+    /// daemon that holds it with the same board.
+    pub fn take_revocations(&mut self, records: Vec<Record>) -> revocation::Taken {
+        let chain = &self.chain;
+        let t = self.revocations.take(&self.id, records, |person| chain.named(person));
+        if !t.added.is_empty()
+            && let Some(d) = &self.disk
+            && let Err(e) = d.save_revocations(&self.revocations.records())
+        {
+            eprintln!("claudio-mesh: could not save the revocations of {}: {e:#}", &self.id[..8]);
+        }
+        if t.changed {
+            self.rebuild();
+        }
+        t
+    }
+
+    /// Whether `person` revoked `device`, by a record this project holds.
+    pub fn revoked_device(&self, person: &str, device: &str) -> bool {
+        self.revocations.revoked(person, device)
+    }
+
+    pub fn revocations(&self) -> &Revocations {
+        &self.revocations
+    }
+
+    /// This device's record of its person's revocations, for the person's whole `list`: `None` when
+    /// the list revokes nothing, or when the record held already carries this list.
+    pub fn my_revocation(&mut self, me: &Me, list: &crate::devlist::DeviceList) -> Option<Record> {
+        if list.view().revoked.is_empty() || list.person() != me.person {
+            return None;
+        }
+        // Only a member publishes; whom the chain does not name is not heard
+        self.chain.role_now(&me.person)?;
+        if let Some(cur) = self.revocations.record_by(&me.person, &me.device)
+            && cur.entries.len() >= list.len()
+        {
+            return None;
+        }
+        let at = self.meta.clock.tick(now_ms());
+        self.persist_meta();
+        let logs = &self.logs;
+        let held = |d: &str| logs.get(d).map_or(0, |l| l.ops.len() as u64);
+        Some(Record::publish(&me.device_sk, &me.cert, &self.id, list, at, held))
     }
 }
 
