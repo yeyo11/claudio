@@ -542,6 +542,17 @@
   min-width: 0;
 }
 
+/* A crumb without the ellipsis never truncates (a project's "Projects" and its tab, a task's key): the
+   name beside it takes the squeeze */
+.crumbs > .crumb-page:not(.ellipsis) {
+  flex: none;
+}
+
+/* A crumb that is a link is a target: 24 px tall at least (I9), with the bar's line where it was */
+.crumbs a.crumb-page {
+  padding-block: 2px;
+}
+
 .project-scope {
   position: relative;
   display: inline-flex;
@@ -613,6 +624,7 @@
 
 /* The bar's icon buttons are ghosts: the split button is the one thing in it that asks for a press */
 .topbar .bell {
+  flex: none;
   width: 34px;
   height: 34px;
   border-color: transparent;

@@ -1,7 +1,7 @@
 import type { CodeHostId, CodeHostsSettings, CodeHostStatus, TrackerId, TrackerMeshCalls, TrackersSettings, TrackerStatus } from '@claudio/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, TerminalSquare } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, keys } from '../../api';
 import { Sheet } from '@claudio/ui/components/controls';
@@ -15,7 +15,7 @@ import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { BinaryEditor, ExternalLinkText, HostRow, LINKS, TrackerRow, trackerBinaryWords, trackerReasonText, WORKS } from './integrations/rows';
 import { hostTool } from '../../lib/setup';
 import { SignInPanel, SignInSheet } from '../../components/setup/SignInPanel';
-import { SettingsSection } from './groups/Section';
+import { SectionLevel, SettingsSection } from './groups/Section';
 import { sectionLabel } from './settingsGroups';
 import { WebhooksSection } from './WebhooksSection';
 import { YoutrackAccess } from './YoutrackAccess';
@@ -47,6 +47,8 @@ export function IntegrationsTab() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const narrow = useMediaQuery(NARROW);
+  // A level under the Trackers section's heading, which is an h2 on a phone and an h3 on a desktop
+  const CallsHeading = useContext(SectionLevel) === 2 ? 'h3' : 'h4';
   const hosts = useQuery({ queryKey: keys.hosts, queryFn: () => api.hosts() });
   const settings = useQuery({ queryKey: keys.hostSettings, queryFn: () => api.hostSettings() });
   const trackers = useQuery({ queryKey: keys.trackers, queryFn: () => api.trackers() });
@@ -285,9 +287,9 @@ export function IntegrationsTab() {
       </section>
       {currentTrackers && (
         <section className="card prov-card tracker-calls" aria-labelledby="tracker-calls-title" data-testid="tracker-calls">
-          <h4 id="tracker-calls-title" className="tracker-calls-title">
+          <CallsHeading id="tracker-calls-title" className="tracker-calls-title">
             {t('tracker.calls.title')}
-          </h4>
+          </CallsHeading>
           <fieldset className="me-md-group" aria-labelledby="tracker-calls-title">
           <p className="small muted">{t('tracker.calls.body')}</p>
           {(['memberPerHour', 'itemPerHour'] as const).map((key) => (
