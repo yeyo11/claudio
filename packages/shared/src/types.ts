@@ -4805,6 +4805,13 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   baseCommit?: string | null;
   /** Commit the wrapper made of work the worker left uncommitted, when there was any */
   commit?: string | null;
+  /**
+   * What a person must look at although the worker's turn ended: the repository's hooks refused the
+   * commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the
+   * worktree), or its branch could not be merged into the integration branch (the graph is `failed`).
+   * Absent or null when nothing is owed.
+   */
+  attention?: OrchestrationTaskAttention | null;
   /** Executions of its chat so far, the first included */
   attempts: number;
   /**
@@ -4849,6 +4856,18 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   placement?: OrchestrationTaskPlacement | null;
   /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
   previousPlacements?: OrchestrationTaskPlacement[];
+}
+
+/**
+ * - `commit-refused`: the repository's commit hooks refused the commit of the work the worker left
+ *   uncommitted; `message` is what they said, and the work stays uncommitted in the worktree
+ * - `merge-conflict`: the task's branch could not be merged into the integration branch; `paths`
+ *   are the files that conflicted
+ */
+export interface OrchestrationTaskAttention {
+  kind: 'commit-refused' | 'merge-conflict';
+  message: string;
+  paths?: string[];
 }
 
 export interface Orchestration {
@@ -5276,6 +5295,11 @@ export interface VerificationState {
   commit?: string | null;
   /** What happened, in words: shown before the pull request is offered */
   report: string;
+  /**
+   * The branch the checks ran on had no change from the graph's base commit, so their outcome says
+   * nothing about the tasks' work; absent when it had changes
+   */
+  unchanged?: boolean;
   /** What the fixer spent, as the CLI reported it; counted in the graph's cost */
   costUsd: number;
 }

@@ -5001,6 +5001,17 @@
         ],
         "description": "Commit the wrapper made of work the worker left uncommitted, when there was any"
       },
+      "attention": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskAttention"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What a person must look at although the worker's turn ended: the repository's hooks refused the commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the worktree), or its branch could not be merged into the integration branch (the graph is `failed`). Absent or null when nothing is owed."
+      },
       "attempts": {
         "type": "number",
         "description": "Executions of its chat so far, the first included"
@@ -5175,6 +5186,32 @@
       "interrupted"
     ],
     "description": "`failed` is final: the task's attempts ran out (or it failed in a way a retry cannot mend), and a person decides what happens to it. `blocked`: a task waiting behind one that failed, which is not the same as `pending`, waiting for its turn. `skipped`: that decision, giving the branch up so the graph can finish without it. `stopped` is someone's decision and is never retried on its own; `interrupted` is a task whose execution a wrapper restart cut off, which is: the chat goes on in a new execution, in the worktree it left, while attempts remain."
+  },
+  "OrchestrationTaskAttention": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "commit-refused",
+          "merge-conflict"
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "kind",
+      "message"
+    ],
+    "description": "- `commit-refused`: the repository's commit hooks refused the commit of the work the worker left   uncommitted; `message` is what they said, and the work stays uncommitted in the worktree\n- `merge-conflict`: the task's branch could not be merged into the integration branch; `paths`   are the files that conflicted"
   },
   "ContinuationEffect": {
     "type": "object",
@@ -6316,6 +6353,10 @@
         "type": "string",
         "description": "What happened, in words: shown before the pull request is offered"
       },
+      "unchanged": {
+        "type": "boolean",
+        "description": "The branch the checks ran on had no change from the graph's base commit, so their outcome says nothing about the tasks' work; absent when it had changes"
+      },
       "costUsd": {
         "type": "number",
         "description": "What the fixer spent, as the CLI reported it; counted in the graph's cost"
@@ -7112,6 +7153,17 @@
         ],
         "description": "Commit the wrapper made of work the worker left uncommitted, when there was any"
       },
+      "attention": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskAttention"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What a person must look at although the worker's turn ended: the repository's hooks refused the commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the worktree), or its branch could not be merged into the integration branch (the graph is `failed`). Absent or null when nothing is owed."
+      },
       "attempts": {
         "type": "number",
         "description": "Executions of its chat so far, the first included"
@@ -7329,6 +7381,10 @@
       "report": {
         "type": "string",
         "description": "What happened, in words: shown before the pull request is offered"
+      },
+      "unchanged": {
+        "type": "boolean",
+        "description": "The branch the checks ran on had no change from the graph's base commit, so their outcome says nothing about the tasks' work; absent when it had changes"
       },
       "costUsd": {
         "type": "number",

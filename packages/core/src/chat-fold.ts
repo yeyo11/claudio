@@ -442,6 +442,10 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
     host.learnModelCosts(execution, modelCosts);
   }
   host.learnWindows(event.modelUsage);
+  // A rejected rate_limit_event this process heard since its last turn that went through (`rateLimited`),
+  // then a "success" that carries nothing: no text and no structured output
+  const diedAtLimit =
+    !event.isError && !event.authFailed && !event.rateLimited && chat.rateLimited && !chat.authFailed && !event.text.trim() && event.structuredOutput === undefined;
   if (event.authFailed) {
     // Handled as a limit is (the account cannot take the turn, the rotation has it), but the account
     // is out until it signs in again rather than until a reset
@@ -451,6 +455,10 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
   } else if (event.rateLimited) {
     chat.rateLimited = true;
     host.observeLimit(chat, event);
+  } else if (diedAtLimit) {
+    // Refused at the limit (the rejected event) and over with nothing in it: the turn died there, which
+    // the limit's path moves or waits for. Read as a success, an orchestration task whose account ran
+    // out was marked completed with no result and no commit (December 2026)
   } else if (!event.isError) {
     host.observeSignIn(chat, false);
     // A turn went through: the accounts an earlier one died on may have reset since
@@ -461,7 +469,7 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
     // A stop Claudio asked for (a credits stop, a workflow's limit) keeps it: the result raced the stop
     if (!chat.stopRequested && !chat.creditsStop && !chat.limitRequested) chat.rateLimited = false;
   }
-  const { isError } = event;
+  const isError = event.isError || diedAtLimit;
   const purpose = chat.purpose;
   const interrupted = chat.interruptRequested;
   const cause = !isError ? undefined : chat.interruptRequested || chat.stopRequested ? 'stopped' : event.budget ? 'budget' : chat.rateLimited ? 'rate-limit' : undefined;
@@ -480,7 +488,7 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
     ...(byAgent ? { startedBy: 'agent' as const } : {}),
   };
   // An interrupted turn ends as an error by the agent's own count, but nothing went wrong
-  if (isError && !chat.interruptRequested) chat.error = event.failure;
+  if (isError && !chat.interruptRequested) chat.error = diedAtLimit ? 'the turn ended with nothing after its account refused it at the usage limit' : event.failure;
   chat.interruptRequested = false;
   chat.turnOpen = false;
   // Its spend is recorded above: the next turn is paid by whatever it runs on
@@ -492,7 +500,7 @@ function foldResult(host: ChatHost, chat: LiveChat, event: Extract<DriverEvent, 
   chat.branches.endForeground(now());
   chat.branchActivity.clear();
   host.persist(chat);
-  chat.push({ ...event.run, outcome: { ...(event.run.outcome as RunOutcome), ...(cause ? { cause } : {}), ...(stopReason ? { stopReason } : {}) } });
+  chat.push({ ...event.run, outcome: { ...(event.run.outcome as RunOutcome), ...(diedAtLimit ? { isError: true } : {}), ...(cause ? { cause } : {}), ...(stopReason ? { stopReason } : {}) } });
   // Every result, where waitForResult only hands out the first: a chat continued by hand keeps
   // producing them, and whoever the chat works for has to hear about each
   host.emit('chat-result', chat.id, chat.lastResult);

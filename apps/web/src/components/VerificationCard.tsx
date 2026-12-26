@@ -24,12 +24,15 @@ export function FailedByChecksNotice({ orch }: { orch: Orchestration }) {
   const { t } = useTranslation('orchestrationV2');
   // A workflow runs no checks: its `error` says why the run did not finish (`WorkflowEndedNotice`)
   if (orch.status !== 'failed' || !orch.error || orch.engine === 'workflow') return null;
+  // A task whose branch did not merge, or an integration that could not run, fails the graph too: said as such, with what the server named
+  const integration = orch.integration?.status === 'conflicted' || orch.integration?.status === 'failed';
   return (
     <div className="alert alert-bad" role="alert">
       <ShieldAlert className="alert-icon" {...ICON_SM} />
       <div className="alert-body stack-tight">
-        <div className="strong">{t('verification.failedGraphTitle')}</div>
-        <div className="small">{t('verification.failedGraphBody')}</div>
+        <div className="strong">{t(integration ? 'verification.failedByIntegrationTitle' : 'verification.failedGraphTitle')}</div>
+        <div className="small">{integration ? t('verification.failedByIntegrationBody') : t('verification.failedGraphBody')}</div>
+        {integration && <div className="small break">{orch.error}</div>}
       </div>
     </div>
   );
@@ -123,6 +126,12 @@ export function VerificationCard({ orch }: { orch: Orchestration }) {
         </p>
       )}
       {spec?.failGraph && <p className="small muted">{t('verification.failGraphOn')}</p>}
+      {state.unchanged && (
+        <div className="alert alert-warn small" role="status">
+          <ShieldAlert className="alert-icon" {...ICON_SM} />
+          <div className="alert-body">{t('verification.unchanged')}</div>
+        </div>
+      )}
       {state.report && <p className="small break">{state.report}</p>}
 
       <ul className="list">
