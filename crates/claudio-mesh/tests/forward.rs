@@ -779,3 +779,13 @@ fn on_a_relay_path_a_device_silent_for_5_s_stays_online() {
     );
     assert!(a.call("presence.ping", json!({"device": b_id}))["rttMs"].is_number());
 }
+
+/// A daemon's socket is `<scratch>/<name>/s`, and a Unix socket's path holds at most 107 bytes: the
+/// longest of this file's must fit whatever TMPDIR the tests run under.
+#[test]
+fn a_daemon_socket_in_a_scratch_directory_fits_whatever_the_tmpdir() {
+    let s = Scratch::new("fwd-relay-presence");
+    let socket = s.0.join("A").join("s");
+    let len = socket.as_os_str().len();
+    assert!(len <= 107, "{} is {len} bytes", socket.display());
+}
