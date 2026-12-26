@@ -102,13 +102,18 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   check((await tab.text('[data-testid=me-wake-row]')).includes('Nobody'), 'nobody wakes them by default');
   await tab.click('[data-testid=me-wake-open]', undefined, 400);
   await tab.click('[data-testid=me-wake-editor] [role=radio]', 'The members', 300);
-  check(!(await tab.eval(`return document.querySelector('[data-testid=me-wake-daily-cap] [role=switch]').getAttribute('aria-checked') === 'true'`)), 'no daily cap is on by default');
-  // A switch inside a form carries a hidden checkbox of Radix's own: the number field is what must be absent
-  check(!(await tab.eval(`return !!document.querySelector('[data-testid=me-wake-daily-cap] input:not([type=checkbox]), [data-testid=me-wake-interval] input:not([type=checkbox])')`)), 'no budget asks for a number until it is switched on');
+  // The budgets guard the person's account from other people's agents, so they are on by default (ruling 1)
+  check(await tab.eval(`return ['me-wake-daily-cap', 'me-wake-interval'].every((r) => document.querySelector('[data-testid=' + r + '] [role=switch]').getAttribute('aria-checked') === 'true')`), 'the daily cap and the interval are on by default');
+  // A switch inside a form carries a hidden checkbox of Radix's own: the number field is what carries the budget
+  check(
+    await tab.eval(`return [...document.querySelectorAll('[data-testid=me-wake-daily-cap] input:not([type=checkbox]), [data-testid=me-wake-interval] input:not([type=checkbox])')].map((i) => i.value).join(',') === '20,10'`),
+    'the budgets show their defaults, 20 a day and 10 minutes',
+  );
   await tab.shot('mesh-wake-editor');
   await tab.click('[data-testid=me-wake-save]', undefined, 600);
-  await tab.waitFor(`return document.querySelector('[data-testid=me-wake-row]').innerText.trim().endsWith('The members')`, { label: 'the row says the new rule, with no daily cap' });
-  check((await yeyo.api.get(`/projects/${pid}/sharing/wake`)).body.mode === 'members', 'the rule is kept');
+  await tab.waitFor(`return document.querySelector('[data-testid=me-wake-row]').innerText.trim().endsWith('The members · 20 a day')`, { label: 'the row says the new rule, with its daily cap' });
+  const kept = (await yeyo.api.get(`/projects/${pid}/sharing/wake`)).body;
+  check(kept.mode === 'members' && kept.dailyCap === 20, `the rule is kept, with its daily cap (${JSON.stringify(kept)})`);
   // The oldest waiting message goes in first; the others wait for its turn to end, one turn at a time
   await until(async () => (await yeyo.api.get(`/chats/${chat.id}/mesh/inbox`)).body?.some((m) => m.state === 'delivered'), 'a waiting message delivered', 60_000);
   const delivered = (await yeyo.api.get(`/chats/${chat.id}/mesh/inbox`)).body.find((m) => m.state === 'delivered');
