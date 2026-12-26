@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -239,8 +239,9 @@ describe('the configuration mode', () => {
     const a = await s.add({ kind: 'login' });
     const dir = s.ref(a.id).dir;
     await s.setConfigMode(a.id, 'independent');
-    // An older account's own agent memory, where the shared one would be linked
-    rmSync(join(dir, 'agent-memory'));
+    // An older account's own agent memory, where the shared one would be linked. The link points at a
+    // directory: unlink it, as the store does, because Node 24's rmSync refuses one with EISDIR
+    unlinkSync(join(dir, 'agent-memory'));
     mkdirSync(join(dir, 'agent-memory'));
     writeFileSync(join(dir, 'agent-memory', 'notes.md'), 'remember');
 
@@ -257,7 +258,7 @@ describe('the configuration mode', () => {
     const s = storeOf(defaultDir, dataDir);
     const a = await s.add({ kind: 'login' });
     const dir = s.ref(a.id).dir;
-    rmSync(join(dir, 'agent-memory'));
+    unlinkSync(join(dir, 'agent-memory'));
     mkdirSync(join(dir, 'agent-memory'));
     writeFileSync(join(dir, 'agent-memory', 'notes.md'), 'remember');
 
@@ -280,7 +281,7 @@ describe('the configuration mode', () => {
     const a = await s.add({ kind: 'login' });
     const dir = s.ref(a.id).dir;
     // The account's CLI made its own empty agent-memory/, and a settings file equal to the default's appeared
-    rmSync(join(dir, 'agent-memory'));
+    unlinkSync(join(dir, 'agent-memory'));
     mkdirSync(join(dir, 'agent-memory'));
     rmSync(join(dir, 'settings.json'));
     writeFileSync(join(dir, 'settings.json'), '{"model":"opus"}');
