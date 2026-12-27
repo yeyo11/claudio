@@ -4,8 +4,8 @@
 // 1. Hooks: the repository's pre-commit hook refuses Claudio's commit of what the worker left
 //    uncommitted. The task's node says "Needs attention" with the hook's words, in warn, never bad.
 // 2. Conflict: two tasks write the same file; the integrator (scripted) does not resolve it. The task
-//    left out says its branch was not merged, and the page's top notice says the integration failed
-//    the graph (not the checks), with what the server named.
+//    left out says its branch was not merged and is drawn as failing the graph, never as done; the
+//    page's top notice says the integration failed the graph (not the checks) and lists that task.
 // 3. Unchanged: the tasks change nothing; the checks pass over the base, and the verification card says
 //    they say nothing about the tasks' work.
 // 4. Checks: the tasks commit, the checks fail on a graph launched to fail with them; the top notice
@@ -159,7 +159,11 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
         `${label}: the top notice says the integration failed the graph (${head})`,
       );
       check(!/checks failed this graph|comprobaciones han hecho fallar/.test(head), `${label}: and not that the checks did`);
-      check(head.includes(conflicted.integration.error ?? '\u0000'), `${label}: with what the server named (${conflicted.integration.error})`);
+      check(
+        head.includes(`${left.id}`) && head.includes('conflict.txt') && (language === 'es' ? head.includes('conflictos en') : head.includes('conflicts in')),
+        `${label}: listing the task left out and its paths in the page's words (${head})`,
+      );
+      check(!head.includes('could not merge'), `${label}: not the server's English sentence`);
       const node = await words(attention);
       check(
         language === 'es' ? node.includes('Requiere atención: su rama no se ha fusionado') : node.includes('Needs attention: its branch was not merged'),

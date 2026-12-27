@@ -35,7 +35,7 @@ import { attemptLabel, blockedBy, decisionsOn, waitingSummary, waitShownOnGraph,
 import { durationBetween, formatCost } from '@claudio/ui/lib/format';
 import { useClockTick } from '@claudio/ui/lib/motion';
 import { canRerun, dependantsOf } from '../lib/orchestration-v2';
-import { orchestrationProgress } from '../lib/orchestration-steps';
+import { doneForGraph, notMerged, orchestrationProgress } from '../lib/orchestration-steps';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { healthReason } from '../lib/server-strings';
 import { withoutKey } from '../lib/work-item-links';
@@ -106,7 +106,7 @@ const DONE = new Set(['completed', 'failed', 'skipped', 'stopped', 'interrupted'
 /** A stage's head in the graph view: its name and its tasks as a segmented bar, "1 of 3 done, 1 failed". */
 export function StageHead({ title, tasks }: { title: string; tasks: OrchestrationTaskState[] }) {
   const { t } = useTranslation('orchestration');
-  const completed = tasks.filter((t) => t.status === 'completed').length;
+  const completed = tasks.filter(doneForGraph).length;
   return (
     <div className="board-col-head">
       <h3 className="board-col-title">{title}</h3>
@@ -341,11 +341,6 @@ function TaskCost({ task }: { task: OrchestrationTaskState }) {
 }
 
 /** The status a task is drawn in: one waiting for a reset keeps its place but looks like the held ones (warn), not like live work. */
-/** A task whose turn completed but whose branch the integration left out: not done for the graph */
-function notMerged(task: OrchestrationTaskState): boolean {
-  return task.status === 'completed' && task.attention?.kind === 'merge-conflict';
-}
-
 function shownStatus(task: OrchestrationTaskState): OrchestrationTaskState['status'] {
   return task.status === 'running' && task.waiting ? 'blocked' : task.status;
 }
@@ -356,10 +351,10 @@ function shownStatus(task: OrchestrationTaskState): OrchestrationTaskState['stat
  */
 function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
   const { t } = useTranslation(['components', 'orchestration']);
-  // Its turn completed, but its branch is not in the graph's: never drawn as done in ok
+  // Its turn completed, but its branch is not in the graph's: it failed the graph, never drawn as done
   if (notMerged(task))
     return (
-      <span className="badge badge-warn">
+      <span className="badge badge-bad">
         <CircleAlert {...ICON_SM} />
         {t('orchestration:board.badgeNotMerged')}
       </span>
@@ -378,7 +373,7 @@ function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
 function TaskMark({ status, waiting = false, notMerged: left = false }: { status: OrchestrationTaskState['status']; waiting?: boolean; notMerged?: boolean }) {
   if (left)
     return (
-      <span className="task-mark is-warn" aria-hidden>
+      <span className="task-mark is-bad" aria-hidden>
         <CircleAlert size={12} strokeWidth={2.25} />
       </span>
     );
@@ -438,7 +433,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
     case 'completed':
       if (notMerged(task))
         return (
-          <div className="task-box is-warn">
+          <div className="task-box is-bad">
             <CircleAlert {...ICON_SM} />
             <span>{t('board.box.notMerged')}</span>
           </div>
@@ -671,7 +666,7 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
   let text = t('board.box.pending');
   switch (task.status) {
     case 'completed':
-      tone = notMerged(task) ? 'warn' : 'ok';
+      tone = notMerged(task) ? 'bad' : 'ok';
       text = notMerged(task) ? t('board.box.notMerged') : (attempt ?? t('board.box.completed'));
       break;
     case 'failed':

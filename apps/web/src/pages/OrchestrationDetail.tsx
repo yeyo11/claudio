@@ -20,7 +20,7 @@ import { Stepper, type StepItem } from '@claudio/ui/components/Stepper';
 import { useToast } from '@claudio/ui/components/Toast';
 import { RichText } from '@claudio/chat-ui/components/Transcript';
 import { TimingsPanel } from '../components/TimingsPanel';
-import { FailedByChecksNotice, VerificationCard } from '../components/VerificationCard';
+import { failedByIntegration, FailedByChecksNotice, VerificationCard } from '../components/VerificationCard';
 import { WorkflowCard as WorkflowRunCard } from '../components/WorkflowCard';
 import { IntegrationChanges, TaskWork } from '../components/observe/Work';
 import { Card, Empty, ErrorBox, Field, Loading, Segmented, StatusBadge, usePageTitle } from '@claudio/ui/components/ui';
@@ -29,7 +29,7 @@ import { elapsedSince, formatElapsed } from '@claudio/ui/lib/live';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { useClockTick } from '@claudio/ui/lib/motion';
 import { canResume, costSplit } from '../lib/orchestration-board';
-import { followedStep, layerTasks, orchestrationSteps, reviewProgress, stepLabel, type OrchestrationStep } from '../lib/orchestration-steps';
+import { doneForGraph, followedStep, layerTasks, orchestrationSteps, reviewProgress, stepLabel, type OrchestrationStep } from '../lib/orchestration-steps';
 import { pullRequestErrorKey } from '../lib/work-items';
 import { CiBadge, reasonValues, useChangeRequestWords } from './tasks/board/PullRequest';
 import { canRelaunch, checksShown, pullRequestHeld, rerunBlockedByPullRequest, reviewHolds } from '../lib/orchestration-v2';
@@ -219,7 +219,8 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
               ))}
             </ul>
           )}
-          {integration.error && <div className="alert alert-warn small">{integration.error}</div>}
+          {/* A graph the integration failed says it in the page's top notice, in bad: not again here in warn */}
+          {integration.error && !failedByIntegration(orch) && <div className="alert alert-warn small">{integration.error}</div>}
           {integration.worktree && (
             <Collapsible className="fold" title={t('observe:changes.integrationTitle')}>
               <IntegrationChanges orch={orch} />
@@ -420,7 +421,7 @@ function stepMeta(step: OrchestrationStep, orch: Orchestration, reviewMeta: (pro
     case 'phase':
       // Counted as a stage is once the graph's tasks are in it: the journal has states the stream may never report
       return step.tasks.length
-        ? `${step.tasks.filter((t) => t.status === 'completed').length}/${step.tasks.length}`
+        ? `${step.tasks.filter(doneForGraph).length}/${step.tasks.length}`
         : `${step.agents.filter((a) => a.status === 'completed').length}/${step.agents.length}`;
     case 'integration':
       return orch.integration ? `${orch.integration.merged.length}/${orch.tasks.filter((t) => t.branch && t.status === 'completed').length}` : undefined;
@@ -799,7 +800,7 @@ export function OrchestrationDetail() {
   // Workers die with the wrapper, so an interrupted graph can be picked up from where it stopped.
   const unfinished = orch.tasks.filter((t) => t.status !== 'completed').length;
   const live = running || orch.status === 'waiting';
-  const done = orch.tasks.filter((t) => t.status === 'completed').length;
+  const done = orch.tasks.filter(doneForGraph).length;
   const working = orch.tasks.filter((t) => t.status === 'running').length;
   const { relaunchLit, costLit } = headGradients({ live, relaunch: canRelaunch(orch), lead });
 

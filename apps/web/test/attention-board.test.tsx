@@ -3,7 +3,9 @@
 // A task whose work is not in, on its graph node (e2e/specs/orchestration-notices.spec.mjs reads the
 // same in a browser): a refused commit is said once, by the attention notice with the hooks' own words,
 // not again cut short in the failed box; a task whose turn completed but whose branch was not merged is
-// never drawn as done in ok, and its notice names the conflicting paths in the page's language.
+// drawn as failing the graph, never as done: its node, its stage's count and bar. The page's top notice
+// lists the tasks left out in the page's words, not the server's English, and the verification card
+// does not repeat in English that the branch had no change.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Orchestration, OrchestrationTaskState } from '@claudio/shared';
@@ -14,7 +16,9 @@ import { ConfirmProvider } from '@claudio/ui/components/Dialog';
 import { ToastProvider } from '@claudio/ui/components/Toast';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import i18n from '../src/i18n';
-import { TaskCard } from '../src/components/OrchestrationBoard';
+import { StageHead, TaskCard } from '../src/components/OrchestrationBoard';
+import { FailedByChecksNotice, withoutUnchangedNote } from '../src/components/VerificationCard';
+import { orchestrationProgress } from '../src/lib/orchestration-steps';
 
 const HOOK = 'lint: hooked.txt ends a line with a space';
 
@@ -52,16 +56,17 @@ test("a refused commit is said once, whole, with the hooks' words as a literal",
   assert.match(html, new RegExp(`<code class="mono break[^"]*">${HOOK}</code>`), 'what the hook said is quoted as a literal');
 });
 
-test('a completed task left out of the merge is warn, and its notice names the paths', async () => {
+test('a completed task left out of the merge fails the graph on its node, and its notice names the paths', async () => {
   await i18n.changeLanguage('es');
   const right = task({
     name: 'Right',
     attention: { kind: 'merge-conflict', message: 'its branch worktree-right could not be merged into claudio/g: conflicts in conflict.txt', paths: ['conflict.txt'] },
   });
   const html = render(<TaskCard orch={orch([right])} task={right} />);
-  assert.ok(html.includes('is-not-merged'), 'the node carries the warn tone');
+  assert.ok(html.includes('is-not-merged'), 'the node carries the tone of a failure');
   assert.ok(!html.includes('badge-ok') && !html.includes('task-box is-ok'), 'no ok badge or box');
-  assert.ok(html.includes('badge-warn') && text(html).includes('Sin fusionar'), 'a warn badge with its word');
+  assert.ok(html.includes('badge-bad') && text(html).includes('Sin fusionar'), 'a bad badge with its word');
+  assert.ok(html.includes('alert alert-warn'), 'the notice is what needs a person: warn');
   assert.ok(text(html).includes('Terminada, pero sin fusionar en la rama del grafo'), 'the box says it completed but is not merged');
   assert.ok(!html.includes('could not be merged'), "the server's English sentence is not glued to the Spanish notice");
   assert.ok(text(html).includes('Conflictos en conflict.txt') && html.includes('<code class="mono break">conflict.txt</code>'), 'the paths, as literals');
@@ -69,4 +74,36 @@ test('a completed task left out of the merge is warn, and its notice names the p
   const done = task({ name: 'Left' });
   const ok = render(<TaskCard orch={orch([done])} task={done} />);
   assert.ok(ok.includes('badge-ok') && !ok.includes('is-not-merged'), 'a merged task stays done in ok');
+});
+
+const left = task({ id: 'right', name: 'Right', attention: { kind: 'merge-conflict', message: 'its branch worktree-right could not be merged into claudio/g: conflicts in conflict.txt', paths: ['conflict.txt'] } });
+const merged = task({ id: 'left', name: 'Left' });
+
+test("a stage counts a task left out of the merge as failed, not done", async () => {
+  await i18n.changeLanguage('en');
+  assert.deepEqual(orchestrationProgress([merged, left]), { done: 1, failed: 1 });
+  const html = render(<StageHead title="Stage 1" tasks={[merged, left]} />);
+  assert.ok(text(html).includes('1/2'), `the count says one of two (${text(html)})`);
+});
+
+test("the top notice lists the tasks left out in the page's words", async () => {
+  await i18n.changeLanguage('es');
+  const failed = {
+    ...orch([merged, left]),
+    error: 'The integration could not merge every task into claudio/g: not merged: right (conflicts in conflict.txt)',
+    integration: { status: 'conflicted', branch: 'claudio/g', error: 'not merged: right (conflicts in conflict.txt)', conflicts: [], merged: ['left'] },
+  } as unknown as Orchestration;
+  const html = render(<FailedByChecksNotice orch={failed} />);
+  assert.ok(text(html).includes('La integración ha hecho fallar este grafo'), 'the title');
+  assert.ok(text(html).includes('right : conflictos en conflict.txt') || text(html).includes('right: conflictos en conflict.txt'), `the task and its paths in Spanish (${text(html)})`);
+  assert.ok(!html.includes('could not merge') && !html.includes('not merged'), "no English sentence of the server's");
+  assert.ok(html.includes('<code class="mono break">right</code>') && html.includes('<code class="mono break">conflict.txt</code>'), 'the id and the paths as literals');
+});
+
+test("the verification card does not repeat in English that the branch had no change", () => {
+  const report = "The branch claudio/g has no change from the graph's base commit 412bba04: the checks ran over the base, so their outcome says nothing about the tasks' work.\n\nAll 1 checks passed.";
+  assert.equal(withoutUnchangedNote(report, true), 'All 1 checks passed.');
+  assert.equal(withoutUnchangedNote(report, false), report, 'kept whole when the branch changed');
+  assert.equal(withoutUnchangedNote('All 1 checks passed.', true), 'All 1 checks passed.');
+  assert.equal(withoutUnchangedNote(null, true), '');
 });

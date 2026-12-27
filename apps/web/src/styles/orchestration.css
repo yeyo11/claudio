@@ -157,9 +157,9 @@
   --task-tone: var(--ok);
 }
 
-/* Its turn completed, but its branch is not in the graph's: warn, never ok */
+/* Its turn completed, but its branch is not in the graph's: it failed the graph, never ok */
 .board-task.status-completed.is-not-merged {
-  --task-tone: var(--warn);
+  --task-tone: var(--bad);
 }
 
 .board-task.status-failed {

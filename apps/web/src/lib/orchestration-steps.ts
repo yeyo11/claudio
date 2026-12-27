@@ -283,7 +283,7 @@ export function orchestrationSteps(orch: Orchestration, workflow?: ChatWorkflow 
         kind: 'stage',
         index,
         tasks,
-        completed: tasks.filter((t) => t.status === 'completed').length,
+        completed: tasks.filter(doneForGraph).length,
         state: stageState(tasks, orch.status),
       });
     });
@@ -308,11 +308,26 @@ export function followedStep(steps: readonly OrchestrationStep[]): Orchestration
  * The tasks as a segmented bar counts them. Blocked, stopped and interrupted tasks have not run to
  * an end, so they are still to do; a skipped one was given up on purpose and is shown apart.
  */
+/**
+ * A task whose turn completed but whose branch the integration left out (a conflict, or a merge the
+ * hooks refused): only the integration puts an attention on a completed task. It failed the graph,
+ * whatever its turn delivered.
+ */
+export function notMerged(task: Pick<OrchestrationTaskSummary, 'status' | 'attention'>): boolean {
+  return task.status === 'completed' && !!task.attention;
+}
+
+/** A task whose turn completed and whose branch is in the graph's: done for the graph */
+export function doneForGraph(task: Pick<OrchestrationTaskSummary, 'status' | 'attention'>): boolean {
+  return task.status === 'completed' && !task.attention;
+}
+
 export function orchestrationProgress(tasks: readonly OrchestrationTaskSummary[]): ProgressCounts {
   const counts: ProgressCounts = {};
   const add = (key: keyof ProgressCounts) => (counts[key] = (counts[key] ?? 0) + 1);
   for (const task of tasks) {
-    if (task.status === 'completed') add('done');
+    if (notMerged(task)) add('failed');
+    else if (task.status === 'completed') add('done');
     else if (task.status === 'running') add('running');
     else if (task.status === 'failed') add('failed');
     else if (task.status === 'skipped') add('skipped');
