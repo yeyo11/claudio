@@ -421,6 +421,13 @@ a.badge:hover {
   min-width: 0;
 }
 
+/* An alert's way out (a Reload, a Retry): at the end of the row, its own height, never stretched to the text's */
+.alert-action {
+  flex: none;
+  align-self: flex-start;
+  margin-left: auto;
+}
+
 /* A title inside an alert is the strong weight, not the browser's 700 for <strong> */
 .alert-body strong {
   font-weight: var(--fw-strong);

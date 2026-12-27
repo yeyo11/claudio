@@ -303,7 +303,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
         void copyText(text).then((ok) => (ok ? toast.success(t('actions.copied')) : toast.error(t('actions.copyFailed'))));
       },
       // The menu entry and the phone's sheet both come through here, so neither publishes in one tap
-      publish: shared ? (text) => void confirmPublish(confirm, t, project.name, text, (sent) => publishNow.current(sent)) : null,
+      publish: shared ? (text) => confirmPublish(confirm, t, project.name, text, (sent) => publishNow.current(sent)) : null,
     }),
     [project.id, project.name, me, narrow, touch, drafts, setThread, toast, t, shared, confirm],
   );
@@ -480,8 +480,9 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
                 type="button"
                 className="ch-sheet-item"
                 onClick={() => {
-                  setSheet(null);
-                  scope.publish?.(sheet.text);
+                  // The sheet stays under the dialog until it is answered: closed first, it would hand
+                  // focus back to its "⋯" behind the dialog that had just taken it
+                  void scope.publish?.(sheet.text).then(() => setSheet(null));
                 }}
               >
                 <Send {...ICON_SM} />

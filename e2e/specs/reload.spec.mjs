@@ -125,7 +125,7 @@ export default async ({ page, api, check }) => {
   // did not load instead of opening onto nothing.
   await page.goto('/', 1500);
   page.takeErrors();
-  const route = await page.abortUrls(['*/assets/Usage-*.js', '*/assets/NotificationPanel-*.js']);
+  const route = await page.abortUrls(['*/assets/Usage-*.js', '*/assets/NotificationPanel-*.js', '*/assets/Controls-*.js']);
   try {
     await page.goto('/usage', 1500);
     await page.waitFor(`return (document.querySelector('main')?.innerText ?? '').includes('This page did not load')`, { label: 'the page that did not load' });
@@ -137,6 +137,12 @@ export default async ({ page, api, check }) => {
     const panel = await page.waitFor(`return document.querySelector('[data-testid=notif-panel-gone]')?.innerText ?? ''`, { label: "the bell's panel that did not load" });
     check(panel.includes('This panel did not load') && panel.includes('Reload'), `the bell's panel says so, with the Reload: ${panel}`);
     await page.press('Escape');
+    await page.waitFor(`return !document.querySelector('[data-testid=notif-panel-gone]')`, { label: "the bell's failed panel closed" });
+    check(await page.eval(`return document.activeElement?.classList.contains('bell') ?? false`), 'Escape hands focus back to the bell, as the working panel does');
+    // The composer's options, a new document so their chunk was never loaded: a line says the defaults apply
+    await page.goto('/chats/new', 1500);
+    const options = await page.waitFor(`return document.querySelector('[data-testid=options-gone]')?.innerText ?? ''`, { label: "the composer options' line" });
+    check(options.includes('The chat options did not load, so the defaults apply.'), `the options that did not load say so: ${options}`);
   } finally {
     await route.lift();
   }

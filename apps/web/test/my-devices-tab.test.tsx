@@ -283,7 +283,7 @@ test('Publish to the project channel is offered only in a shared project', async
   const t = i18n.getFixedT('en', 'myDevices');
   const target = { op: op(1), root: op(1), text: 'x', author: 'Jose', at: ago(1) };
   assert.deepEqual(postEntries(t, target, () => undefined, null).map((e) => e.id), ['copy']);
-  assert.deepEqual(postEntries(t, target, () => undefined, () => undefined).map((e) => e.id), ['copy', 'publish']);
+  assert.deepEqual(postEntries(t, target, () => undefined, async () => undefined).map((e) => e.id), ['copy', 'publish']);
   const shared = await render('en', { shared: true });
   const alone = await render('en');
   assert.ok(shared.includes('data-testid="my-devices-stream"') && alone.includes('data-testid="my-devices-stream"'));

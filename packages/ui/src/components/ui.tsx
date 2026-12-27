@@ -339,7 +339,7 @@ export function ErrorBox({ error, title, action }: { error: unknown; title?: str
         <strong>{title ?? t('ui.requestFailed')}</strong>
         <div>{errorMessage(error)}</div>
       </div>
-      {action}
+      {action && <div className="alert-action">{action}</div>}
     </div>
   );
 }

@@ -303,6 +303,8 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     await his.waitFor(`return [...document.querySelectorAll('[role=dialog]')].some((d) => d.innerText.includes(${JSON.stringify(title)}))`, { label: `the Publish dialog (${label})` });
     const dialog = await his.eval(`return [...document.querySelectorAll('[role=dialog]')].find((d) => d.innerText.includes(${JSON.stringify(title)}))?.innerText ?? ''`);
     check(dialog.includes(es ? 'todos los miembros de claudio' : 'every member of claudio'), `${label}: the dialog names the audience (${dialog})`);
+    // Opened from the phone's sheet too, the dialog holds the focus: the sheet waits under it
+    await his.waitFor(`return [...document.querySelectorAll('[role=dialog]')].some((d) => d.innerText.includes(${JSON.stringify(title)}) && d.contains(document.activeElement))`, { label: `focus inside the Publish dialog (${label})` });
     await scan(his, check, `the Publish dialog (${label})`);
     await his.shot(`my-devices-publish-${language}-${theme}-${width}`);
     await his.press('Escape');

@@ -37,6 +37,7 @@ import { ChunkGone } from './ReloadOffer';
  */
 function NotificationPanelGone({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const { t } = useTranslation('components');
+  const closedBy = useRef<'escape' | null>(null);
   return (
     <Popover.Root open onOpenChange={(next) => !next && onClose()}>
       <Popover.Anchor virtualRef={anchor} />
@@ -51,6 +52,14 @@ function NotificationPanelGone({ id, anchor, onClose }: { id: string; anchor: Re
           sideOffset={8}
           collisionPadding={layerCollisionPadding()}
           onInteractOutside={(e) => anchor.current?.contains(e.target as Node) && e.preventDefault()}
+          onEscapeKeyDown={() => {
+            closedBy.current = 'escape';
+          }}
+          // As the working panel: Escape hands focus back to the bell, which has no Radix trigger to do it
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (closedBy.current === 'escape') anchor.current?.focus();
+          }}
           data-testid="notif-panel-gone"
         >
           <ChunkGone />

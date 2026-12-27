@@ -41,9 +41,9 @@ export function ownChatPath(by: MyDevicesAuthor): string | null {
 }
 
 /** "Copiar texto", and "Publicar en el canal del proyecto" when the project is shared */
-export function postEntries(t: TFunction<'myDevices'>, target: MyDevicesTarget, copy: (text: string) => void, publish: ((text: string) => void) | null): MenuEntry[] {
+export function postEntries(t: TFunction<'myDevices'>, target: MyDevicesTarget, copy: (text: string) => void, publish: ((text: string) => Promise<void>) | null): MenuEntry[] {
   const entries: MenuEntry[] = [{ id: 'copy', label: t('actions.copy'), icon: Copy, onSelect: () => copy(target.text) }];
-  if (publish) entries.push({ id: 'publish', label: t('actions.publish'), icon: Send, onSelect: () => publish(target.text) });
+  if (publish) entries.push({ id: 'publish', label: t('actions.publish'), icon: Send, onSelect: () => void publish(target.text) });
   return entries;
 }
 
