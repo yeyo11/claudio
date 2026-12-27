@@ -27376,7 +27376,8 @@
             "description": "Least time between two wakes of one chat; null is no interval"
           },
           "allowBypass": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether another chat's message may wake a chat that runs any command unasked. A message through the My devices space from a chat the person drives does not need it: it wakes as the person's would"
           }
         },
         "required": [
@@ -27385,7 +27386,7 @@
           "minIntervalMs",
           "allowBypass"
         ],
-        "description": "Whether a message from another of the person's own chats may start a turn (`ownDevices` in `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's  {@link  MeshWakeMode }  not to be `off`. `wake` is the default; the budgets are null, off, unless the person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota."
+        "description": "Whether a message from another of the person's own chats may start a turn (`ownDevices` in `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's  {@link  MeshWakeMode }  not to be `off`. `wake` is the default; the budgets are null, off, unless the person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never into a busy chat, `bypassPermissions` only with `allowBypass` (but for a person's own chat through the space), a free run slot, the account quota."
       },
       "UpdateOwnDevicesWakePolicyRequest": {
         "type": "object",
@@ -27412,7 +27413,8 @@
             "description": "Least time between two wakes of one chat; null is no interval"
           },
           "allowBypass": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether another chat's message may wake a chat that runs any command unasked. A message through the My devices space from a chat the person drives does not need it: it wakes as the person's would"
           }
         },
         "description": "`PUT /me/my-devices/wake`: only the fields given change; null switches a budget off"
@@ -70624,7 +70626,7 @@
         "tags": [
           "My devices"
         ],
-        "description": "`ownDevices` in `mesh-wake.json`: `mode` `wake` (the default: a message from another of the person's own chats starts a turn) or `off` (it waits for `own_read`), and two optional budgets, `dailyCap` and `minIntervalMs`, null unless the person switches them on; `allowBypass` for chats in bypassPermissions. A busy chat, a full set of run slots or the account's quota guard still make a message wait.",
+        "description": "`ownDevices` in `mesh-wake.json`: `mode` `wake` (the default: a message from another of the person's own chats starts a turn) or `off` (it waits for `own_read`), and two optional budgets, `dailyCap` and `minIntervalMs`, null unless the person switches them on; `allowBypass` for chats in bypassPermissions, which a message from a chat the person drives, through the space, does not need. A busy chat, a full set of run slots or the account's quota guard still make a message wait.",
         "responses": {
           "200": {
             "description": "Success",

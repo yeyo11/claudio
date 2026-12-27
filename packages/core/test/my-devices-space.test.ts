@@ -486,8 +486,8 @@ test('two devices claim one topic at once: the earlier claim wins on both, and t
 });
 
 /** A wake service on Yeyo's core over one idle chat `c-y`, with the person's own-devices policy */
-function wakeOn(db: Db, ownPolicy?: OwnDevicesWakePolicy) {
-  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false } };
+function wakeOn(db: Db, ownPolicy?: OwnDevicesWakePolicy, chat: Partial<WakeChatView> = {}) {
+  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false }, ...chat };
   const delivered: string[] = [];
   const host: WakeHost = {
     view: (chatId) => (chatId === 'c-y' ? view : null),
@@ -566,6 +566,52 @@ test("a message from a run Claudio started on another device waits in the intera
     assert.equal(inbox[0]?.state, 'queued');
     assert.equal(inbox[0]?.reason, 'sender');
     assert.deepEqual(wake.delivered, [], 'no turn started');
+  } finally {
+    wake?.service.close();
+    yeyo.close();
+    rati.close();
+  }
+});
+
+// The owner's three-machine test of 0.27.0: every chat of his runs in bypassPermissions, and a message
+// from his interactive chat on another device stayed queued with reason `bypass`, starting no turn. A
+// chat the person drives is the person's own agent: through the space its message wakes the chat as the
+// person's would, with no switch. A run Claudio started still needs `allowBypass` for a worker there
+test("a message from my interactive chat on another device wakes my chat that runs in bypassPermissions", async () => {
+  const space = new FakeSpace();
+  let wake: ReturnType<typeof wakeOn> | null = null;
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, wake: (chatId) => wake?.service.evaluate(chatId) });
+  wake = wakeOn(yeyo.db, undefined, { permissionMode: 'bypassPermissions' });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'got your reply' });
+    await settle();
+    const inbox = new MeshInbox(yeyo.db.connection).ofScope('c-y', space.scopeOf(SCOPE_KEY));
+    assert.equal(inbox.length, 1, 'it arrived');
+    assert.equal(inbox[0]?.state, 'delivered', `not left queued (${String(inbox[0]?.reason)})`);
+    assert.equal(wake.delivered.length, 1, 'a turn started');
+  } finally {
+    wake?.service.close();
+    yeyo.close();
+    rati.close();
+  }
+});
+
+test("a message from a run Claudio started on another device waits in a worker that runs in bypassPermissions", async () => {
+  const space = new FakeSpace();
+  let wake: ReturnType<typeof wakeOn> | null = null;
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, wake: (chatId) => wake?.service.evaluate(chatId) });
+  wake = wakeOn(yeyo.db, undefined, { permissionMode: 'bypassPermissions', role: 'worker' });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-w': 'p1' }, byPerson: () => false });
+  try {
+    await settle();
+    await rati.my.chatSend('c-w', { toChat: 'c-y', device: 'dy', text: 'the interface changed' });
+    await settle();
+    const inbox = new MeshInbox(yeyo.db.connection).ofScope('c-y', space.scopeOf(SCOPE_KEY));
+    assert.equal(inbox[0]?.state, 'queued');
+    assert.equal(inbox[0]?.reason, 'bypass');
+    assert.deepEqual(wake.delivered, []);
   } finally {
     wake?.service.close();
     yeyo.close();
