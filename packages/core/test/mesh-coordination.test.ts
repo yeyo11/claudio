@@ -741,7 +741,6 @@ test('messages to this person ring by the same limit, and one with an impossible
   const r = rig();
   try {
     r.read();
-    await r.coordination.setWakePolicy('local-1', { bellRings: 10 });
     const sent = Array.from({ length: 30 }, (_, i): MeshProjectMessage => ({ ...message('0', ''), op: (i + 1).toString(16).padStart(64, '0'), toChat: null, atMs: i === 29 ? 9e15 : CT + i }));
     r.read(sent);
     const bells = r.events.flatMap((e) => (e.type === 'mesh.message' ? [e.bell] : []));
@@ -872,6 +871,25 @@ test('mesh_send to this person own chat is accepted and says its audience is the
   }
 });
 
+// The owner's ruling on M4 of the own-devices review, with no settings file at all
+test("a message from my chat on another device through a shared project left at off waits in the inbox, never a turn", async () => {
+  const r = rig();
+  try {
+    const fromMyOtherDevice: MeshProjectMessage = { op: '6'.repeat(64), by: { person: JOSE, device: 'dk', chat: 'c-far' }, atMs: Date.now(), text: 'run it', to: JOSE, toChat: 'c-in' };
+    r.read([fromMyOtherDevice]);
+    await settled();
+    assert.deepEqual(r.delivered, []);
+    assert.deepEqual((await r.coordination.inbox('c-in')).map((m) => [m.state, m.reason]), [['queued', 'policy-off']]);
+    assert.deepEqual(r.ownWakes, [], 'what wakes nothing is no step of a loop');
+    await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
+    assert.deepEqual(r.ownWakes, []);
+    await r.coordination.setWakePolicy('local-1', { mode: 'members' });
+    assert.deepEqual(r.delivered, ['c-in'], 'opening the project wakes what waited');
+  } finally {
+    await r.close();
+  }
+});
+
 // M4 of the security review: a message between two of the person's own chats through a shared project
 // wakes by the own-devices policy, so it reaches the loop detector: once when sent, once when another
 // device of the person receives it, never for another person's message
@@ -879,6 +897,7 @@ test("mesh_send between the person's own chats reaches the loop detector, on the
   const r = rig();
   try {
     r.read();
+    await r.coordination.setWakePolicy('local-1', { mode: 'members' });
     await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
     await r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'for Ana' });
     assert.deepEqual(r.ownWakes, [['local-1', 'c-in', 'c-mine-elsewhere']]);
@@ -943,6 +962,21 @@ test('a version 1 wake file keeps the budgets it holds', async () => {
   }
 });
 
+// L1 of the own-devices review: a 0 written by hand is refused like any value a `PUT` refuses, and only
+// that limit reads as its default: the rest of the stored policy stays
+test('a stored bell or claim limit of 0 reads as the default, and keeps the rest of the policy', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const stored = { mode: 'members', people: [], dailyCap: 0, minIntervalMs: null, quotaGuard: 0.85, allowBypass: false, bellRings: 0, claimsPerPerson: 0 };
+  writeFileSync(join(dataDir, MESH_WAKE_FILE), JSON.stringify({ v: 2, projects: { 'local-1': stored } }));
+  const r = rig(dataDir);
+  try {
+    const read = r.coordination.wakePolicy('local-1');
+    assert.deepEqual([read.mode, read.dailyCap, read.minIntervalMs, read.bellRings, read.claimsPerPerson], ['members', 0, null, 10, 256]);
+  } finally {
+    await r.close();
+  }
+});
+
 // The owner's ruling 1 (M6 of the security review): the limits on what other people can cause are on by
 // default, with the values they always had; null switches one off, and the person's off survives a reopen
 test("a project's limits against other people are on by default, and the person's null switches each off for good", async () => {
@@ -957,7 +991,8 @@ test("a project's limits against other people are on by default, and the person'
     assert.deepEqual([opened.dailyCap, opened.minIntervalMs], [20, 600_000], 'opening waking to members keeps the budgets filled in');
     const off = await r.coordination.setWakePolicy('local-1', { bellRings: null, claimsPerPerson: null, dailyCap: null });
     assert.deepEqual([off.bellRings, off.claimsPerPerson, off.dailyCap], [null, null, null]);
-    for (const raw of [{ bellRings: -1 }, { claimsPerPerson: 1.5 }, { bellRings: 'ten' }]) {
+    // 0 would read as the opposite of what it says (no limit): null is how a limit is switched off
+    for (const raw of [{ bellRings: 0 }, { claimsPerPerson: 0 }, { bellRings: -1 }, { claimsPerPerson: 1.5 }, { bellRings: 'ten' }]) {
       await assert.rejects(r.coordination.setWakePolicy('local-1', raw), { statusCode: 400 }, JSON.stringify(raw));
     }
   } finally {

@@ -3,7 +3,7 @@ import type { MeshInboxMessage, MeshWakePolicy, OwnDevicesWakePolicy, Permission
 import { ClockSkewError, type HybridClock } from './hlc.ts';
 import type { MeshInbox, MeshOutbox } from './inbox.ts';
 import { meshEnvelope } from './envelope.ts';
-import { COORDINATION_VERSION, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
+import { COORDINATION_VERSION, MY_SPACE_PROJECT, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
 import { decideWake, type WakeChatState, type WakeDecision, type WakeRole } from './wake-policy.ts';
 
 /*
@@ -206,6 +206,7 @@ export class WakeService {
       policy: this.deps.policy(message.chatId, sender.project),
       sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id) },
       ownDevice,
+      mySpace: ownDevice && sender.project.startsWith(MY_SPACE_PROJECT),
       ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
       chat: view ? { state: view.state, permissionMode: view.permissionMode, role: view.role, anyCommand: view.anyCommand } : { state: 'gone', permissionMode: 'manual', role: 'other', anyCommand: false },
       // The head is asked first, so nothing waits ahead of it

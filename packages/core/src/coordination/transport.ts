@@ -17,6 +17,13 @@ export interface MeshSigner {
   deviceName: string;
 }
 
+/**
+ * The `project` of a message that came through the My devices space rather than a shared project, followed
+ * by the repository's scope (docs/my-devices-channel.md). A shared project's messages carry the id the
+ * daemon read them under, which a sender cannot choose
+ */
+export const MY_SPACE_PROJECT = 'my-devices:';
+
 export const COORDINATION_VERSION = 1;
 
 /**
