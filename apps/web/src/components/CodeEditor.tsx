@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lazyChunk } from '@claudio/ui/lib/chunks';
+import { useChunkFailedHint } from './ReloadOffer';
 
 export type EditorLanguage = 'json' | 'markdown' | 'javascript' | 'typescript' | 'yaml' | 'text';
 
@@ -44,10 +45,10 @@ export function languageForPath(path: string): EditorLanguage {
 
 /** In the editor's place when its code would not load, in the loading state's frame: why, and what to do. */
 function EditorGone({ minHeight }: CodeEditorProps) {
-  const { t } = useTranslation('shell');
+  const hint = useChunkFailedHint();
   return (
     <div className="code-editor code-editor-loading" role="status" style={{ minHeight: minHeight ?? '220px' }}>
-      {t('reload.stalePageHint')}
+      {hint}
     </div>
   );
 }

@@ -143,7 +143,8 @@
     "reloading": "Reloading…",
     "dismiss": "Dismiss",
     "stalePage": "This page belongs to an older version of Claudio",
-    "stalePageHint": "The server was updated. Reload to open the current version."
+    "stalePageHint": "The server was updated. Reload to open the current version.",
+    "chunkFailedHint": "Its code did not load. Reload to try again."
   },
   "unreachable": {
     "offlineTitle": "No connection",

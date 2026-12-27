@@ -48,6 +48,15 @@ export function ReloadBanner() {
   );
 }
 
+/**
+ * The sentence for a piece whose code would not load: that the server was updated only when the
+ * reload offer says so (its file answered 404); an aborted or unanswered request is no update.
+ */
+export function useChunkFailedHint(): string {
+  const { t } = useTranslation('shell');
+  return useReloadOffer() ? t('reload.stalePageHint') : t('reload.chunkFailedHint');
+}
+
 /** What a route whose code is gone shows instead of an error: the same way out as the banner. */
 export function StalePage() {
   const { t } = useTranslation('shell');

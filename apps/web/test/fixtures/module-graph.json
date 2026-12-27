@@ -284,7 +284,7 @@
   "Recents [Recents]",
   "Relations [RelationDialog, RelationRow, Relations]",
   "RelaunchPanel [RelaunchPanel]",
-  "ReloadOffer [CHUNK_RETRY_MS, ReloadBanner, ReloadButton, StalePage, appChunkPolicy, lazyPage, loadChunk, loadChunkOnline]",
+  "ReloadOffer [CHUNK_RETRY_MS, ReloadBanner, ReloadButton, StalePage, appChunkPolicy, lazyPage, loadChunk, loadChunkOnline, useChunkFailedHint]",
   "RemoteAccessTab [LAN_PORT_RANGE, LAN_TONE, LanFingerprint, LanFromEnv, LanPanel, RemoteAccessTab, TAILSCALE_DNS_ADMIN_URL, TAILSCALE_DOWNLOAD_URL, TUNNEL_PORT_RANGE, TUNNEL_TONE, TunnelPanel, TunnelPortSetting, groupFingerprint, reachedThrough, tunnelBusy]",
   "ResourceRow [ResourceRow]",
   "ResourcesTab [NameForm, RESOURCE_NAME, ResourceEditor, ResourcesTab]",
