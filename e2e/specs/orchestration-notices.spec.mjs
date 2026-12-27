@@ -81,10 +81,13 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     check(violations.length === 0, `axe on ${label}: ${JSON.stringify(violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })))}`);
     await page.reduceMotion(false);
   };
-  const look = async (language, theme) =>
-    page.eval(
+  // localStorage belongs to the app's origin, and the spec before this one may leave the tab on about:blank
+  const look = async (language, theme) => {
+    if (await page.eval(`return location.protocol === 'about:'`)) await page.goto('/', 600);
+    return page.eval(
       `${language === 'es' ? "localStorage.setItem('claudio-language', 'es')" : "localStorage.removeItem('claudio-language')"}; localStorage.setItem('claudio-theme', ${JSON.stringify(theme)}); return true`,
     );
+  };
   /** Opens `path` in each language, theme and width, and hands `read` the language once the page is up */
   const everyLook = async (path, ready, read) => {
     for (const [language, theme, width] of [
