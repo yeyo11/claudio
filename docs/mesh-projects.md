@@ -539,9 +539,13 @@ holds nothing secret.
    reads at most 512 MiB of blobs, a blob at most 256 MiB; refs that could not be settled last
    round are read after the others.
 3. Open each blob with this device's identity. One not sealed to this device counts as
-   `unreadable`; one that does not open or decode counts as `bad`.
+   `unreadable`; one that does not open or decode counts as `bad`. This runs on a blocking thread
+   (`spawn_blocking`), never on a runtime worker.
 4. Take every ref's entries and ops in **one** `project_ingest`, entries first (each ref's entries
-   merged apart), so an op that needs an entry from another ref waits for it inside the call. Learn
+   merged apart), so an op that needs an entry from another ref waits for it inside the call. The
+   call runs on a blocking thread too, and takes the projects' lock once for the entries and once
+   per slice of ops (the `MAX_PENDING / 2` slices `Project::ingest` takes anyway), letting it go
+   between two. Learn
    the rosters. A ref counts as read once every op it carried is held; one whose ops still wait is
    read again, at most three rounds in a row (`rereads` in `sync.json`), then counts as read: what
    waits stays in memory, and the ref is read again when it moves.
@@ -784,6 +788,7 @@ Debug build, loopback, PC-Yeyo, three runs of `tests/sync.rs` with `--nocapture`
 | What | Time |
 | --- | --- |
 | A round of the refs (fetch, read, write, push), 2 or 3 devices, a few ops | 18–75 ms, one run of 814 ms; 7 ms when nothing moved and nothing is new |
+| A first round reading 200,000 small ops (release build; `a_large_refs_round_leaves_the_daemon_answering`) | about 12 s; the slowest answer to `core.liveness` meanwhile 150–240 ms. Before, decoding (2 s) and the ingest under one lock (4 s) held the whole runtime, and the probe waited 5.2–6.4 s, 24.8 s in a debug build: the core's limit is 5 s, three times in a row (CLAUDIO-3) |
 | A write on one daemon to the `project.changed` event on another, live | 6.5–43 ms |
 | `project.join` to a live session with the owner | 54–1,040 ms: the next tick of the 1 s dial loop |
 | `member.remove` to the removed member's session closed | 3–53 ms |

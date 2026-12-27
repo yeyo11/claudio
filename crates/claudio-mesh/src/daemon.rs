@@ -2931,7 +2931,7 @@ impl Daemon {
         senders: Vec<Vec<project::members::Entry>>,
         ops: Vec<project::op::Op>,
     ) -> Option<project::Ingest> {
-        let (rep, changed) = {
+        let mut rep = {
             let mut all = self.projects.lock().unwrap();
             let p = all.get_mut(project)?;
             let mut rep = project::Ingest::default();
@@ -2944,14 +2944,23 @@ impl Daemon {
                 rep.rebuilt |= r.rebuilt;
                 rep.fallback |= r.fallback;
             }
-            let more = p.ingest(ops);
+            rep
+        };
+        // The ops in the slices `Project::ingest` takes them in anyway, the lock let go between
+        // two: a large log taken in under one lock held every `project.*` call, and the runtime
+        // workers they wait on, for seconds, until the daemon stopped answering (CLAUDIO-3)
+        let mut ops = ops.into_iter().peekable();
+        while ops.peek().is_some() {
+            let slice: Vec<project::op::Op> = ops.by_ref().take(project::MAX_PENDING / 2).collect();
+            let mut all = self.projects.lock().unwrap();
+            let p = all.get_mut(project)?;
+            let more = p.ingest(slice);
             rep.added.extend(more.added);
             rep.refused.extend(more.refused);
             rep.items.extend(more.items);
             rep.fallback |= more.fallback;
-            let changed = project::Changed::of(p, &rep);
-            (rep, changed)
-        };
+        }
+        let changed = project::Changed::of(self.projects.lock().unwrap().get(project)?, &rep);
         if let Some(c) = changed {
             self.project_changed(&c);
         }

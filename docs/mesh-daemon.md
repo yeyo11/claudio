@@ -800,8 +800,9 @@ and replace a lost one.
   (`threads`, and a last line of `output`), so the report of a kill says what held the runtime.
   Such kills are also counted on their own: at least 35 s pass between two, so the five restarts a
   minute never see them, and a daemon that froze at every start was killed every 46 s for hours
-  without the person seeing why (CLAUDIO-3). Three kills within 15 minutes give it up as
-  `kept-dying`, about 2.5 minutes after the first freeze; a daemon that then answered every probe
+  without the person seeing why (CLAUDIO-3; the freeze reproduced was a large first refs round that
+  decoded and took its ops in on a runtime worker, under one lock, see mesh-projects.md). Three
+  kills within 15 minutes give it up as `kept-dying`, about 2.5 minutes after the first freeze; a daemon that then answered every probe
   for 10 minutes has its earlier kills forgotten, so a rare freeze is still restarted each time
   (`UNRESPONSIVE_DEATHS`, `UNRESPONSIVE_WINDOW_MS`, `ANSWERED_RESET_MS`). Why these numbers: a healthy daemon
   answers the probe in well under a millisecond, since it only needs one of its runtime's workers
