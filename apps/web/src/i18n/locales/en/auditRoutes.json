@@ -187,6 +187,7 @@
   "POST /openai/client-tools/:id/mcp": "The stub MCP server of one chat's client tools",
   "POST /orchestrations": "Launch an orchestration",
   "POST /orchestrations/:id/integrate": "Integrate the task branches again",
+  "POST /orchestrations/:id/tasks/:taskId/accept-resolution": "Accept the integrator's resolution of a task",
   "POST /orchestrations/:id/pull-request": "Push the integration branch and open a pull request",
   "POST /orchestrations/:id/relaunch": "Relaunch a graph with corrections as a new orchestration",
   "POST /orchestrations/:id/resume": "Resume a stopped orchestration",

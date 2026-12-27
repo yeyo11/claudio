@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-26T22:00:00Z
+updated_at: 2026-12-27T23:00:00Z
 tags:
     - rest-api
     - api
@@ -942,6 +942,7 @@ every 3 s and only while a client listens.
 | GET | `/orchestrations/:id/integration/changes/diff?path=` | The unified diff of one file of the integration branch, with the same `?context=` and scopes |
 | DELETE | `/orchestrations/:id` | Delete a graph that is not running, with its worktrees; refused while a worktree holds uncommitted work |
 | POST | `/orchestrations/:id/integrate` | Merge the task branches into the integration branch again: after resolving by hand, or for a graph that predates integration |
+| POST | `/orchestrations/:id/tasks/:taskId/accept-resolution` | A person accepts the integrator's resolution of a task left out because its merge kept none of its changes (`integration.droppedByResolution`); recorded with the merge commit, who and when, and integrated again. Holds while the same merge brings the task in. `404` unknown graph or task, `409` `resolution-not-acceptable` or `integration-running`. `403` to a chat token |
 | POST | `/orchestrations/:id/verify` | `{ verification? }` — run the graph's checks (`verification.commands`, where an entry that is a list runs its commands in parallel, then a fixer if asked) on the integration branch, or again after it changed; outcome on `verification`: `passed`, `fixed` or `failed`. With `verification.review` the review gate runs after the checks pass; its bounds are validated (`400`). Returns at once. A chat's token runs the graph's own checks and may not replace them (`403 chat-forbidden-field` for `verification`) |
 | GET | `/orchestrations/:id/review` | The review gate: `{ state, rounds, findings, totalFindings }`. `?round=` (default the latest), `?blocking=1`, `?limit=` (1–500, default 100), `?offset=`; `400` out of bounds, `404` for an unknown graph or one without a review. Open to a chat token |
 | POST | `/orchestrations/:id/review/retry` | Run the review again on a head whose checks passed → the orchestration, at once; `409` with `code` `review-running`, `checks-not-passed`, `head-moved` or `review-not-acceptable` (no review). Open to a chat token |

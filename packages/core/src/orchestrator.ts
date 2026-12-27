@@ -13,6 +13,7 @@ import type {
   OrchestrationChatRole,
   OrchestrationEngine,
   OrchestrationIntegration,
+  DroppedByResolution,
   OrchestrationPlacedFrom,
   OrchestrationPullRequest,
   OrchestrationTaskPlacement,
@@ -687,6 +688,21 @@ export function validatePinned(spec: Pick<OrchestrationSpec, 'engine' | 'worktre
     if (typeof task.device !== 'string' || !task.device.trim() || task.device.length > MAX_DEVICE) throw new Error(`task '${task.id}' device must be the id or the name of one of your devices`);
     if (spec.engine === 'workflow' || spec.worktree !== true) throw new Error(`task '${task.id}' is pinned to a device, which needs the graph engine with a worktree per task`);
     if (task.cwd) throw new Error(`task '${task.id}' is pinned to a device and names a directory of this one: give it one or the other`);
+  }
+}
+
+/**
+ * Why a task's resolution cannot be accepted now: the integration is under way, or the task is not one
+ * a resolution left out. The API answers 409 with the reason as its code.
+ */
+export class ResolutionAcceptanceError extends Error {
+  readonly statusCode = 409;
+  constructor(
+    message: string,
+    readonly reason: 'integration-running' | 'resolution-not-acceptable',
+  ) {
+    super(message);
+    this.name = 'ResolutionAcceptanceError';
   }
 }
 
@@ -3125,6 +3141,8 @@ ${quoted}
       error: null,
       integratorRunId: orch.integration?.integratorRunId ?? null,
       pullRequestUrl: orch.integration?.pullRequestUrl ?? null,
+      // A person's acceptance outlives the integration it was given on, for the merge it named
+      ...(orch.integration?.acceptedResolutions?.length ? { acceptedResolutions: orch.integration.acceptedResolutions } : {}),
       // A re-integration overwrites both: the phase is the last integration
       startedAt: now(),
       endedAt: null,
@@ -3207,13 +3225,31 @@ ${quoted}
       // `--ours` on every path) contains its branch and delivers nothing of it (M3). Every contained branch is
       // judged by the merge that brought it in, on every integration: a second integration finds it contained
       // and would otherwise call it merged, and another task's merge of the same path says nothing of this one
+      // A person who accepted the resolution of a task vouched for that merge commit only: a new merge of
+      // the task is judged again, and an acceptance no merge answers to any more is dropped from the record
+      const acceptances = state.acceptedResolutions ?? [];
+      const stillAccepted = new Set<string>();
       const dropped = new Set<string>();
+      const droppedMerges: DroppedByResolution[] = [];
       for (const t of tasks) {
         if (uncommitted.has(t.id) || !t.branch || !(await branchExistsAsync(root, t.branch))) continue;
         // A branch the resolution did not take in is left out as such below
-        if ((await containsAsync(path, t.branch)) && (await this.droppedByResolution(path, orch.baseCommit ?? null, t.branch))) dropped.add(t.id);
+        if (!(await containsAsync(path, t.branch))) continue;
+        const merge = await this.droppedByResolution(path, orch.baseCommit ?? null, t.branch);
+        if (merge === null) continue;
+        const accepted = acceptances.find((a) => a.taskId === t.id && a.merge === merge);
+        if (accepted) {
+          stillAccepted.add(`${t.id} ${merge}`);
+          continue;
+        }
+        dropped.add(t.id);
+        droppedMerges.push({ taskId: t.id, merge });
       }
       state.merged = state.merged.filter((id) => !dropped.has(id));
+      if (droppedMerges.length > 0) state.droppedByResolution = droppedMerges;
+      const kept = acceptances.filter((a) => stillAccepted.has(`${a.taskId} ${a.merge}`));
+      if (kept.length > 0) state.acceptedResolutions = kept;
+      else delete state.acceptedResolutions;
 
       const left: OrchestrationTaskState[] = [];
       const present: OrchestrationTaskState[] = [];
@@ -3272,24 +3308,25 @@ ${quoted}
    * that conflicted (a merge git made alone keeps both sides, even when both made the same change), and no
    * path the task changed differs between its first parent and it. A resolution that rightly kept the
    * merged side on every such path reads the same as `-s ours`: the attention asks the person to look.
-   * Unreadable is no verdict (false): the containment check still stands.
+   * Answers that merge commit when it dropped the task, which is what a person's acceptance binds to, and
+   * null otherwise. Unreadable is no verdict (null): the containment check still stands.
    */
-  private async droppedByResolution(dir: string, base: string | null, taskBranch: string): Promise<boolean> {
+  private async droppedByResolution(dir: string, base: string | null, taskBranch: string): Promise<string | null> {
     try {
       const tip = await gitAsyncText(dir, ['rev-parse', '--verify', `${taskBranch}^{commit}`]);
       const [line] = (await gitAsyncText(dir, ['rev-list', '--first-parent', '--ancestry-path', '--reverse', '--parents', `^${tip}`, 'HEAD'])).split('\n');
       const [merge, first, ...others] = (line ?? '').split(' ').filter(Boolean);
       // Not a merge: its own commits came in by a fast-forward, nothing was resolved
-      if (!merge || !first || others.length === 0) return false;
+      if (!merge || !first || others.length === 0) return null;
       // Already in before that commit, through the branch's own line
-      if (await isAncestorAsync(dir, tip, first)) return false;
-      if (!(await conflictsAsync(dir, first, tip))) return false;
+      if (await isAncestorAsync(dir, tip, first)) return null;
+      if (!(await conflictsAsync(dir, first, tip))) return null;
       const own = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', `${base ?? first}...${tip}`])).split('\n').filter(Boolean);
-      if (own.length === 0) return false;
+      if (own.length === 0) return null;
       const kept = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', first, merge, '--', ...own])).split('\n').filter(Boolean);
-      return kept.length === 0;
+      return kept.length === 0 ? merge : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -4559,6 +4596,35 @@ ${quoted}
       // the push step commits again and says why it could not
     }
     return { ok: !result.isError && result.cause !== 'budget' };
+  }
+
+  /**
+   * A person accepts the integrator's resolution of one task that kept none of its changes: rightly
+   * keeping the merged side on every path the task changed reads the same as `merge -s ours`, and only
+   * someone who read the merge can tell them apart. The acceptance names the merge commit, who and when;
+   * the graph is integrated again at once, and the acceptance holds on every later integration while the
+   * same merge brings the task in. Never an agent's call: the route refuses a chat's token.
+   */
+  acceptResolution(id: string, taskId: string, actor: string): Orchestration {
+    const orch = this.items.get(id);
+    if (!orch) throw new NotFoundError('orchestration not found');
+    if (!orch.tasks.some((t) => t.id === taskId)) throw new NotFoundError(`task ${taskId} not found in this orchestration`);
+    const integration = orch.integration;
+    if (integration && ['merging', 'resolving'].includes(integration.status)) {
+      throw new ResolutionAcceptanceError('the integration is under way: accept the resolution once it ends', 'integration-running');
+    }
+    if (this.verifying.has(orch.id)) throw new ResolutionAcceptanceError('the checks are running on the integration branch: accept the resolution once they end', 'integration-running');
+    const dropped = integration?.droppedByResolution?.find((d) => d.taskId === taskId);
+    if (!integration || !dropped) {
+      throw new ResolutionAcceptanceError(`the integration did not leave task ${taskId} out for a resolution that kept none of its changes`, 'resolution-not-acceptable');
+    }
+    if (orch.status === 'running' || orch.status === 'waiting') {
+      throw new ResolutionAcceptanceError('the orchestration is still running: accept the resolution once it has integrated again', 'integration-running');
+    }
+    const others = (integration.acceptedResolutions ?? []).filter((a) => a.taskId !== taskId);
+    integration.acceptedResolutions = [...others, { taskId, merge: dropped.merge, by: actor, at: now() }];
+    this.persist();
+    return this.retryIntegration(id);
   }
 
   /** Integrates a finished graph again: after resolving by hand, or one from before this existed. */

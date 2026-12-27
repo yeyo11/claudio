@@ -22,6 +22,7 @@ import { RichText } from '@claudio/chat-ui/components/Transcript';
 import { TimingsPanel } from '../components/TimingsPanel';
 import { failedByIntegration, FailedByChecksNotice, VerificationCard } from '../components/VerificationCard';
 import { WorkflowCard as WorkflowRunCard } from '../components/WorkflowCard';
+import { DroppedResolutions, resolutionConfirm } from '../components/DroppedResolutions';
 import { IntegrationChanges, TaskWork } from '../components/observe/Work';
 import { Card, Empty, ErrorBox, Field, Loading, Segmented, StatusBadge, usePageTitle } from '@claudio/ui/components/ui';
 import { formatCost, formatDateTime, formatNumber, shortPath } from '@claudio/ui/lib/format';
@@ -55,6 +56,7 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
   const { t } = useTranslation(['orchestrationDetail', 'config', 'common', 'observe']);
   const { t: tv } = useTranslation('orchestrationV2');
   const { t: tt } = useTranslation('tasks');
+  const { t: tc } = useTranslation('config');
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
@@ -75,6 +77,18 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
     mutationFn: () => api.integrateOrchestration(orch.id),
     onSuccess: (next) => queryClient.setQueryData(keys.orchestration(orch.id), next),
   });
+  const acceptResolution = useMutation({
+    mutationFn: (taskId: string) => api.acceptOrchestrationResolution(orch.id, taskId),
+    onSuccess: (next) => queryClient.setQueryData(keys.orchestration(orch.id), next),
+  });
+  const askAcceptResolution = (taskId: string) => {
+    const merge = integration?.droppedByResolution?.find((d) => d.taskId === taskId)?.merge;
+    if (!integration || !merge) return;
+    const task = orch.tasks.find((each) => each.id === taskId)?.name ?? taskId;
+    void confirm(resolutionConfirm(tc, { task, merge, branch: integration.branch })).then((ok) => {
+      if (ok) acceptResolution.mutate(taskId);
+    });
+  };
   const publish = useMutation({
     mutationFn: () => api.orchestrationPullRequest(orch.id),
     onSuccess: (res) => {
@@ -219,6 +233,7 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
               ))}
             </ul>
           )}
+          <DroppedResolutions orch={orch} idle={idle} pending={acceptResolution.isPending} onAccept={askAcceptResolution} />
           {/* A graph the integration failed says it in the page's top notice, in bad: not again here in warn */}
           {integration.error && !failedByIntegration(orch) && <div className="alert alert-warn small">{integration.error}</div>}
           {integration.worktree && (
@@ -230,7 +245,7 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
       ) : (
         <p className="muted small">{t('config:detail.legacy', { count: branches })}</p>
       )}
-      <ErrorBox error={integrate.error ?? publish.error ?? prune.error} />
+      <ErrorBox error={integrate.error ?? acceptResolution.error ?? publish.error ?? prune.error} />
     </Card>
   );
 }

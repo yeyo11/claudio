@@ -290,13 +290,17 @@ export function fromLocalMachineStrict(req: FastifyRequest, runtime: RuntimeHost
 /**
  * The review gate fails closed, so what opens it is the person's: a chat must not accept its own
  * graph's gate (the acceptance is bound to the head) or plant the role file a reviewer reads. Under
- * `mode: none` a chat's token only labels the request, and the label is what refuses it.
+ * `mode: none` a chat's token only labels the request, and the label is what refuses it. Accepting the
+ * integrator's resolution of a task is the same kind of word: a resolution that kept none of a task's
+ * changes is left out until someone who read the merge vouches for it, and an agent must not vouch for
+ * its own graph's merge.
  */
 const CHAT_FORBIDDEN_REVIEW_GATE = new Set([
   `POST ${API_PREFIX}/orchestrations/:id/review/accept`,
   `POST ${API_PREFIX}/projects/:id/review-roles/:role`,
+  `POST ${API_PREFIX}/orchestrations/:id/tasks/:taskId/accept-resolution`,
 ]);
-const CHAT_REVIEW_GATE_REFUSAL = "a chat's token cannot accept a review gate or write a reviewer's role: that is the person's";
+const CHAT_REVIEW_GATE_REFUSAL = "a chat's token cannot accept a review gate or a resolution, or write a reviewer's role: that is the person's";
 
 /**
  * The owner's decision of 2026-11-08 (D12 of docs/plans/claudio-servers.md): a chat the person switched Claudio's own

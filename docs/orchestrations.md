@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-27T21:00:00Z
+updated_at: 2026-12-27T23:00:00Z
 tags:
     - orchestration
     - planner
@@ -364,7 +364,28 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   another task's merge of the same path does not hide it, and a second integration, which finds the
   branch already in, does not call it merged; a merge git made alone (two tasks with the same change)
   is never judged. A resolution that rightly kept the merged side on every path the task changed reads
-  the same as `-s ours` and is left out too: the words ask the person to look. A task whose commit the hooks refused says it
+  the same as `-s ours` and is left out too: the words ask the person to look, and the integration
+  names each such task with the merge commit that brought it in (`integration.droppedByResolution`).
+- **Accepting a resolution.** Only a person can tell a right resolution from a dropped one, so the way
+  out is theirs: the integration card lists each task a resolution left out, with its merge commit
+  in mono and **Accept resolution**, and a confirmation that names the task, the merge and the branch
+  and says that the task's work stays out of it. Accepting
+  (`POST /orchestrations/:id/tasks/:taskId/accept-resolution`) records the merge commit, who (the
+  caller as the audit names it) and when on `integration.acceptedResolutions`, and integrates the
+  graph again at once: the task counts as merged, and with nothing else left out the integration is
+  `merged`, the checks run and the graph completes. The acceptance holds on every later integration
+  while the same merge commit brings the task in; a new merge of the task (new commits on its branch,
+  or a rebuilt integration branch) is judged again, and an acceptance no merge answers to any more is
+  dropped from the record. Refused with 409 `resolution-not-acceptable` for a task no resolution
+  left out, and `integration-running` while the integration, its checks or the graph run; 404 for an
+  unknown graph or task. It is never an agent's call on its own: the route answers 403 to a chat's
+  token, also under `auth.mode: none` (as accepting a review gate does), and Claudio's MCP server has
+  no tool for it. A chat the person switched Claudio's MCP server on for acts as the owner on every
+  `/orchestrations` route (D12 of `docs/plans/claudio-servers.md`), so it could call the route over
+  HTTP; it has no tool that does. Tested in `packages/core/test/orchestrator-truth.test.ts`,
+  `apps/api/test/accept-resolution.test.ts`, `apps/web/test/accept-resolution.test.tsx` and part 5 of
+  `e2e/specs/orchestration-notices.spec.mjs`.
+- **Hooks and failed integrations.** A task whose commit the hooks refused says it
   once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
   the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
   marks. A branch with no change from the base: the verification card says so in the page's words,

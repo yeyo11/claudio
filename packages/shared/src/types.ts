@@ -5360,6 +5360,29 @@ export interface OrchestrationIntegration {
   /** When the last integration started and ended; absent on graphs stored before they were recorded */
   startedAt?: string | null;
   endedAt?: string | null;
+  /**
+   * Tasks left out because the merge that brought each in kept none of the paths it changed, with that
+   * merge commit: a resolution that rightly kept the merged side reads the same, so a person may accept it
+   */
+  droppedByResolution?: DroppedByResolution[];
+  /** Resolutions a person accepted; each holds only while the same merge commit brings its task in */
+  acceptedResolutions?: ResolutionAcceptance[];
+}
+
+export interface DroppedByResolution {
+  taskId: string;
+  /** The merge commit on the integration branch that brought the task's branch in */
+  merge: string;
+}
+
+/** A person's word that the integrator's resolution of one task is right although it kept none of its changes */
+export interface ResolutionAcceptance {
+  taskId: string;
+  /** The merge commit accepted: a new merge of the task is judged again */
+  merge: string;
+  /** Who accepted it, as the audit names the caller */
+  by: string;
+  at: string;
 }
 
 // ---------- Orchestration timings ----------

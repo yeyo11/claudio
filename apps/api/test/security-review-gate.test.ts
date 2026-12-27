@@ -21,6 +21,7 @@ const fromChat = (token: string, body: unknown) => ({
 const ROUTES = [
   { pattern: '/api/orchestrations/:id/review/accept', url: '/api/orchestrations/o1/review/accept', body: { reason: 'checked by hand' } },
   { pattern: '/api/projects/:id/review-roles/:role', url: '/api/projects/p1/review-roles/security', body: {} },
+  { pattern: '/api/orchestrations/:id/tasks/:taskId/accept-resolution', url: '/api/orchestrations/o1/tasks/a/accept-resolution', body: {} },
 ];
 
 async function wrapper(): Promise<{ app: FastifyInstance; core: Core }> {
