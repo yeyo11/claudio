@@ -308,6 +308,20 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
     [project.id, project.name, me, narrow, touch, drafts, setThread, toast, t, shared, confirm],
   );
 
+  // Publish chosen in the phone's sheet: the sheet closes first, since a Radix sheet left open keeps
+  // focus trapped in itself, above the dialog. Radix gives focus back to the "⋯" a turn after the
+  // sheet unmounts, from the cleanup that runs before this effect; the dialog opens on the turn after
+  // that, takes focus, and hands it back to the "⋯" once answered
+  const [publishing, setPublishing] = useState<string | null>(null);
+  useEffect(() => {
+    if (publishing === null || sheet) return;
+    const timer = setTimeout(() => {
+      setPublishing(null);
+      void scope.publish?.(publishing);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [publishing, sheet, scope]);
+
   // The stream opens at its "new messages" marker, or at its end; a live post follows while the person is at the end
   const end = useRef<HTMLDivElement | null>(null);
   const newRow = useRef<HTMLDivElement>(null);
@@ -480,9 +494,8 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
                 type="button"
                 className="ch-sheet-item"
                 onClick={() => {
-                  // The sheet stays under the dialog until it is answered: closed first, it would hand
-                  // focus back to its "⋯" behind the dialog that had just taken it
-                  void scope.publish?.(sheet.text).then(() => setSheet(null));
+                  setSheet(null);
+                  setPublishing(sheet.text);
                 }}
               >
                 <Send {...ICON_SM} />
