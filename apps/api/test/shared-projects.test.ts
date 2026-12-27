@@ -187,8 +187,10 @@ test("a chat's token acts in the mesh for its own chat only, with a code of its 
       assert.equal(sibling.statusCode, 403, `${method} ${path}`);
       // Not the guard's `chat-forbidden`: the route is a chat's work, the chat is someone else's
       assert.equal(sibling.json<{ code: string }>().code, 'chat-not-own', `${method} ${path}`);
+      // Its own chat gets past the sibling check; this device holds no chat-7, so it has no coordination
+      // access, and the owner's ruling on M1 of the 2026-12-27 review refuses it with a code of its own
       const own = await inject(method, `/api/chats/chat-7/${path}`, body, as);
-      assert.notEqual(own.statusCode, 403, `${method} ${path} on its own chat`);
+      assert.equal(own.json<{ code?: string }>().code, 'mesh.tools-off', `${method} ${path} on its own chat`);
     }
   } finally {
     await inject('PUT', '/api/security/auth', { mode: 'none' }, { authorization: `Bearer ${token}` });
