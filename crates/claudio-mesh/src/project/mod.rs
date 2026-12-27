@@ -1209,13 +1209,13 @@ impl Project {
         self.judge(op)
     }
 
-    /// An op's verdict: the chain's, unless its person revoked its device and it is past the cut
-    /// the revocation records (as a removal's: within the head, or a bounded number past it with a
-    /// clock before the revocation's). A device's certificate still counts, so the log stays whole.
+    /// An op's verdict: the chain's, unless its person revoked its device and it is past the head
+    /// the revocation records, whatever its clock (a revoked device gets no window: a thief sets the
+    /// clock). A device's certificate still counts, so the log stays whole.
     fn judge(&self, op: &Op) -> Verdict {
         if !matches!(op.body, Body::Device { .. })
             && let Some(cut) = self.revocations.cut(&op.person.0, &op.device.0)
-            && !cut.before(&op.device.0, op.seq, op.at)
+            && !cut.counts(op.seq)
         {
             return Verdict::Excluded("after-revocation");
         }

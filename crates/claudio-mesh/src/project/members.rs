@@ -590,6 +590,11 @@ impl Chain {
         self.named.contains(person)
     }
 
+    /// Every person some `add` entry held here names, the owner among them.
+    pub fn named_persons(&self) -> impl Iterator<Item = &String> {
+        self.named.iter()
+    }
+
     /// Every entry held, parents before children: what is stored and what a peer is sent.
     pub fn entries(&self) -> Vec<Entry> {
         let mut out = Vec::with_capacity(self.entries.len());

@@ -93,6 +93,10 @@ pub struct State {
     pub revocations_tip: Option<String>,
     #[serde(default)]
     pub revocations_sealed_to: BTreeSet<String>,
+    /// Per revocation ref read, the commit read last and the ids of the records it carried (none
+    /// when it could not be opened here): a tip read once is not read, opened or checked again
+    #[serde(default)]
+    pub revocations_read: BTreeMap<String, (String, Option<BTreeSet<String>>)>,
     /// A local change not pushed yet, since when
     #[serde(skip)]
     pub dirty_since: Option<Instant>,
