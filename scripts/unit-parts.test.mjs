@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileSeconds } from './test-timings-reporter.mjs';
-import { compareDocReaders, compareTimings, expandGlobs, globToMatcher, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, globToMatcher, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs, skipsDaemonUnderCi } from './unit-parts.mjs';
 
 test('the root test script yields its packages in order and the command after them', () => {
   const parsed = parseRootTest('pnpm --filter @claudio/shared --filter @claudio/core test && node --test e2e/fake-cli/claude.test.mjs');
@@ -178,4 +178,15 @@ test("the repository's own gates cover every part, and the pre-push hook and the
   const prePush = hookGates(readFileSync(new URL('../.githooks/pre-push', import.meta.url), 'utf8'));
   const parts = { core: true, api: false, accounts: false, mcp: false, web: false, others: false };
   assert.deepEqual(localGateProblems({ ...config, prePush }, parts), []);
+});
+
+// M6 of the web-and-tests review: a real-daemon test must not find a binary of its own under CI=1, or
+// the `test-*` gates run it whenever `mesh-daemon` left a build in the worktree, and cache a pass whose
+// content depended on that untracked file
+test('a real-daemon test skips under CI unless it is handed a binary, whatever the worktree holds', () => {
+  const given = "const given = process.env.CLAUDIO_MESH_TEST_BIN;\n  if (given) return { bin: given };\n";
+  assert.ok(skipsDaemonUnderCi(`${given}  if (process.env.CI) return { skip: 'CI builds no claudio-mesh binary' };`));
+  assert.ok(!skipsDaemonUnderCi(`${given}  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: 'x' };`), 'a debug build left by another gate');
+  assert.ok(!skipsDaemonUnderCi(`${given}  if (process.env.CI) return freshLocalBuild() ? { bin: LOCAL_BIN } : { skip: 'x' };`), 'a fresh local build is still worktree state');
+  assert.ok(!skipsDaemonUnderCi(given), 'no word on CI at all');
 });

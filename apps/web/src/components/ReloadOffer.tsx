@@ -7,13 +7,18 @@ import { CHUNK_RETRY_MS, lazyChunk, loadChunk, type ChunkPolicy } from '@claudio
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Empty } from '@claudio/ui/components/ui';
 
-export function ReloadButton() {
+/**
+ * Reloads the app. The gradient primary where it is the zone's one action (the banner, the stale page);
+ * `quiet` inside a piece that failed (a widget's cell, a panel), where several may fail at once and the
+ * banner would already hold the primary.
+ */
+export function ReloadButton({ quiet = false }: { quiet?: boolean }) {
   const { t } = useTranslation('shell');
   const [reloading, setReloading] = useState(false);
   return (
     <button
       type="button"
-      className="btn btn-primary btn-small"
+      className={quiet ? 'btn btn-small' : 'btn btn-primary btn-small'}
       disabled={reloading}
       onClick={() => {
         setReloading(true);
@@ -57,10 +62,16 @@ export function useChunkFailedHint(): string {
   return useReloadOffer() ? t('reload.stalePageHint') : t('reload.chunkFailedHint');
 }
 
-/** What a route whose code is gone shows instead of an error: the same way out as the banner. */
+/**
+ * What a route whose code would not load shows instead of an error: the same way out as the banner.
+ * It speaks of an older version only while the reload offer is up (its file answered 404); an aborted
+ * import, a stopped service worker or WebKit's message, which names no file, are no update.
+ */
 export function StalePage() {
   const { t } = useTranslation('shell');
-  const title = t('reload.stalePage');
+  const offer = useReloadOffer();
+  const hint = useChunkFailedHint();
+  const title = offer ? t('reload.stalePage') : t('reload.pageFailed');
   // This page is the offer: the banner would put the same gradient Reload on the screen twice
   useEffect(() => holdReloadBanner(), []);
   // The page that failed left its own title behind, as on the render-error page
@@ -70,8 +81,29 @@ export function StalePage() {
   return (
     // The page whose code is gone drew no heading of its own: this state is the page's h1
     <Empty icon={RefreshCw} heading title={title} action={<ReloadButton />}>
-      {t('reload.stalePageHint')}
+      {hint}
     </Empty>
+  );
+}
+
+/** In a panel's place when its code would not load (the bell's, the detail panel's): why, and Reload */
+export function ChunkGone() {
+  const { t } = useTranslation('shell');
+  const hint = useChunkFailedHint();
+  return (
+    <Empty icon={RefreshCw} title={t('reload.panelFailed')} action={<ReloadButton quiet />}>
+      {hint}
+    </Empty>
+  );
+}
+
+/** In the composer options' place when their code would not load: the chat still runs, on the defaults */
+export function OptionsGone() {
+  const { t } = useTranslation('shell');
+  return (
+    <p className="small muted" role="status" data-testid="options-gone">
+      {t('reload.optionsFailed')}
+    </p>
   );
 }
 

@@ -40,7 +40,7 @@ import type {
   VerifyOrchestrationRequest,
   WorkflowDefinition,
 } from '@claudio/shared';
-import { NOTE_PREFIX, relayToSubagent, type RelayTarget, SUPERVISOR_HINT_PREFIX, ORCHESTRATION_HINT_PREFIX, EFFORT_LEVELS, errorMessage, isEffort, MODEL_RE, NotFoundError, PERMISSION_MODES, specOfOrchestration, type Effort, type FixStopKind } from '@claudio/shared';
+import { NOTE_PREFIX, relayToSubagent, unchangedNote, type RelayTarget, SUPERVISOR_HINT_PREFIX, ORCHESTRATION_HINT_PREFIX, EFFORT_LEVELS, errorMessage, isEffort, MODEL_RE, NotFoundError, PERMISSION_MODES, specOfOrchestration, type Effort, type FixStopKind } from '@claudio/shared';
 import { effortOption, resolveEffort, usedEffort } from './effort.ts';
 import type { WorkflowRun } from './cli-facts.ts';
 import type { Db } from './db.ts';
@@ -3590,7 +3590,7 @@ ${quoted}
         state.unchanged = true;
         // A pass over the base is no pass of the tasks' work: it does not read as passed (M4)
         if (state.status === 'passed' || state.status === 'fixed') state.status = 'inconclusive';
-        const note = `The branch ${integration.branch} has no change from the graph's base commit ${orch.baseCommit.slice(0, 8)}: the checks ran over the base, so their outcome says nothing about the tasks' work.`;
+        const note = unchangedNote(integration.branch, orch.baseCommit);
         state.report = state.report ? `${note}\n\n${state.report}` : note;
       }
     } catch {

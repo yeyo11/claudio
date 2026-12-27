@@ -8,6 +8,7 @@ import { Sheet } from '@claudio/ui/components/controls';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
+import { copyText } from '@claudio/ui/lib/clipboard';
 import { formatDate, timeAgo, truncate } from '@claudio/ui/lib/format';
 import { COARSE, NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
@@ -17,6 +18,7 @@ import { ChannelContext, type ChannelScope, type ChannelTarget } from './context
 import { EventLine, Message } from './Message';
 import { channelInline, channelRows, createDrafts, firstUnread, MIDDLE_LINE, mentionables, newestUnreadOf, plainText, readingOrder } from './model';
 import { EmojiGrid, StableLabel } from './Picker';
+import { focusRow, streamRow } from './rows';
 import { Thread } from './Thread';
 
 /*
@@ -126,10 +128,6 @@ function useSeen(projectId: string, entries: ReturnType<typeof readingOrder>, ac
   return { observe, markOne };
 }
 
-const streamRow = (op: string) => document.querySelector<HTMLElement>(`.ch-stream [data-op="${CSS.escape(op)}"]`);
-
-/** Focus goes to the message's own way into its thread */
-const focusRow = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.ch-thread, .ch-actions button, .ch-more')?.focus();
 
 /**
  * How much of the window's bottom an element that sticks there takes, as it grows and shrinks. From its
@@ -250,10 +248,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
       react: (op, emoji, on) => reactNow.current({ op, emoji, on }),
       openSheet: setSheet,
       copy: (text) => {
-        void navigator.clipboard.writeText(text).then(
-          () => toast.success(t('actions.copied')),
-          () => toast.error(t('actions.copyFailed')),
-        );
+        void copyText(text).then((ok) => (ok ? toast.success(t('actions.copied')) : toast.error(t('actions.copyFailed'))));
       },
     }),
     [project.id, project.name, inline, me, writes, narrow, touch, people, drafts, setThread, toast, t],

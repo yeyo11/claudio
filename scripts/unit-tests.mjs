@@ -29,7 +29,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseShard } from '../e2e/shards.mjs';
-import { compareDocReaders, compareTimings, expandGlobs, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs } from './unit-parts.mjs';
+import { compareDocReaders, compareTimings, expandGlobs, hookGates, localGateProblems, localGroups, mergeTimings, parsePackageTest, parseRootTest, parseSluiceConfig, partFiles, readsDocs, skipsDaemonUnderCi } from './unit-parts.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TABLE = join(ROOT, 'scripts/unit-timings.json');
@@ -118,6 +118,7 @@ function check() {
     if (extra.length > 0) problems.push(`scripts/unit-timings.json lists ${name} test file(s) that no longer exist: ${extra.join(', ')}. Remove them.`);
   }
   problems.push(...checkDocTests());
+  problems.push(...checkDaemonTests());
   try {
     localGroups(filters, Object.values(PARTS).map((p) => p.pkg), GROUPS);
     const config = parseSluiceConfig(readFileSync(join(ROOT, '.sluice.toml'), 'utf8'));
@@ -132,6 +133,26 @@ function check() {
     process.exit(1);
   }
   console.log(`✓ the CI parts and the local gates cover pnpm test, the pre-push hook runs every pre-push gate, scripts/unit-timings.json lists every file of ${Object.keys(PARTS).filter((n) => PARTS[n]?.split).join(', ')}, and DOC_TESTS every test that reads docs`);
+}
+
+function checkDaemonTests() {
+  const problems = [];
+  for (const part of [PARTS.core, PARTS.api]) {
+    const dir = join(ROOT, part.dir);
+    let files;
+    try {
+      files = expandGlobs(dir, packageTest(part).globs);
+    } catch (err) {
+      problems.push(err.message);
+      continue;
+    }
+    for (const f of files) {
+      const source = readFileSync(join(dir, f), 'utf8');
+      if (source.includes(DAEMON_BIN_ENV) && !skipsDaemonUnderCi(source))
+        problems.push(`${part.dir}/${f} reads ${DAEMON_BIN_ENV} but does not skip under CI without it (\`if (process.env.CI) return { skip: ... }\`): the test-* gates would run it on whatever build the worktree holds`);
+    }
+  }
+  return problems;
 }
 
 function checkDocTests() {
@@ -186,7 +207,8 @@ function runFiles(dir, command, files, flags, env = {}) {
 
 // The tests that start the real mesh daemon (crates/claudio-mesh) take its binary from this variable
 // and skip without one under CI=1, so in the `core` and `api` gates they skip: those gates build no
-// Rust. The `mesh-daemon` gate builds the daemon and runs them here, the files of the core and the
+// Rust, and a build another gate left in the worktree must not change what they run (`--check` holds
+// every such file to `skipsDaemonUnderCi`). The `mesh-daemon` gate builds the daemon and runs them here, the files of the core and the
 // API that read the variable. Only those files get it: any other test must not find a binary.
 const DAEMON_BIN_ENV = 'CLAUDIO_MESH_TEST_BIN';
 const DAEMON_BUILD = 'crates/claudio-mesh/target/debug/claudio-mesh';

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T12:00:00Z
-updated_at: 2026-12-26T22:00:00Z
+updated_at: 2026-12-27T20:00:00Z
 tags:
     - plan
     - mesh
@@ -722,9 +722,9 @@ A design round comes first (`/ui-explore`, then the owner's choice, as the chann
   - a catch-up in progress.
 
   The ring spinner goes only on chats that are working now.
-- **Per post**, a menu action "Publish to the project channel" (shared projects only). It posts the text as
-  the person, with a link back. It is a new op in the project, signed now, and it says nothing of where the
-  text came from.
+- **Per post**, a menu action "Publish to the project channel" (shared projects only). It asks first, naming
+  every member of the project and quoting the post, and then posts the text as the person, with a link
+  back. It is a new op in the project, signed now, and it says nothing of where the text came from.
 - **Unread.** A count on the tab, kept per device as the channel's read position is
   ([mesh-channel.md](../mesh-channel.md#unread)).
 - **The bell** rings only for a note to the person (`own_send` without `toChat`), never for a post. Every

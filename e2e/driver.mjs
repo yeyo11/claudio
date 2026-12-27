@@ -321,8 +321,11 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
   };
   const errors = [];
   const network = networkRecorder();
-  /** The status `answerUrls` answers its patterns with */
-  const answered = { status: 404 };
+  /**
+   * What a paused request gets: `answerUrls` answers its patterns with `status`; `abortUrls` fails a
+   * GET as an aborted request and lets a HEAD through to the server, keeping the HEADs' URLs
+   */
+  const answered = { mode: 'status', status: 404, heads: [] };
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && pending.has(d.id)) {
@@ -335,8 +338,17 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
     } else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') {
       errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
     } else if (d.method === 'Fetch.requestPaused') {
-      // Only `answerUrls` turns interception on: what it paused is answered as the server would a gone file
-      void send('Fetch.fulfillRequest', { requestId: d.params.requestId, responseCode: answered.status, responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: Buffer.from('Not found').toString('base64') }).catch(() => {});
+      // Only `answerUrls` and `abortUrls` turn interception on
+      const { requestId, request } = d.params;
+      if (answered.mode === 'abort') {
+        if (request.method === 'HEAD') {
+          answered.heads.push(request.url);
+          void send('Fetch.continueRequest', { requestId }).catch(() => {});
+        } else void send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {});
+      } else {
+        // What it paused is answered as the server would a gone file
+        void send('Fetch.fulfillRequest', { requestId, responseCode: answered.status, responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: Buffer.from('Not found').toString('base64') }).catch(() => {});
+      }
     } else if (d.method) {
       network.event(d.method, d.params);
     }
@@ -397,12 +409,33 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
      * cannot answer instead. Returns what lifts it, which a spec must call before it finishes.
      */
     async answerUrls(patterns, status = 404) {
+      answered.mode = 'status';
       answered.status = status;
       await send('Network.setBypassServiceWorker', { bypass: true });
       await send('Fetch.enable', { patterns: patterns.map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) });
       return async () => {
         await send('Fetch.disable');
         await send('Network.setBypassServiceWorker', { bypass: false });
+      };
+    },
+    /**
+     * Makes every GET whose URL matches one of `patterns` (`*` wildcards) fail as an aborted request
+     * does, and lets a HEAD for the same URL reach the server: what a real abort meets when the page
+     * then asks whether the file is gone (it is not: 200). Skips the service worker. Returns `lift`,
+     * which a spec must call before it finishes, and `heads()`, the URLs of the HEADs let through.
+     */
+    async abortUrls(patterns) {
+      answered.mode = 'abort';
+      answered.heads = [];
+      await send('Network.setBypassServiceWorker', { bypass: true });
+      await send('Fetch.enable', { patterns: patterns.map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) });
+      return {
+        heads: () => [...answered.heads],
+        lift: async () => {
+          await send('Fetch.disable');
+          await send('Network.setBypassServiceWorker', { bypass: false });
+          answered.mode = 'status';
+        },
       };
     },
     /**

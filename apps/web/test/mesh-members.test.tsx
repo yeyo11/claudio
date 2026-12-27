@@ -2,7 +2,7 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { MeshStatus, Project, SharedProject, SharedProjectApproval, SharedProjectMember, SharedProjectTicket } from '@claudio/shared';
+import type { MeshStatus, Project, SharedProject, SharedProjectApproval, SharedProjectInvites, SharedProjectMember, SharedProjectTicket } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -44,12 +44,12 @@ const status = (extra: Partial<MeshStatus> = {}): MeshStatus => ({
 });
 const project = { id: 'p1', name: 'claudio' } as Project;
 
-async function tab(mesh: MeshStatus, list: SharedProject[] | null, required = 1): Promise<string> {
+async function tab(mesh: MeshStatus, list: SharedProject[] | null, required = 1, invites: SharedProjectInvites['invites'] = []): Promise<string> {
   await i18n.changeLanguage('en');
   const client = new QueryClient();
   client.setQueryData(meKeys.status, mesh);
   if (list) client.setQueryData(sharingKeys.list, list);
-  client.setQueryData(sharingKeys.invites('p1'), { projectId: 'p1', meshProject: 'm1', invites: [] });
+  client.setQueryData(sharingKeys.invites('p1'), { projectId: 'p1', meshProject: 'm1', invites });
   client.setQueryData<SharedProjectApproval>(sharingKeys.approval('p1'), { projectId: 'p1', rule: { approvers: 'members', people: [], required }, mayApprove: true, proposed: 0 });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -111,8 +111,18 @@ test("a member's devices that this device holds as revoked are counted beside th
   const ana = member(ANA, 'Ana', 'member');
   const revoked = { ...ana, devices: [...ana.devices, { device: `${ANA.slice(0, 63)}1`, name: 'PC-lost', revoked: true }] };
   const html = await tab(status(), [shared({ members: [member(ME, 'Yeyo', 'owner', true), revoked] })]);
-  assert.match(html, /2 devices · 1 revoked and shut out/);
+  // L3 of the web-and-tests review: the count is of the devices that still take part, the revoked apart
+  assert.match(html, /1 device · 1 revoked and shut out/);
+  assert.doesNotMatch(html, /2 devices/);
   assert.ok(!(await tab(status(), [shared()])).includes('revoked and shut out'), 'nothing is said while no device is revoked');
+});
+
+test("a pending invite stays listed for a member whose only device was revoked: that member has no usable device", async () => {
+  const lost = { ...member(ANA, 'Ana', 'member'), devices: [{ device: `${ANA.slice(0, 63)}0`, name: 'PC-lost', revoked: true }] };
+  const invite = { person: ANA, name: 'Ana', role: 'member' as const, issuedAt: at, expiresAt: '2099-01-01T00:00:00Z' };
+  const html = await tab(status(), [shared({ members: [member(ME, 'Yeyo', 'owner', true), lost] })], 1, [invite]);
+  assert.ok(html.includes('data-testid="people-invited"'), 'the invite is still the way in');
+  assert.match(html, /0 devices · 1 revoked and shut out/);
 });
 
 test('a member reads the list and the rule, and may leave', async () => {

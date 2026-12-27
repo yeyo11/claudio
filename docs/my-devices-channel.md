@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-27T18:00:00Z
+updated_at: 2026-12-27T20:00:00Z
 tags:
     - mesh
     - devices
@@ -311,6 +311,18 @@ Truthfully, for this release (the owner's ruling 5):
   revocation is in the owner's own device list; other members' devices do not hold it, so they still
   accept that device's ops as the owner's until revocations are replicated to them. The owner accepted
   this for this release; replicated revocations are being built next.
+
+## Publishing a post to the project channel
+
+"Publish to the project channel" (a post's menu, or its sheet on a phone; shared projects only) is the
+one action of the tab that leaves the person's own devices, and a channel post that reached other
+people's devices cannot be taken back. It asks first, in a dialog that names the audience ("every member
+of {{project}}") and quotes the post's first line, with an explicit, not destructive, Publish; Cancel
+sends nothing (`confirmPublish` in `MyDevices.tsx`; H1 of the 2026-12-27 web review, built on the
+review's recommended option while the owner's ruling is awaited).
+
+Copy goes through `copyText`, so it works over plain HTTP; closing a thread gives focus back to its post
+and, on a phone, comes back to it in the stream, as the Canal tab does.
 
 ## Known gaps
 

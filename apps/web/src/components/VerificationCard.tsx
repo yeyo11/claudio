@@ -1,4 +1,4 @@
-import type { FixStopKind, Orchestration, VerificationFix, VerificationStatus } from '@claudio/shared';
+import { isUnchangedNote, type FixStopKind, type Orchestration, type VerificationFix, type VerificationStatus } from '@claudio/shared';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatCost, formatDateTime, formatDuration } from '@claudio/ui/lib/format';
@@ -131,13 +131,14 @@ export function VerificationFixes({ fixes }: { fixes: readonly VerificationFix[]
 /**
  * The report without the server's own sentence that the branch had no change from the base, which
  * the card already says in the page's words: the server writes it as the report's first paragraph
- * (orchestrator.ts, `unchanged`) so the synthesis and the graph's error read it too.
+ * (orchestrator.ts, `unchanged`, with the shared `unchangedNote`) so the synthesis and the graph's error
+ * read it too.
  */
 export function withoutUnchangedNote(report: string | null | undefined, unchanged: boolean): string {
   if (!report) return '';
   if (!unchanged) return report;
   const [first = '', ...rest] = report.split('\n\n');
-  return /^The branch \S+ has no change from the graph's base commit /.test(first) ? rest.join('\n\n').trim() : report;
+  return isUnchangedNote(first) ? rest.join('\n\n').trim() : report;
 }
 
 /**

@@ -2,7 +2,7 @@
 // (docs/mesh-fake-daemon.md): PC-Yeyo and PC-Rati are two devices of Yeyo, who owns "claudio"; Rubén
 // (a phantom) is a member with two devices, one of which he revoked.
 //
-// 1. People on PC-Yeyo counts Rubén's revoked device beside his devices: "2 devices · 1 revoked and shut
+// 1. People on PC-Yeyo counts Rubén's usable devices with the revoked one apart: "1 device · 1 revoked and shut
 //    out", in English and Spanish, dark and light, wide and on a phone; a member without one says nothing of it.
 // 2. "Join my other devices" opens the owner's own invite, which says a revoked device is shut out by
 //    every member on this version or newer; it creates a ticket for Yeyo's own devices.
@@ -80,7 +80,7 @@ export default async ({ check, peers: { yeyo, rati } }) => {
     await his.waitFor(`return !!document.querySelector(${JSON.stringify(rubenRow)})`, { label: `Rubén's row (${label})` });
     const facts = await his.text(rubenRow);
     check(
-      language === 'es' ? facts.includes('2 dispositivos · 1 revocado y excluido') : facts.includes('2 devices · 1 revoked and shut out'),
+      language === 'es' ? facts.includes('1 dispositivo · 1 revocado y excluido') : facts.includes('1 device · 1 revoked and shut out'),
       `${label}: Rubén's row counts his revoked device beside his devices (${facts})`,
     );
     const mine = await his.text(ownerRow);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
-import { chunkFile, isChunkLoadError, lazyChunk, loadChunk, setChunkPolicy } from '../src/lib/chunks.tsx';
+import { CHUNK_BACKOFF_CAP_MS, CHUNK_RETRY_MS, chunkBackoff, chunkFile, isChunkLoadError, lazyChunk, loadChunk, setChunkPolicy } from '../src/lib/chunks.tsx';
 
 // What Chrome says when the request for a chunk did not finish: the file was removed by a deploy,
 // or the page navigated away (or a service worker stopped) with the request in flight. The words
@@ -114,4 +114,50 @@ test('chunk errors are told apart as before', () => {
   assert.equal(isChunkLoadError(new TypeError('Load failed')), false);
   assert.equal(isChunkLoadError(null), false);
   assert.equal(isChunkLoadError({ message: 42 }), false);
+});
+
+// L6 of the web-and-tests review: after a fallback, every later mount (a transcript scrolling past
+// messages drawn with LazyMarkdown) started a whole cycle again, two imports and a probe each. Now a
+// mount within the wait after a failed cycle draws the fallback without asking, the wait doubles with
+// every cycle that fails (capped), and the first mount after it loads again, once
+test('a mount after a fallback loads again once its wait is over, and the wait doubles while it keeps failing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const failures: unknown[] = [];
+  const restore = withPolicy((error) => failures.push(error));
+  try {
+    let asked = 0;
+    let works = false;
+    const Widget = lazyChunk<{ title: string }>(async () => {
+      asked += 1;
+      if (!works) throw ABORTED;
+      return ({ title }) => <u>{title}</u>;
+    }, Gone);
+    const gone = /<b>Usage(<!-- -->)? gone<\/b>/;
+    assert.match((await render(<Widget title="Usage" />)).html, gone);
+    assert.equal(asked, 2, 'the first cycle: a load and its retry');
+    assert.match((await render(<Widget title="Usage" />)).html, gone, 'a mount within the wait draws the fallback');
+    assert.equal(asked, 2, 'and asks for nothing');
+    assert.equal(failures.length, 1, 'nor probes the file again');
+    t.mock.timers.tick(CHUNK_RETRY_MS * 2 + 1);
+    assert.match((await render(<Widget title="Usage" />)).html, gone);
+    assert.equal(asked, 4, 'once the wait is over, one more cycle');
+    assert.equal(failures.length, 2);
+    t.mock.timers.tick(CHUNK_RETRY_MS * 2 + 1);
+    await render(<Widget title="Usage" />);
+    assert.equal(asked, 4, 'the second wait is twice the first');
+    t.mock.timers.tick(CHUNK_RETRY_MS * 2);
+    works = true;
+    assert.match((await render(<Widget title="Usage" />)).html, /<u>Usage<\/u>/, 'after it, the chunk loads');
+    assert.equal(asked, 5);
+    await render(<Widget title="Usage" />);
+    assert.equal(asked, 5, 'loaded, it is kept: no further request');
+  } finally {
+    restore();
+  }
+});
+
+test('the wait between cycles stops doubling at its cap', () => {
+  assert.equal(chunkBackoff(1), CHUNK_RETRY_MS * 2);
+  assert.equal(chunkBackoff(2), CHUNK_RETRY_MS * 4);
+  assert.equal(chunkBackoff(40), CHUNK_BACKOFF_CAP_MS);
 });

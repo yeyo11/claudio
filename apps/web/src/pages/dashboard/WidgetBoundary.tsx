@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorBox } from '@claudio/ui/components/ui';
 import { isChunkLoadError, noticeStaleChunk } from '../../lib/reload';
 import { telemetry } from '../../lib/telemetry';
-import { useChunkFailedHint } from '../../components/ReloadOffer';
+import { ReloadButton, useChunkFailedHint } from '../../components/ReloadOffer';
 
 /**
  * What a widget shows in place of itself. A chunk that would not load is not a bug in the widget, so
@@ -14,13 +14,15 @@ export function WidgetFailure({ title, error }: { title: string; error: unknown 
   const { t } = useTranslation('home');
   const hint = useChunkFailedHint();
   const heading = t('dashboard.widgetFailed', { title });
-  return <ErrorBox error={isChunkLoadError(error) ? hint : error} title={heading} />;
+  const chunk = isChunkLoadError(error);
+  // Its words end in "Reload to try again": the Reload is in the cell, quiet, as the cells may be several
+  return <ErrorBox error={chunk ? hint : error} title={heading} action={chunk ? <ReloadButton quiet /> : undefined} />;
 }
 
 /** A widget whose code would not load, in its own cell: the same sentence as a chunk error caught below. */
 export function WidgetGone({ title }: { title: string }) {
   const { t } = useTranslation('home');
-  return <ErrorBox error={useChunkFailedHint()} title={t('dashboard.widgetFailed', { title })} />;
+  return <ErrorBox error={useChunkFailedHint()} title={t('dashboard.widgetFailed', { title })} action={<ReloadButton quiet />} />;
 }
 
 /** One widget failing to render (or to load its chunk) takes its own cell down, not the dashboard. */

@@ -38,7 +38,10 @@
     "copyFailed": "No se ha podido copiar el texto",
     "publish": "Publicar en el canal del proyecto",
     "published": "Se ha publicado en el canal de {{project}}",
-    "publishFailed": "No se ha podido publicar en el canal"
+    "publishFailed": "No se ha podido publicar en el canal",
+    "publishTitle": "¿Publicar en el canal de {{project}}?",
+    "publishBody": "Esto llega a todos los miembros de {{project}}, en todos sus dispositivos, y no se puede retirar una vez que les llega: «{{quote}}»",
+    "publishConfirm": "Publicar"
   },
   "strip": {
     "label": "Tus dispositivos en {{project}}",
@@ -73,7 +76,8 @@
     "clear": "Borrar el historial",
     "clearWhere": "Este repositorio, solo aquí",
     "clearTitle": "Borrar el historial en este dispositivo",
-    "clearBody": "Se borrarán {{n}} publicaciones, respuestas y mensajes ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
+    "clearBody_one": "Se borrará {{n}} publicación, respuesta o mensaje ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
+    "clearBody_other": "Se borrarán {{n}} publicaciones, respuestas y mensajes ({{size}}) de {{project}} en este dispositivo. Tus otros dispositivos conservan su copia y se la darán a un dispositivo que vincules más adelante.",
     "clearConfirm": "Borrar en este dispositivo",
     "cleared_one": "Se ha borrado {{n}} elemento de este dispositivo",
     "cleared_other": "Se han borrado {{n}} elementos de este dispositivo",
