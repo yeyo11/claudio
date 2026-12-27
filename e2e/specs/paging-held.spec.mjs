@@ -20,6 +20,12 @@ const shows = (m) => `return document.querySelector('.transcript')?.innerText.in
 const settle = (page) => page.eval(`await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,120))));return true`);
 const reads = (page, since) =>
   page.eval(`return performance.getEntriesByType('resource').filter(e=>e.startTime>${since}&&e.name.split('?')[0].endsWith('/chats/${SESSION}')).map(e=>e.name.split('?')[1]||'')`);
+/**
+ * Where a window of reads starts. The browser keeps 250 resource entries and drops every one after,
+ * and reading 4,600 entries back with their chunks fills that before the windows below open, so each
+ * window starts from an empty buffer: otherwise the reads it checks are never recorded.
+ */
+const startReads = (page) => page.eval('performance.clearResourceTimings();return performance.now()');
 /** Out through the list of chats and back in, after the page has gone stale, so coming back reads its end again. */
 async function leaveAndReturn(page) {
   await page.waitFor(`const a=document.querySelector('a[href="/chats"]');if(!a)return false;a.click();return true`, { label: 'the chats list' });
@@ -44,7 +50,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.waitFor(shows(mark(0)), { label: 'the first message' });
 
     // ---- Leaving keeps what is held, cut to the cap; coming back reads the end alone ----
-    let since = await page.eval('return performance.now()');
+    let since = await startReads(page);
     await leaveAndReturn(page);
     check((await page.eval(aboveCount)) === TOTAL - PAGE - MAX_HELD, `what was held comes back, the oldest pages beyond the cap let go (${await page.eval(aboveCount)} above)`);
     let read = await reads(page, since);
@@ -62,7 +68,7 @@ export default async ({ page, api, check, dirs }) => {
     // ---- The chat grew past what is held while nobody looked: the next pages are not thrown away ----
     growTranscript(file, SESSION, TOTAL, TOTAL + GROWTH);
     check((await api.get(`/chats/${SESSION}?limit=1`)).body.total === TOTAL + GROWTH, 'the API sees the chat grow');
-    since = await page.eval('return performance.now()');
+    since = await startReads(page);
     await leaveAndReturn(page);
     // Coming back shows the page held from before at its end until the reads land: being at the end
     // means nothing until the newest message is there too. A wait that still fails says where the
