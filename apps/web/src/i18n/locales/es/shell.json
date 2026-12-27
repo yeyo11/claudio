@@ -144,7 +144,10 @@
     "dismiss": "Descartar",
     "stalePage": "Esta página es de una versión anterior de Claudio",
     "stalePageHint": "El servidor se ha actualizado. Recarga para abrir la versión actual.",
-    "chunkFailedHint": "Su código no se ha cargado. Recarga para volver a intentarlo."
+    "chunkFailedHint": "Su código no se ha cargado. Recarga para volver a intentarlo.",
+    "pageFailed": "Esta página no se ha cargado",
+    "panelFailed": "Este panel no se ha cargado",
+    "optionsFailed": "Las opciones del chat no se han cargado, así que se aplican las de por defecto. Recarga para volver a intentarlo."
   },
   "unreachable": {
     "offlineTitle": "Sin conexión",

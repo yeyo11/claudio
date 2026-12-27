@@ -1,10 +1,11 @@
 import { useMemo, type ReactNode } from 'react';
-import { lazyChunk, Nothing } from '@claudio/ui/lib/chunks';
+import { lazyChunk } from '@claudio/ui/lib/chunks';
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { api, enc } from '../api';
 import { withToken } from './auth';
 import { ChatUiProvider, type ChatClient, type ChatUiConfig } from '@claudio/chat-ui/lib/context';
 import { EffortName, ModelName } from '../components/AgentFacts';
+import { OptionsGone } from '../components/ReloadOffer';
 import { reviewLink, reviewPath } from './changes-summary';
 import { describeCron } from './cron-words';
 import { useFallbackInterval } from './feed';
@@ -58,9 +59,10 @@ function PatchText({ patch }: { path: string; patch: string }) {
 
 // Lazy here, so `Controls` stays its own chunk
 const slots: ChatUiConfig['slots'] = {
-  // Options the composer does without when their code would not load: the chat still starts and runs
-  StartOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.StartOptions), Nothing),
-  LiveOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.LiveOptions), Nothing),
+  // Options the composer does without when their code would not load: the chat still starts and runs,
+  // on the defaults, and a line in their place says so, since the person can neither see nor change them
+  StartOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.StartOptions), OptionsGone),
+  LiveOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.LiveOptions), OptionsGone),
   // Lazy too: the comparator is only needed once a reader opens an edit. Without it, the patch as text
   Diff: lazyChunk(() => import('../components/changes/DiffSlot').then((m) => m.DiffSlot), PatchText),
   // Light, and a card draws them as it mounts

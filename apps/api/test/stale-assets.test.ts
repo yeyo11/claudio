@@ -103,6 +103,21 @@ test('a missing asset is a 404 that is not HTML, whatever the folder', async (t)
   }
 });
 
+// L7 of the web-and-tests review: the page asks whether a chunk's file is gone with a HEAD, so the 404
+// must reach a HEAD too, and a file still there must answer it with 200, or no reload is ever offered
+test('a HEAD for a missing asset is the same 404, and one for a file still there is a 200', async (t) => {
+  const { app, core } = await wrapper();
+  t.after(async () => {
+    await app.close();
+    await core.shutdown();
+  });
+  const gone = await app.inject({ method: 'HEAD', url: '/assets/gone-Zz99.js' });
+  assert.equal(gone.statusCode, 404);
+  assert.doesNotMatch(String(gone.headers['content-type']), /html/);
+  assert.equal((await app.inject({ method: 'HEAD', url: '/assets/index-New111.js' })).statusCode, 200, 'the running build');
+  assert.equal((await app.inject({ method: 'HEAD', url: '/assets/index-Old222.js' })).statusCode, 200, 'a file the launcher kept');
+});
+
 test('nothing outside the kept assets folders is reachable through /assets', async (t) => {
   const { app, core } = await wrapper();
   t.after(async () => {
