@@ -24,9 +24,11 @@
 //!   summary never asks again for what was dropped, and the author's next op chains to that head.
 //! - **Nothing is dropped by default.** Retention (by age, by count per scope, by number of scopes)
 //!   applies only once the core sets it with `mine.configure`; a stored `null` is off.
-//! - **Ops of a revoked device** are kept, summarised, served and relayed like any other, and left
-//!   out of reads: every device ends with the same ops and shows the same stream, whatever order
-//!   the revocation and the op arrived in (as the profile does).
+//! - **Ops of a revoked device** that a device took before it learned of the revocation are kept,
+//!   summarised and served, and left out of reads, so every device shows the same stream whatever
+//!   order the revocation and the op arrived in. A device that knows of the revocation asks for and
+//!   takes no op of it any more (the daemon refuses it as an unknown author's), so a stolen device
+//!   cannot fill the person's disks with ops nobody reads.
 //! - **At rest.** No key and no plaintext on disk: the space key lives in memory, derived from the
 //!   profile key the core's vault holds.
 //!

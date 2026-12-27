@@ -1823,13 +1823,18 @@ impl Projects {
         };
         let entry = body.map(|b| proj.owner_entry(me, b, now, &mut rep));
         let expires_ms = now + ttl;
+        // The owner's own ticket is shown as a QR on a screen and cannot be revoked: it names only
+        // the device that issued it (`me.peers` starts with this device). The joining device is the
+        // owner's and reaches the owner's other devices on its own device sessions; a member's
+        // ticket names them all, so the member reaches whichever is up (L4 of the 2026-12-27 review)
+        let peers = if own { me.peers.iter().take(1).cloned().collect() } else { me.peers.clone() };
         let ticket = Ticket {
             v: FORMAT_VERSION,
             chain: proj.chain.canonical_entries(),
             invitee: H::new(person),
             role,
             remote: proj.meta.remote.as_deref().map(shareable_remote),
-            peers: me.peers.clone(),
+            peers,
             issued_ms: now,
             expires_ms,
             sig: String::new(),

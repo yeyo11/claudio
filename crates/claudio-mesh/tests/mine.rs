@@ -363,31 +363,38 @@ fn a_revoked_device_is_refused_and_a_relay_unaware_of_it_is_left_out_by_the_devi
         texts(&mut j2).contains(&"from-the-revoked-device".into())
     });
 
-    // J1 comes back. J2 relays J3's op to it; J1 knows of the revocation and leaves it out
+    // J1 comes back. J2 offers J3's op; J1 knows of the revocation and does not take it (L3 of the
+    // 2026-12-27 review: a stolen device must not fill every device's disk with ops nobody reads)
     j1.events.clear();
     restart(&mut j1);
     wait_online(&mut j1, &j2_id);
-    until("J1 holds the relayed op", 20 * SECOND, || {
-        let st = j1.call("mine.status", json!({}));
-        st["scopes"][0]["authors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|a| a["device"] == json!(j3_id) && a["ops"] == json!(1))
-    });
+    post(&mut j2, "from-j2-after");
+    until("J1 caught up with J2", 20 * SECOND, || texts(&mut j1).contains(&"from-j2-after".into()));
+    std::thread::sleep(2 * SECOND);
+    let st = j1.call("mine.status", json!({}));
+    let j3_on_j1: u64 = st["scopes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["authors"].as_array().unwrap().iter())
+        .filter(|a| a["device"] == json!(j3_id))
+        .map(|a| a["ops"].as_u64().unwrap())
+        .sum();
+    assert_eq!(j3_on_j1, 0, "J1 took an op the revoked device wrote: {st}");
     let r = read_all(&mut j1);
     let shown: Vec<&str> =
         r["ops"].as_array().unwrap().iter().map(|o| o["payload"]["text"].as_str().unwrap()).collect();
-    assert_eq!(shown, ["before", "after-revocation"]);
-    assert_eq!(r["hidden"], json!([{"device": j3_id, "ops": 1}]));
+    assert_eq!(shown, ["before", "after-revocation", "from-j2-after"]);
+    assert_eq!(r["hidden"], json!([]));
 
-    // J2 learns of the revocation from J1: it closes J3's session and leaves the op out too
+    // J2 learns of the revocation from J1: it closes J3's session and leaves the op it took, when
+    // unaware, out of reads
     until("J2 learns of the revocation", 10 * SECOND, || !online(&mut j2, &j3_id));
     until("J2 leaves the op out", 10 * SECOND, || {
         let r = read_all(&mut j2);
         r["hidden"] == json!([{"device": j3_id, "ops": 1}])
     });
-    assert_eq!(texts(&mut j2), ["before", "after-revocation"]);
+    assert_eq!(texts(&mut j2), ["before", "after-revocation", "from-j2-after"]);
 
     // The revoked device is refused, and gets nothing new
     std::thread::sleep(3 * SECOND);

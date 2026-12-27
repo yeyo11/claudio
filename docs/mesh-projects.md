@@ -332,9 +332,12 @@ replicas once every pair has met.
 **The owner's own ticket.** `person` set to the owner's own person id, with no `role`, answers a ticket
 for the owner's other devices: its invitee is the owner and its role `owner`. It appends no entry and
 changes no role (the owner is in from the genesis, so `entry` is null), and a `role` with it is
-`bad-params`. It is signed, expires and is checked on joining exactly as a member's ticket, and it
-carries the owner's devices to dial, so a device of the owner with its own clone joins with it as a
-member's second device joins with the member's ticket. Until 0.26.1 `project.invite` refused the
+`bad-params`. It is signed, expires (7 days by default, the owner's ruling of 2026-12-27) and is
+checked on joining exactly as a member's ticket. It carries only the device that issued it to dial,
+never the addresses of the owner's other devices (a member's ticket names them all): it is shown as a
+QR on a screen and cannot be taken back, and the joining device reaches the owner's other devices on
+its own device sessions. A device of the owner with its own clone joins with it as a member's second
+device joins with the member's ticket. Until 0.26.1 `project.invite` refused the
 owner's own person (`person: the owner is already in`), so the owner's other devices had no way in.
 
 `project.join {ticket, remote?}` on any device of the invitee checks:
@@ -955,7 +958,12 @@ a test that fails without its fix: checked by putting each fix back as it was an
   op it follows. They are offered again: by the next catch-up live, and by the refs, which read
   their ref again.
 - **The owner's own ticket cannot be taken back** before it expires: no member entry stands behind
-  it to remove. It admits only devices the owner's person key certified. Revoking a device shuts it
+  it to remove, and a list of withdrawn tickets would have to reach every device that redeems one, a
+  mechanism of its own for a ticket that grants nothing by itself. It admits only devices the owner's
+  person key certified (the issuing device's admission checks the certificate's signature), so
+  revoking a device is what takes a ticket away from it. A ticket seen by someone else discloses the
+  project's name, its members' names and person ids, the remote without credentials, and the issuing
+  device's addresses, for seven days. Revoking a device shuts it
   out of the owner's devices and of every member's daemon of this version or later; a member's daemon
   of 0.26.1 still admits it and counts its ops as the owner's ([Limits](#limits)).
 - **A Claudio of 0.26.1 cannot read the owner's own ticket**: its core knows the roles `member` and
