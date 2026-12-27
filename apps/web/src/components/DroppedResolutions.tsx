@@ -16,7 +16,12 @@ const short = (sha: string): string => sha.slice(0, 8);
 export function resolutionConfirm(t: TFunction<'config'>, words: { task: string; merge: string; branch: string }): ConfirmOptions {
   return {
     title: t('detail.acceptResolutionTitle', { task: words.task }),
-    body: <Trans t={t} i18nKey="detail.acceptResolutionBody" values={{ task: words.task, merge: short(words.merge), branch: words.branch }} components={{ mono: <span className="mono" /> }} />,
+    // One paragraph: the dialog's body lays its children out as rows
+    body: (
+      <p>
+        <Trans t={t} i18nKey="detail.acceptResolutionBody" values={{ task: words.task, merge: short(words.merge), branch: words.branch }} components={{ mono: <span className="mono" /> }} />
+      </p>
+    ),
     confirmLabel: t('detail.acceptResolutionConfirm'),
   };
 }

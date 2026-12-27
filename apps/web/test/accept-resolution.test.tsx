@@ -76,6 +76,9 @@ test('the confirmation names the task, the merge and the branch, and what accept
   const words = resolutionConfirm(i18n.getFixedT(null, 'config'), { task: 'Right side', merge: MERGE, branch: 'claudio/split-1234' });
   assert.equal(words.title, 'Accept the resolution of Right side?');
   const body = markup(words.body);
+  // The dialog's body lays out each child as a row: the sentence must be one paragraph
+  assert.match(body, /^<p>[^]*<\/p>$/);
+  assert.equal(body.split('<p>').length - 1, 1);
   assert.match(body, /merge <span class="mono">3f9a1c27<\/span> keeping none of the changes Right side made/);
   assert.match(body, /not in <span class="mono">claudio\/split-1234<\/span>/);
   assert.match(body, /in the integration&#x27;s changes or its integrator chat/);
