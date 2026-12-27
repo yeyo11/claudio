@@ -183,6 +183,10 @@ interface CoreOptions {
   byPerson?: (chatId: string) => boolean;
   devices?: Array<{ device: string; name: string; revoked?: boolean }>;
   waking?: () => boolean;
+  /** How long `own_send` waits for the receiving device's ack; the fake carries an op in a few ticks */
+  ackWaitMs?: number;
+  /** Devices the daemon says are off */
+  offline?: string[];
 }
 
 const PERSON_DEVICES: Array<{ device: string; name: string; revoked?: boolean }> = [
@@ -216,7 +220,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
           personName: 'Jose',
           devices: dyn.list.map((d) => ({ device: d.device, name: d.name, enrolledMs: 0, holdsPersonKey: true, revoked: d.revoked ? { atMs: 1, reason: 'lost' } : null, self: d.device === device, online: true })),
         }),
-      presence: () => Promise.resolve(dyn.list.filter((d) => d.device !== device).map((d) => ({ device: d.device, name: d.name, online: true, sinceMs: 0, lastSeenMs: 0, rttMs: 1, addrs: [], mine: 1 }))),
+      presence: () => Promise.resolve(dyn.list.filter((d) => d.device !== device).map((d) => ({ device: d.device, name: d.name, online: !(opts.offline ?? []).includes(d.device), sinceMs: 0, lastSeenMs: 0, rttMs: 1, addrs: [], mine: 1 }))),
       status,
     },
     projectPath: (projectId) => (projectId === 'p1' || projectId === 'p2' ? `/repos/${projectId}` : null),
@@ -239,6 +243,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
     ...(opts.waking ? { waking: opts.waking } : {}),
     ...(opts.monotonic ? { monotonic: opts.monotonic } : {}),
     renewMs: 3_600_000,
+    ackWaitMs: opts.ackWaitMs ?? 500,
   });
   my.start();
   return {
@@ -809,6 +814,83 @@ test('a message whose scope lookup failed once is delivered later from its store
     assert.equal(space.logs.get(scope)?.get('dy')?.some((o) => o.payload.kind === 'ack' && o.payload.message === sent.id), true, 'acked');
   } finally {
     yeyo.close();
+    rati.close();
+  }
+});
+
+// The owner's test on 0.27.0: own_send answered `delivered: false` for messages the other chat received and
+// answered within seconds, since the answer read the ack right after writing the message, before the
+// receiving device could have read it. It waits for that ack now while the device is online
+test('own_send to a chat on another device that is online answers delivered once that device acked it', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'types.ts is ready' });
+    assert.equal(sent.delivered, true, 'Yeyo acked it while the call waited');
+    assert.equal(sent.queued, undefined);
+    assert.equal(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy')?.some((o) => o.payload.kind === 'ack' && o.payload.message === sent.id), true);
+    const view = await rati.my.chatView('c-r');
+    assert.deepEqual(view.sent.map((m) => [m.id, m.toChat, m.toDevice, m.toDeviceName, m.text, m.state]), [[sent.id, 'c-y', 'dy', 'PC-Yeyo', 'types.ts is ready', 'delivered']]);
+  } finally {
+    yeyo.close();
+    rati.close();
+  }
+});
+
+test('a message the receiving device has not acked when the call ends is queued, and own_read says when it is delivered', async () => {
+  const space = new FakeSpace();
+  // Yeyo's daemon is online but its core does not answer: no ack within the wait
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 100 });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'are you on the API?' });
+    assert.deepEqual([sent.delivered, sent.queued, typeof sent.id], [false, true, 'string']);
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.state]), [[sent.id, 'queued']]);
+    // Yeyo's core comes back and acks it: the next read says so
+    space.raw('dy', space.scopeOf(SCOPE_KEY), { v: 1, kind: 'ack', message: sent.id });
+    await settle();
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.state]), [[sent.id, 'delivered']]);
+    // An ack by another device than the one named says nothing of this message
+    const other = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'second' });
+    space.raw('dx', space.scopeOf(SCOPE_KEY), { v: 1, kind: 'ack', message: other.id });
+    await settle();
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.text, m.state]), [['second', 'queued'], ['are you on the API?', 'delivered']]);
+  } finally {
+    rati.close();
+  }
+});
+
+test('own_send does not wait for a device that is offline: the message is queued at once', async () => {
+  const space = new FakeSpace();
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 60_000, offline: ['dy'] });
+  try {
+    await settle();
+    const started = Date.now();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'when you are back' });
+    assert.deepEqual([sent.delivered, sent.queued], [false, true]);
+    assert.ok(Date.now() - started < 5_000, 'no wait for a device that is off');
+  } finally {
+    rati.close();
+  }
+});
+
+test('a message kept while the daemon holds writes is held in own_read, then queued once it is sent', async () => {
+  const space = new FakeSpace();
+  space.writes.set('dr', 'held');
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 50 });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'kept' });
+    assert.deepEqual([sent.id, sent.delivered, sent.held], [null, false, true]);
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.text, m.state]), [[null, 'kept', 'held']]);
+    space.unhold('dr');
+    await settle();
+    const after = (await rati.my.chatView('c-r')).sent;
+    assert.deepEqual(after.map((m) => [m.text, m.state]), [['kept', 'queued']]);
+    assert.equal(typeof after[0]?.id, 'string');
+  } finally {
     rati.close();
   }
 });

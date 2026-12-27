@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-27T23:00:00Z
+updated_at: 2026-12-28T12:00:00Z
 tags:
     - mesh
     - devices
@@ -141,6 +141,15 @@ core change; a kind this version does not know is stored and skipped.
   it acks it with an `ack` op, once, and the wake service decides the turn under `ownDevices`. The
   sender's answer says `delivered` once the ack is read. A message without `device` goes to the device
   whose last signal listed the chat.
+- **What `own_send` answers.** The ack is the receiving core's op, so it cannot be on the sending device
+  when the message is written; 0.27.0 read it right then and answered `delivered: false` for messages the
+  other chat received within seconds. The call now waits for the ack while the receiving device is online,
+  up to 8 seconds (`ACK_WAIT_MS`; two real daemons on one host answer in about 60 ms), woken by the fold
+  that reads it. Without it the answer is `delivered: false, queued: true`, at once for a device that is
+  off. `own_read` lists the chat's last 20 messages as `sent`, each `held` (kept while this device holds
+  its writes), `queued` (in the space, no ack by the device it names) or `delivered`, so the agent learns
+  later what the answer could not say. Only an ack by the device the message names counts. Nothing on the
+  wire changed: a 0.27.0 peer acks as before, and its own `own_send` keeps its old answer.
 - **Delivery is retried from the rows** (M3 of the security review). The ack is what says a message
   reached the inbox, so every stored message to this device that it has not acked
   (`MyDevicesStore.unacked`) is delivered again: after every read of the space, at start, when the daemon
@@ -281,10 +290,14 @@ presence lapses, three minutes after its last signal.
   failed once is delivered later from its row and acked (M3); a daemon without the space answers
   `503 my-devices.no-space` and offers no tool (L2); a changed remote moves the project's scope (L3); a
   post written while the daemon holds writes is kept, sent at `mine.held`, and the page says `held`; a
-  fork is on the page and a forked device's write is `409 my-devices.forked`.
+  fork is on the page and a forked device's write is `409 my-devices.forked`. `own_send` answers
+  `delivered` once the receiving core acked within the wait, `queued` without that ack (at once for a
+  device that is off), and `own_read`'s `sent` turns `delivered` when the ack arrives, never for an ack
+  by another device; a message held on this device is `held`, then `queued` once sent.
 - `apps/api/test/my-devices-daemon.test.ts` also covers, with real daemons: 300 posts of 32 KiB written
   while B was off, all read by B's core at its catch-up (H1); a message that wakes B's interactive chat
-  (delivered, `woke`); Ana with a second device on the same repository, whose scope is not Jose's and
+  (delivered, `woke`); `own_send` to B online answers `delivered: true`, one to B switched off
+  `queued: true`, and A's `own_read` shows each `delivered` once B acked it; Ana with a second device on the same repository, whose scope is not Jose's and
   between whose space and Jose's nothing crosses, in either direction, in any daemon or file. The
   protocol probe expects version 2, `held` and `forks`; the comparison with the fake checks every element
   of every array, and null against a type, strictly; it is skipped with the real test when there is no

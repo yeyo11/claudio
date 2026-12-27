@@ -18,6 +18,7 @@ import {
   type MyDevicesReleaseResult,
   type MyDevicesSeen,
   type MyDevicesSent,
+  type MyDevicesSentMessage,
   type MyDevicesSettings,
   type MyDevicesSettingsPreview,
   type MyDevicesThread,
@@ -82,6 +83,14 @@ const DAY_MS = 24 * HOUR_MS;
 /** A note to the person older than this is not in For you, as a message to a person */
 const NOTE_DAYS = 90;
 const EXCERPT = 280;
+/**
+ * How long `own_send` waits for the ack of a device that is online. The ack is the receiving core's op, so
+ * it crosses the network twice and a fold on each side; two real daemons on one host answer in about
+ * 60 ms, machines apart take longer. Past it, the answer says `queued`
+ */
+const ACK_WAIT_MS = 8_000;
+/** The messages a chat sent that `own_read` lists with their state */
+const CHAT_SENT = 20;
 const FILTERS: readonly MyDevicesFilter[] = ['all', 'me', 'agents'];
 const OP = /^[0-9a-f]{64}$/;
 /**
@@ -136,6 +145,8 @@ export interface MyDevicesSpaceOptions {
   /** This device's monotonic clock in ms */
   monotonic?: () => number;
   renewMs?: number;
+  /** How long `own_send` waits for the receiving device's ack while that device is online; 0 to not wait */
+  ackWaitMs?: number;
 }
 
 interface Self {
@@ -338,6 +349,8 @@ export class MyDevicesSpace {
   private redelivering: Promise<void> | null = null;
   /** A second pass asked for while one runs, by kind */
   private readonly queued = new Map<'flushing' | 'redelivering', Promise<void>>();
+  /** `own_send` calls waiting for the receiving device's ack, by message op: each looks again at every ack read */
+  private readonly ackWaiters = new Map<string, Set<{ check: () => void; end: () => void }>>();
   /** Message ops this core acked in this run: their ack may not be read back yet */
   private readonly ackedHere = new Set<string>();
   /** What the other devices said, by scope and then device */
@@ -381,6 +394,7 @@ export class MyDevicesSpace {
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.renewTimer = null;
     this.settleTimer = null;
+    for (const waiters of [...this.ackWaiters.values()]) for (const waiter of [...waiters]) waiter.end();
     // A graceful shutdown says the claims go, rather than leave them to lapse
     for (const claim of [...this.own.values()]) this.dropOwn(claim, true);
     this.announceAll();
@@ -518,7 +532,7 @@ export class MyDevicesSpace {
 
   /** `GET /chats/:id/my-devices` (`own_read`) */
   async chatView(chatId: string, query: { since?: unknown; limit?: unknown } = {}): Promise<MyDevicesChatView> {
-    const { scope, projectId } = await this.chatContext(chatId);
+    const { scope, projectId, self } = await this.chatContext(chatId);
     const limit = limitOf(query.limit, CHAT_THREADS, CHAT_THREADS_MAX);
     const before = cursorOf(query.since, 'since');
     await this.fold(scope);
@@ -544,6 +558,7 @@ export class MyDevicesSpace {
       next: last && roots.length > limit ? cursorText(last) : null,
       presence: await this.presence(scope, chatId, await this.status(scope)),
       waiting,
+      sent: this.sentBy(scope, chatId, self),
     };
   }
 
@@ -582,7 +597,77 @@ export class MyDevicesSpace {
     if (!op) return { id: null, delivered: false, audience: 'my-devices', held: true };
     this.wokeEachOther(scope, chatId, toChat);
     await this.fold(scope);
-    return { id: op.op, delivered: this.store.acked(scope, op.op, toDevice), audience: 'my-devices' };
+    // The ack is the receiving device's op: it cannot be here yet when another device is to write it
+    return (await this.ackOf(scope, op.op, toDevice, self)) ? { id: op.op, delivered: true, audience: 'my-devices' } : { id: op.op, delivered: false, audience: 'my-devices', queued: true };
+  }
+
+  /**
+   * Whether `device` acked the message, waiting for it a bounded time while that device is online, so
+   * `own_send` answers `delivered` for a message the chat there received rather than `queued`
+   */
+  private async ackOf(scope: string, message: string, device: string, self: Self): Promise<boolean> {
+    if (this.store.acked(scope, message, device)) return true;
+    const wait = this.opts.ackWaitMs ?? ACK_WAIT_MS;
+    if (wait <= 0) return false;
+    if (device !== self.device) {
+      // A device that is off acks when it is back: own_read's `sent` says so then. Presence unknown is no reason not to wait
+      const online = await this.opts.mesh.presence().then(
+        (list) => list.some((p) => p.device === device && p.online),
+        () => true,
+      );
+      if (!online) return false;
+    }
+    return new Promise<boolean>((resolve) => {
+      const waiters = this.ackWaiters.get(message) ?? new Set();
+      this.ackWaiters.set(message, waiters);
+      const end = () => {
+        clearTimeout(timer);
+        waiters.delete(waiter);
+        if (!waiters.size && this.ackWaiters.get(message) === waiters) this.ackWaiters.delete(message);
+        resolve(this.store.acked(scope, message, device));
+      };
+      const waiter = {
+        check: () => {
+          if (this.store.acked(scope, message, device)) end();
+        },
+        end,
+      };
+      const timer = setTimeout(end, wait);
+      waiters.add(waiter);
+    });
+  }
+
+  /** The messages a chat sent in a scope, newest first: those this device holds, then those in the space with their ack */
+  private sentBy(scope: string, chatId: string, self: Self): MyDevicesSentMessage[] {
+    const held: MyDevicesSentMessage[] = this.store
+      .heldWrites()
+      .filter((w) => w.scope === scope && w.chat === chatId && w.payload.kind === 'message' && typeof w.payload.toChat === 'string' && typeof w.payload.toDevice === 'string')
+      .reverse()
+      .map((w) => ({
+        id: null,
+        toChat: String(w.payload.toChat),
+        toDevice: String(w.payload.toDevice),
+        toDeviceName: this.deviceName(String(w.payload.toDevice)),
+        text: typeof w.payload.text === 'string' ? w.payload.text : '',
+        at: w.at,
+        state: 'held',
+      }));
+    const sent = this.store.sentBy(scope, self.device, chatId, CHAT_SENT).flatMap(({ row, acked }): MyDevicesSentMessage[] =>
+      row.payload.kind === 'message'
+        ? [
+            {
+              id: row.op,
+              toChat: row.payload.toChat,
+              toDevice: row.payload.toDevice,
+              toDeviceName: this.deviceName(row.payload.toDevice),
+              text: row.payload.text,
+              at: new Date(row.atMs).toISOString(),
+              state: acked ? 'delivered' : 'queued',
+            },
+          ]
+        : [],
+    );
+    return [...held, ...sent].slice(0, CHAT_SENT);
   }
 
   /** `POST /chats/:id/my-devices/claims` (`own_claim`) */
@@ -985,6 +1070,7 @@ export class MyDevicesSpace {
     for (const row of rows) {
       if (this.revoked().includes(row.device)) continue;
       if (row.payload.kind === 'message' && row.payload.toDevice === self.device) await this.receiveMessage(row, self);
+      else if (row.payload.kind === 'ack') for (const waiter of [...(this.ackWaiters.get(row.payload.message) ?? [])]) waiter.check();
       else if (row.payload.kind === 'note' && arrived && row.device !== self.device) note = row;
     }
     if (note) this.ring(note, self);
