@@ -8,12 +8,21 @@
 //! - **The cut is per project, by heads.** The device that publishes a record adds, for each device
 //!   the list revokes, the last seq of that device it held in the project, and signs the record with
 //!   its own device key. Its certificate is in the list, so a member knows it is the person's. An op
-//!   of a revoked device past that head is kept and excluded, as a removed member's is; one at or
-//!   below it still counts. A device the publisher never saw (head 0) keeps the removal's window: at
-//!   most [`super::projection::MAX_PAST_HEADS`] ops with a clock before the record's.
+//!   of a revoked device past that head is kept and excluded, whatever its clock says; one at or
+//!   below it still counts. Unlike a removed member's, a revoked device gets no window for writes in
+//!   flight: a device is revoked because it was lost, and a window that trusts its clock would be the
+//!   thief's quota (the owner's ruling on H1 of the 2026-12-27 review).
+//! - **The earliest view cuts.** Across publishers a device's head is the smallest any record gives
+//!   it, so a later, wider view (a device of the person that took more of the lost one's writes
+//!   before it heard of the revocation) never reopens what an earlier one shut (ruling on M2). The
+//!   price: honest writes of the lost device that one publisher never saw are left out.
+//! - **A revoked device publishes nothing.** Lists are append-only, so a revoked device can always
+//!   show an older prefix in which it is not revoked yet. A publisher is judged against the longest
+//!   list held for its person (every record's entries merged), and a record whose publisher that
+//!   list revokes is refused, or dropped once a later record shows it (M1).
 //! - **Determinism.** What counts depends only on the set of records held, never on the order they
-//!   came in: per person and publisher the larger record is kept, and across publishers a device's
-//!   head and clock are the largest any record gives it.
+//!   came in: per person and publisher the larger record is kept, a record of a publisher the merged
+//!   list revokes is dropped whenever it came, and a device's head is the smallest of the rest.
 //! - **Beside the log, not in it.** Records travel in their own git namespace and in a live frame
 //!   that only a peer announcing [`REVOCATIONS_VERSION`] is sent, so a daemon of 0.26.1 never meets
 //!   a value it cannot decode. They are stored per project, in `revocations.json`.
@@ -25,7 +34,6 @@ use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
 
 use super::hlc::Hlc;
-use super::members::Cutoff;
 use super::op::H;
 use crate::devlist::{self, DeviceList};
 use crate::keys::{DeviceCert, FORMAT_VERSION, hexb, pk_hex, sign, verify};
@@ -155,13 +163,41 @@ pub struct Taken {
     pub changed: bool,
 }
 
+/// Where a revoked device's writes stop counting: the last seq of it any publisher had held when it
+/// published (the smallest across records). No window past it, whatever the op's clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cut {
+    /// The earliest clock of a record that revokes the device, for display; it decides nothing
+    pub at: Hlc,
+    pub head: u64,
+}
+
+impl Cut {
+    /// Whether the device's op at `seq` still counts.
+    pub fn counts(&self, seq: u64) -> bool {
+        seq <= self.head
+    }
+}
+
 /// One project's records, and the cut each revoked device gets.
 #[derive(Clone, Debug, Default)]
 pub struct Revocations {
     /// Person → publisher → the record kept
     records: BTreeMap<String, BTreeMap<String, Record>>,
+    /// Person → the longest list held: every kept record's entries merged, each entry checked once
+    lists: BTreeMap<String, DeviceList>,
     /// Device → its person and its cut
-    cuts: HashMap<String, (String, Cutoff)>,
+    cuts: HashMap<String, (String, Cut)>,
+}
+
+/// The longest list held for a person: every record's entries merged. Each record was checked whole
+/// when taken, so the merge only joins them.
+fn merged<'a>(person: &str, records: impl IntoIterator<Item = &'a Record>) -> DeviceList {
+    let mut list = DeviceList::new(person);
+    for r in records {
+        list.merge(r.entries.iter().cloned());
+    }
+    list
 }
 
 impl Revocations {
@@ -190,6 +226,17 @@ impl Revocations {
                 out.refused.push(format!("{short}: {e:#}"));
                 continue;
             }
+            // The record checks against the list it carries; the person's longest list may revoke
+            // its publisher already (an older prefix shown by the revoked device itself)
+            let mut list =
+                self.lists.get(&r.person.0).cloned().unwrap_or_else(|| DeviceList::new(&r.person.0));
+            list.merge(r.entries.iter().cloned());
+            if list.is_revoked(&r.publisher.device) {
+                out.forged += 1;
+                out.refused
+                    .push(format!("{short}: the publisher is revoked by a longer list of its person's"));
+                continue;
+            }
             let by_person = self.records.entry(r.person.0.clone()).or_default();
             match by_person.get(&r.publisher.device) {
                 Some(cur) if cur.rank() >= r.rank() => continue,
@@ -200,46 +247,64 @@ impl Revocations {
                 _ => {}
             }
             by_person.insert(r.publisher.device.clone(), r.clone());
+            self.lists.insert(r.person.0.clone(), list);
             out.added.push(r);
         }
         if !out.added.is_empty() {
             let before = self.cuts_key();
+            self.drop_revoked_publishers();
+            out.added.retain(|r| self.record_by(&r.person.0, &r.publisher.device) == Some(r));
             self.recompute();
             out.changed = before != self.cuts_key();
         }
         out
     }
 
+    /// Drops every record whose publisher the person's merged list revokes: taken before the
+    /// record that revokes it arrived, it would otherwise go on deciding cuts.
+    fn drop_revoked_publishers(&mut self) {
+        for (person, by_publisher) in self.records.iter_mut() {
+            let Some(list) = self.lists.get(person) else { continue };
+            let n = by_publisher.len();
+            by_publisher.retain(|publisher, _| !list.is_revoked(publisher));
+            // The list is again what the records kept carry, as a restart reads it from them
+            if by_publisher.len() != n {
+                self.lists.insert(person.clone(), merged(person, by_publisher.values()));
+            }
+        }
+        self.records.retain(|_, m| !m.is_empty());
+        let records = &self.records;
+        self.lists.retain(|p, _| records.contains_key(p));
+    }
+
     fn cuts_key(&self) -> BTreeMap<String, (String, Hlc, u64)> {
-        self.cuts
-            .iter()
-            .map(|(d, (p, c))| (d.clone(), (p.clone(), c.at, c.heads.get(d).copied().unwrap_or(0))))
-            .collect()
+        self.cuts.iter().map(|(d, (p, c))| (d.clone(), (p.clone(), c.at, c.head))).collect()
     }
 
     fn recompute(&mut self) {
-        let mut cuts: HashMap<String, (String, Cutoff)> = HashMap::new();
+        let mut cuts: HashMap<String, (String, Cut)> = HashMap::new();
         for (person, by_publisher) in &self.records {
-            for r in by_publisher.values() {
-                let heads: HashMap<&str, u64> = r.heads.iter().map(|(d, s)| (d.0.as_str(), *s)).collect();
-                // Checked when taken: the list is whole and the person's
-                let Ok(list) = DeviceList::from_entries(person, r.entries.clone()) else { continue };
-                for d in list.view().revoked {
-                    let head = heads.get(d.as_str()).copied().unwrap_or(0);
-                    let e = cuts.entry(d.clone()).or_insert_with(|| {
-                        (person.clone(), Cutoff { at: r.at, heads: HashMap::from([(d.clone(), head)]) })
-                    });
-                    e.1.at = e.1.at.max(r.at);
-                    let h = e.1.heads.entry(d).or_insert(head);
-                    *h = (*h).max(head);
+            let Some(list) = self.lists.get(person) else { continue };
+            for d in list.view().revoked {
+                // Every record that revokes the device gives it a head (0: the publisher held none of
+                // its ops); the smallest wins. A device only a branch of the list revokes that no
+                // record covers (lists are a graph) gets none: nothing of it counts
+                let mut cut: Option<Cut> = None;
+                for r in by_publisher.values() {
+                    let Some((_, head)) = r.heads.iter().find(|(h, _)| h.0 == d) else { continue };
+                    let c = cut.get_or_insert(Cut { at: r.at, head: *head });
+                    c.at = c.at.min(r.at);
+                    c.head = c.head.min(*head);
                 }
+                let cut = cut.unwrap_or(Cut { at: Hlc::default(), head: 0 });
+                cuts.insert(d, (person.clone(), cut));
             }
         }
         self.cuts = cuts;
     }
 
     /// The cut of `device` when `person` revoked it.
-    pub fn cut(&self, person: &str, device: &str) -> Option<&Cutoff> {
+    pub fn cut(&self, person: &str, device: &str) -> Option<&Cut> {
         self.cuts.get(device).filter(|(p, _)| p == person).map(|(_, c)| c)
     }
 
@@ -337,10 +402,9 @@ mod tests {
         assert!(t.changed && t.refused.is_empty(), "{:?}", t.refused);
         let person = jose.list.person().to_string();
         let cut = revs.cut(&person, &b).unwrap();
-        assert!(cut.before(&b, 5, Hlc::new(5_000, 0)), "at the head: counts");
-        assert!(!cut.before(&b, 6, Hlc::new(5_000, 0)), "past it, after the clock: excluded");
-        assert!(cut.before(&b, 6, Hlc::new(900, 0)), "past it, before the clock: the window");
-        assert!(!cut.before(&b, 5 + 1025, Hlc::new(900, 0)), "past the window: excluded");
+        assert!(cut.counts(5), "at the head: counts");
+        // No window (H1): one past the head is out, and the op's clock is not even asked
+        assert!(!cut.counts(6), "past it: excluded, whatever its clock");
         // Another person's ops on that device id are not touched
         assert!(revs.cut(&"cd".repeat(32), &b).is_none());
         // The same record again changes nothing
@@ -404,6 +468,61 @@ mod tests {
         assert!(t.added.is_empty() && t.refused.len() == 1);
     }
 
+    /// M1 of the 2026-12-27 review: device 1 is revoked after device 2. It shows the list as it
+    /// stood in between (device 2 revoked, itself not yet) and publishes a record that would let
+    /// every op device 2 ever wrote count. Refused once the longer list is held, dropped when the
+    /// longer list comes after it; device 2's cut is the honest one either way.
+    #[test]
+    fn a_revoked_device_cannot_publish_with_an_older_list() {
+        let mut jose = person(3);
+        let person = jose.list.person().to_string();
+        let two = jose.devices[2].1.device.clone();
+        revoke(&mut jose, 2);
+        let older = jose.list.clone();
+        revoke(&mut jose, 1);
+        let honest = publish(&jose, 0, 2_000, 5);
+        let (sk, cert) = &jose.devices[1];
+        let stale = Record::publish(sk, cert, PROJECT, &older, Hlc::new(u64::MAX / 2, 0), |_| u64::MAX);
+        assert!(stale.check(PROJECT).is_ok(), "on its own the stale record checks out");
+
+        let mut revs = Revocations::default();
+        revs.take(PROJECT, vec![honest.clone()], |_| true);
+        let t = revs.take(PROJECT, vec![stale.clone()], |_| true);
+        assert!(t.added.is_empty() && t.forged == 1, "{:?}", t.refused);
+        assert_eq!(revs.cut(&person, &two).unwrap().head, 5);
+
+        let mut revs = Revocations::default();
+        let t = revs.take(PROJECT, vec![stale], |_| true);
+        assert_eq!(t.added.len(), 1, "alone, it is all this daemon knows");
+        let t = revs.take(PROJECT, vec![honest], |_| true);
+        assert!(t.changed);
+        assert_eq!(revs.records_of(&person).len(), 1, "the stale record is dropped");
+        assert_eq!(revs.cut(&person, &two).unwrap().head, 5);
+        assert!(!revs.cut(&person, &two).unwrap().counts(6));
+    }
+
+    /// M2 of the 2026-12-27 review: the phone revokes the laptop having held 3 of its ops; the home
+    /// server, which had not heard yet and took 40 more from the thief, publishes later with head 43.
+    /// The phone's head stands, in either order.
+    #[test]
+    fn a_later_wider_view_never_reopens_what_an_earlier_one_shut() {
+        let mut jose = person(3);
+        let person = jose.list.person().to_string();
+        let laptop = jose.devices[2].1.device.clone();
+        revoke(&mut jose, 2);
+        let phone = publish(&jose, 0, 1_000, 3);
+        let server = publish(&jose, 1, 9_000, 43);
+        for order in [[phone.clone(), server.clone()], [server.clone(), phone.clone()]] {
+            let mut revs = Revocations::default();
+            for r in order {
+                revs.take(PROJECT, vec![r], |_| true);
+            }
+            let cut = revs.cut(&person, &laptop).unwrap();
+            assert_eq!((cut.head, cut.at), (3, Hlc::new(1_000, 0)));
+            assert!(!cut.counts(4));
+        }
+    }
+
     #[test]
     fn records_combine_alike_in_any_order() {
         let mut jose = person(4);
@@ -426,7 +545,7 @@ mod tests {
             assert_eq!(revs.records_of(&person).len(), 2);
             assert_eq!(revs.revoked_of(&person).len(), 2);
             let c = jose.devices[2].1.device.clone();
-            assert_eq!(revs.cut(&person, &c).unwrap().heads[&c], 7, "the largest head of any record");
+            assert_eq!(revs.cut(&person, &c).unwrap().head, 4, "the smallest head of any record");
             if let Some(s) = &seen {
                 assert_eq!(s, &key);
             }

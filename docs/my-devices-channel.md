@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-26T22:00:00Z
+updated_at: 2026-12-27T18:00:00Z
 tags:
     - mesh
     - devices
@@ -176,7 +176,8 @@ core change; a kind this version does not know is stored and skipped.
 
 `ownDevices` in `mesh-wake.json` is on by default: `{mode: 'wake', dailyCap: null, minIntervalMs: null,
 allowBypass: false}`. See [mesh-coordination.md](mesh-coordination.md#the-policy) for how `decideWake` takes
-it. With no budget, a wake loop between two of the person's agents is bounded by the chat being idle, the
+it. This default is the space's (`own_send`): a `mesh_send` between the person's own chats comes through a
+shared project and wakes only when that project's wake mode is not `off`, its default. With no budget, a wake loop between two of the person's agents is bounded by the chat being idle, the
 run slots and the quota guard; `mode: 'off'` stops it. The quota guard does nothing while the account's
 use is unknown.
 
@@ -203,7 +204,7 @@ delayed because of it.
 - **What counts.** `WakeLoopDetector` (`packages/core/src/coordination/wake-loop.ts`) watches, per pair of
   chats, the messages between them that wake one: on each device, what its chats send to another of the
   person's chats (`own_send` with `toChat`, and `mesh_send` to the person's own chat through a shared
-  project, which wakes by the same policy) and what reaches its chats from another device. A message
+  project, which wakes by the same policy while this device's mode for that project is not `off`) and what reaches its chats from another device. A message
   between two chats of one device is counted once, when it is sent (M4 of the security review: counted
   twice, it reset the run at every step and the notice never fired). It counts only while waking is on:
   with `mode: 'off'` no message wakes a chat, so there is no loop.
@@ -227,7 +228,14 @@ are bounded only by what bounds any wake: the chat being idle, the run slots, th
 person's own budgets if they switched them on.
 
 `mesh_send` to another chat of the person's own through a shared project stays allowed, and its answer
-says `audience: "project-members"` with a `notice` that every member's device keeps it in clear.
+says `audience: "project-members"` with a `notice` that every member's device keeps it in clear, and
+that it starts a turn there only if that device lets the project wake its chats.
+
+**Presence after a restart** (L2 of the own-devices review). A presence signal's `round` is taken from
+the wall clock (the larger of the last one plus one, and `Date.now()`), so the other devices take a
+restarted core's chats at once. A round's first part (`part: 0`) replaces the list and later parts add
+to it, each chat once. A device whose clock was set back below its last round is heard once the old
+presence lapses, three minutes after its last signal.
 
 ## Routes
 
@@ -296,7 +304,9 @@ Truthfully, for this release (the owner's ruling 5):
 - **A revoked device keeps the space key.** Every enrolled device that received the person's profile key
   holds the space key, and revoking it cannot take that back: it can still open any sealed op it obtains
   later, such as a backup of another device. Reads leave a revoked author's ops out wherever they came
-  from (an unaware device may still relay them), and `hidden` counts them.
+  from, and `hidden` counts them. A device that knows of the revocation asks for and takes no op of
+  the revoked device any more, whoever relays it; what it took while unaware stays, left out of
+  reads (L3 of the 2026-12-27 review: a stolen device cannot fill the person's disks).
 - **A revoked device of a project's owner still acts as owner on other members' devices.** The owner's
   revocation is in the owner's own device list; other members' devices do not hold it, so they still
   accept that device's ops as the owner's until revocations are replicated to them. The owner accepted

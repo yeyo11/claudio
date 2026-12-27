@@ -270,6 +270,103 @@ fn a_member_refuses_a_revoked_owner_device_and_its_later_ops_and_seals_nothing_m
     assert_eq!(titles(&mut ana, &project), ["Ana after", "B before"]);
 }
 
+/// H1 of the 2026-12-27 review: a revoked device gets no window. A's clock runs ten minutes ahead
+/// of B's when A revokes B, which is what a thief who sets B's clock back gets: every op B writes
+/// after is "before" the record by its clock, and one past B's head that A held must still be left
+/// out on Ana's board, whatever its clock says.
+#[test]
+fn a_revoked_device_with_its_clock_set_back_gets_no_window() {
+    let Board { s: _s, mut a, mut b, mut ana, project, b_id, .. } = board("rev-backdated", true);
+    b.stop();
+    a.stop();
+    let meta = a.data.join("projects").join(&project).join("meta.json");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+    let ahead = claudio_mesh::keys::now_ms() + 10 * 60_000;
+    m["clock"] = json!({"at_ms": ahead, "c": 0});
+    std::fs::write(&meta, serde_json::to_vec(&m).unwrap()).unwrap();
+    restart(&mut a);
+    a.call("devices.revoke", json!({"device": b_id, "reason": "stolen"}));
+    until("Ana holds the revocation", 15 * SECOND, || revoked_here(&mut ana, &project, &b_id));
+    let r = sync(&mut a, &project);
+    assert_eq!(r["revocationsPushed"], json!(true), "{r}");
+
+    // B, on the thief's side, writes one op a little after its last honest one by its own clock:
+    // ten minutes before the record's
+    restart(&mut b);
+    create(&mut b, &project, "B back-dated");
+    let log = b.call("project.log", json!({"project": project, "device": b_id}));
+    let at = log["ops"].as_array().unwrap().last().unwrap()["atMs"].as_u64().unwrap();
+    assert!(at + 5 * 60_000 < ahead, "B's op is minutes before the record by its clock: {at} vs {ahead}");
+    let r = sync(&mut b, &project);
+    assert_eq!(r["pushed"], json!(true), "{r}");
+    let r = sync(&mut ana, &project);
+    assert!(r["ops"].as_u64().unwrap() >= 1, "Ana took B's new op: {r}");
+    assert_eq!(
+        verdicts(&mut ana, &project, &b_id),
+        [
+            ("B before".to_string(), "effective".to_string()),
+            ("B back-dated".to_string(), "after-revocation".to_string())
+        ]
+    );
+    assert_eq!(titles(&mut ana, &project), ["B before"]);
+}
+
+/// M2 of the 2026-12-27 review: Jose revokes B on A while his home server C is off. C, unaware,
+/// takes B's later item live; when A's list reaches C, C publishes a record whose head for B covers
+/// that item. A's record holds the earlier, smaller head, and on Ana's board it is that one that
+/// cuts: a later, wider view never reopens what an earlier one shut.
+#[test]
+fn the_earliest_head_cuts_and_a_later_publisher_never_reopens_it() {
+    let Board { s, mut a, mut b, mut ana, project, b_id, jose } = board("rev-earliest", true);
+    let mut c = start(&s, "C");
+    enrol(&mut a, &mut c, json!({}));
+    let t = a.call("project.invite", json!({"project": project, "person": jose, "name": "Jose"}))["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    c.call("project.join", json!({"ticket": t}));
+    until("C holds B's item", 15 * SECOND, || titles(&mut c, &project) == ["B before"]);
+    // C and B off; Ana off too, so nothing of A's reaches C through her
+    c.stop();
+    b.stop();
+    ana.stop();
+    a.call("devices.revoke", json!({"device": b_id, "reason": "stolen"}));
+    let r = sync(&mut a, &project);
+    assert_eq!(r["revocationsPushed"], json!(true), "{r}");
+    a.stop();
+
+    // The thief brings B up beside C, which has not heard: C admits it and takes its new item
+    restart(&mut c);
+    restart(&mut b);
+    until("B and C in a live session", 20 * SECOND, || live_peers(&mut c, &project).contains(&b_id));
+    create(&mut b, &project, "B after");
+    until("C counts B's new item", 10 * SECOND, || titles(&mut c, &project) == ["B after", "B before"]);
+    b.stop();
+
+    // A comes back: C learns of the revocation and publishes its own record, with the wider head
+    restart(&mut a);
+    until("C holds B as revoked", 20 * SECOND, || revoked_here(&mut c, &project, &b_id));
+    // C's record goes out with its refs (reverting the smallest head to the largest makes the
+    // assertion below fail: C's record reaches Ana)
+    let r = sync(&mut c, &project);
+    assert_eq!(r["revocationsPushed"], json!(true), "C pushes its own record: {r}");
+    // Ana hears both records and both devices' ops, through the remote and live
+    restart(&mut ana);
+    until("Ana holds B's new op and both records", 20 * SECOND, || {
+        let _ = sync(&mut ana, &project);
+        verdicts(&mut ana, &project, &b_id).len() == 2 && revoked_here(&mut ana, &project, &b_id)
+    });
+    assert_eq!(
+        verdicts(&mut ana, &project, &b_id),
+        [
+            ("B before".to_string(), "effective".to_string()),
+            ("B after".to_string(), "after-revocation".to_string())
+        ]
+    );
+    assert_eq!(titles(&mut ana, &project), ["B before"]);
+    until("C's board agrees", 10 * SECOND, || titles(&mut c, &project) == ["B before"]);
+}
+
 /// Ana is off when A revokes B, and B (unaware) writes on and reaches Ana live before A does: Ana
 /// counts B's new item until A tells her, then leaves it out and closes B's session, and her board
 /// equals A's.
@@ -334,9 +431,25 @@ fn a_forged_revocation_is_refused() {
         let commit = git(&s.0, &["--git-dir", gd, "commit-tree", tree.as_str(), "-m", "claudio"], None);
         git(&s.0, &["--git-dir", gd, "update-ref", &refs::revocations_ref(&project, person), &commit], None);
     }
+    // And a blob far past what records weigh, under the ref of a person the project names (M3)
+    let ana_person = person_of(&mut ana);
+    let big = vec![7u8; refs::MAX_REVOCATIONS_BLOB + 1];
+    let blob = git(&s.0, &["--git-dir", gd, "hash-object", "-w", "--stdin"], Some(&big));
+    let tree =
+        git(&s.0, &["--git-dir", gd, "mktree"], Some(format!("100644 blob {blob}\tbatch\n").as_bytes()));
+    let commit = git(&s.0, &["--git-dir", gd, "commit-tree", tree.as_str(), "-m", "claudio"], None);
+    git(&s.0, &["--git-dir", gd, "update-ref", &refs::revocations_ref(&project, &ana_person), &commit], None);
+
     let r = sync(&mut ana, &project);
     assert_eq!(r["revocations"], json!(0), "{r}");
-    assert_eq!(r["revocationsRefused"], json!(3), "{r}");
+    // Jose's ref is read and both its records refused; Mallory names no one in the project and the
+    // blob is too large: neither is read
+    assert_eq!(r["revocationsRefused"], json!(2), "{r}");
+    assert_eq!(r["revocationsUnread"], json!(2), "{r}");
+    // The next round reads no tip it read already: nothing is checked again
+    let r = sync(&mut ana, &project);
+    assert_eq!(r["revocationsRefused"], json!(0), "a refused record is checked once per tip: {r}");
+    assert_eq!(r["revocationsUnread"], json!(2), "{r}");
     assert!(!revoked_here(&mut ana, &project, &a_id));
     assert!(live_peers(&mut ana, &project).contains(&a_id));
     create(&mut a, &project, "A after");

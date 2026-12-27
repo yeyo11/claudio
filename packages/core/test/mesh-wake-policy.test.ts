@@ -10,6 +10,7 @@ function input(over: Partial<WakeInput> = {}): WakeInput {
     policy: { ...DEFAULT_WAKE_POLICY, mode: 'members' },
     sender: { person: 'ana', member: true, revoked: false },
     ownDevice: false,
+    mySpace: false,
     chat: { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false },
     queuedAhead: 0,
     wokenToday: 0,
@@ -30,17 +31,31 @@ test('the default policy for other people is off and keeps the message without a
   assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY })), { action: 'queue', reason: 'policy-off' });
 });
 
-// docs/my-devices-channel.md: a message from another of the person's own chats goes by `ownDevices`, on by default
-test('a message from my own device wakes an idle chat with no stored policy, whatever the project policy says', () => {
+// docs/my-devices-channel.md: a message through the My devices space goes by `ownDevices`, on by default
+test('a message through the My devices space wakes an idle chat with no stored policy, whatever the project policy says', () => {
   assert.deepEqual(DEFAULT_OWN_DEVICES_WAKE_POLICY, { mode: 'wake', dailyCap: null, minIntervalMs: null, allowBypass: false });
-  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true })), { action: 'wake', respawn: false });
-  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, mode: 'off' } })), { action: 'queue', reason: 'policy-off' });
+  const mine = (over: Partial<WakeInput> = {}) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, mySpace: true, ...over }));
+  assert.deepEqual(mine(), { action: 'wake', respawn: false });
+  assert.deepEqual(mine({ ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, mode: 'off' } }), { action: 'queue', reason: 'policy-off' });
+});
+
+// The owner's ruling on M4 of the own-devices review: a shared project's `off` also holds for `mesh_send`
+// between the person's own chats, which carries what the sending agent read there, other members' text included
+test("a shared project's off holds for a message between my own chats that came through it", () => {
+  assert.deepEqual(decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true })), { action: 'queue', reason: 'policy-off' });
+});
+
+test("once a shared project allows waking, a message between my own chats through it goes by my own-devices policy and budgets", () => {
   const project = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const, dailyCap: 1, minIntervalMs: 600_000 };
-  assert.deepEqual(decideWake(input({ policy: project, ownDevice: true, wokenToday: 5, sinceLastWakeMs: 0 })), { action: 'wake', respawn: false }, "the project's budgets are for other people");
+  const through = (over: Partial<WakeInput> = {}) => decideWake(input({ policy: project, ownDevice: true, wokenToday: 5, sinceLastWakeMs: 0, ...over }));
+  assert.deepEqual(through(), { action: 'wake', respawn: false }, "the project's budgets are for other people");
+  assert.deepEqual(through({ policy: { ...project, mode: 'listed', people: [] } }), { action: 'wake', respawn: false }, 'my own devices are listed by definition');
+  assert.deepEqual(through({ ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, mode: 'off' } }), { action: 'queue', reason: 'policy-off' });
+  assert.deepEqual(through({ ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, dailyCap: 5 } }), { action: 'queue', reason: 'daily-cap' });
 });
 
 test('between my devices, with both budgets null, 1,000 wakes in a day all go; the always-on checks still hold', () => {
-  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ...over }));
+  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, mySpace: true, ...over }));
   for (let n = 0; n < 1_000; n += 1) assert.equal(own({ wokenToday: n, sinceLastWakeMs: 0 }).action, 'wake');
   assert.deepEqual(own({ chat: { state: 'busy', permissionMode: 'manual', role: 'interactive', anyCommand: false } }), { action: 'queue', reason: 'busy' });
   assert.deepEqual(own({ chat: { state: 'idle', permissionMode: 'bypassPermissions', role: 'interactive', anyCommand: false } }), { action: 'queue', reason: 'bypass' });
@@ -52,7 +67,7 @@ test('between my devices, with both budgets null, 1,000 wakes in a day all go; t
 
 test('each own-device budget switched on queues at its value', () => {
   const ownDevices = { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, dailyCap: 50, minIntervalMs: 120_000 };
-  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, ownDevices, ...over }));
+  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, mySpace: true, ownDevices, ...over }));
   assert.equal(own({ wokenToday: 49 }).action, 'wake');
   assert.deepEqual(own({ wokenToday: 50 }), { action: 'queue', reason: 'daily-cap' });
   assert.deepEqual(own({ sinceLastWakeMs: 119_000 }), { action: 'queue', reason: 'interval', retryInMs: 1_000 });
@@ -151,7 +166,7 @@ test('the table of wakeable roles', () => {
   assert.deepEqual(WAKE_ROLE_TABLE, expected);
   for (const role of Object.keys(expected) as WakeRole[]) {
     for (const ownDevice of [false, true]) {
-      const decision = decideWake(input({ ownDevice, chat: { state: 'idle', permissionMode: 'manual', role, anyCommand: false } }));
+      const decision = decideWake(input({ ownDevice, mySpace: ownDevice, chat: { state: 'idle', permissionMode: 'manual', role, anyCommand: false } }));
       assert.deepEqual(decision, expected[role] === 'wake' ? { action: 'wake', respawn: false } : { action: 'queue', reason: 'role' }, `${role}, own device ${String(ownDevice)}`);
     }
   }
@@ -162,7 +177,7 @@ test('the table of wakeable roles', () => {
 test('a chat that runs any command unasked is woken only when the person allows bypass', () => {
   const free = { state: 'idle' as const, permissionMode: 'acceptEdits' as const, role: 'interactive' as const, anyCommand: true };
   assert.deepEqual(decideWake(input({ chat: free })), { action: 'queue', reason: 'bypass' });
-  assert.deepEqual(decideWake(input({ chat: free, ownDevice: true })), { action: 'queue', reason: 'bypass' });
+  assert.deepEqual(decideWake(input({ chat: free, ownDevice: true, mySpace: true })), { action: 'queue', reason: 'bypass' });
   assert.equal(decideWake(input({ chat: free, policy: { ...DEFAULT_WAKE_POLICY, mode: 'members', allowBypass: true } })).action, 'wake');
-  assert.equal(decideWake(input({ chat: free, ownDevice: true, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, allowBypass: true } })).action, 'wake');
+  assert.equal(decideWake(input({ chat: free, ownDevice: true, mySpace: true, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, allowBypass: true } })).action, 'wake');
 });

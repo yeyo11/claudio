@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-26T22:00:00Z
+updated_at: 2026-12-27T18:00:00Z
 tags:
     - mesh
     - agents
@@ -125,7 +125,8 @@ no process). The checks, in order:
 3. the chat is gone → reject;
 4. the mode is `off` (the default) → queue, the message stays for `mesh_inbox`; `listed` and the
    sender not listed → reject. A message from another of the recipient person's own chats, on any of
-   their devices, goes by the person's `ownDevices` policy instead (below), whichever path it came by;
+   their devices, goes by the person's `ownDevices` policy (below); one that came through a shared
+   project is also queued while that project's mode is `off`;
 5. the chat's role is not one a message may wake (`WAKE_ROLE_TABLE`, below) → queue with reason
    `role`: it waits in the inbox for its agent to read, and never starts a turn;
 6. the chat runs any shell command unasked, by `bypassPermissions` or by `Bash` whole in its allow list
@@ -170,19 +171,34 @@ they were.
 first builds of the private space wrote `v: 1`. Neither is rewritten on read: every budget a file holds
 is the person's, 0.26.1's 20 a day and 10 minutes included, which are the defaults again under the
 owner's ruling 1. A limit absent from a stored policy (`bellRings`, `claimsPerPerson`) reads as its
-default; null is the person's choice of none, kept across restarts.
+default; null is the person's choice of none, kept across restarts. Those two accept 1 to 10,000 or
+null: a `PUT` of `0` is refused (L1 of the own-devices review; it used to switch the limit off), and a
+`0` written into the file by hand reads as the default, the rest of that project's policy kept. No
+version of Claudio stored a `0` there.
 
 **Between the person's own devices** ([my-devices-channel.md](my-devices-channel.md)) the policy is
 `ownDevices` in `mesh-wake.json`, beside the per-project policies, and read by `GET`/`PUT
 /me/my-devices/wake`: `{mode: 'wake' | 'off', dailyCap, minIntervalMs, allowBypass}`, **on by default**
 with both budgets `null`. A device with no `ownDevices` entry reads `{mode: 'wake', dailyCap: null,
-minIntervalMs: null, allowBypass: false}` (`DEFAULT_OWN_DEVICES_WAKE_POLICY`). For such a message
-`decideWake` skips the membership and listed checks, reads `off` and the two budgets from `ownDevices`,
+minIntervalMs: null, allowBypass: false}` (`DEFAULT_OWN_DEVICES_WAKE_POLICY`).
+
+**A shared project's `off` holds for the person's own chats too** (the owner's ruling on M4 of the
+own-devices review, 2026-12-27). A `mesh_send` between two of the person's chats comes through the
+project's log, and what the sending agent writes there it may have taken from other members' posts,
+items or messages. So with the project at `off`, the default, it is queued (`policy-off`) and waits for
+`mesh_inbox`, as in 0.26.1; with `members` or `listed` (the person's own devices are listed by
+definition) it goes on to the own-devices policy. Only a message through the My devices space
+(`own_send`), which other members never read or write, wakes by default. `decideWake` is told which
+way it came (`mySpace`: the inbox row's project is `my-devices:<scope>`). Nothing stored changes: an
+installation with no policy for a project reads `off`.
+
+For an own-device message `decideWake` skips the membership and listed checks, reads `off` and the two budgets from `ownDevices`,
 counts the daily cap over the wakes by the person's own chats only (`MeshInbox.wokenFromOwnSince`), and
 keeps every check that never counts use: the chat's role, a busy chat, a message ahead,
 `bypassPermissions` or a free shell without `allowBypass`, a free run slot, and the account's quota
 guard at 0.85. The project's own budgets are for other people and never apply to it. A `mesh_send`
-between two of the person's own chats goes by this policy too, so it reaches the same loop notice
+between two of the person's own chats that the project lets through goes by this policy too, so it
+reaches the same loop notice
 ([my-devices-channel.md](my-devices-channel.md#a-wake-loop)): counted on the device that sent it and on
 the person's device that received it.
 
@@ -599,7 +615,8 @@ are the person's.
 [plans/my-devices-channel.md](plans/my-devices-channel.md)): it is neither refused nor rerouted into the
 private space. Every answer of `mesh_send` says `audience: "project-members"`, and one to the sender's own
 person adds a `notice`: every member's device receives the message and keeps it in clear, and `own_send`
-is the path that stays on the person's devices.
+is the path that stays on the person's devices. The notice also says it starts a turn
+there only if that device lets the shared project wake its chats ([the policy](#the-policy)).
 
 The tools act for `CLAUDIO_CHAT_ID`, never a chat named in the arguments, and answer nothing outside
 a chat Claudio started. No write is allowed ahead of time where the person switched Claudio's server

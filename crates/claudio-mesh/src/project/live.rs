@@ -229,14 +229,21 @@ fn admit(d: &Daemon, remote: &str, cert: &DeviceCert) -> Result<(String, String)
     if d.my_cert().is_none() {
         bail!("this device is not enrolled");
     }
-    if cert.device != remote {
-        bail!("the certificate is for another key");
-    }
-    cert.verify()?;
+    certified(remote, cert)?;
     if shared(d, remote, &cert.person).is_empty() {
         bail!("not a member of a project held here");
     }
     Ok((cert.person.clone(), cert.device_name.clone()))
+}
+
+/// The person a peer claims is the one whose key signed the certificate of the key the handshake
+/// proved: the boundary that keeps a device of someone else out of the owner's place, whatever its
+/// own daemon checks or skips (an attacker runs a daemon of their own).
+fn certified(remote: &str, cert: &DeviceCert) -> Result<()> {
+    if cert.device != remote {
+        bail!("the certificate is for another key");
+    }
+    cert.verify()
 }
 
 /// Ops cut into frames of about [`CHUNK_BYTES`].
@@ -837,6 +844,26 @@ mod tests {
     #[derive(Serialize, Deserialize, Debug)]
     enum OldFrame {
         Hello { cert: DeviceCert },
+    }
+
+    /// L5 of the 2026-12-27 review: what keeps a forged device out of the owner's place is the
+    /// issuing peer's admission, not the joiner's own daemon. A device whose certificate names the
+    /// owner's person but was signed by another key is refused there; so is one that shows the
+    /// owner's genuine certificate of another device; the owner's own device is admitted.
+    #[test]
+    fn admission_refuses_a_device_that_claims_the_owners_person_with_another_key() {
+        let (owner, eve) = (iroh::SecretKey::generate(), iroh::SecretKey::generate());
+        let device = iroh::SecretKey::generate();
+        let remote = crate::keys::pk_hex(&device.public());
+        let genuine = DeviceCert::issue(&owner, &device.public(), "Jose's laptop");
+        assert!(certified(&remote, &genuine).is_ok());
+        // Eve's key signs a certificate that names the owner's person
+        let mut claim = DeviceCert::issue(&eve, &device.public(), "Jose's laptop");
+        claim.person = genuine.person.clone();
+        assert!(certified(&remote, &claim).is_err(), "a foreign signature under the owner's person id");
+        // The owner's genuine certificate, shown by a key it does not certify
+        let other = crate::keys::pk_hex(&iroh::SecretKey::generate().public());
+        assert!(certified(&other, &genuine).is_err(), "another device's certificate");
     }
 
     #[test]

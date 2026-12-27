@@ -3456,15 +3456,17 @@ impl Daemon {
     /// and for the op at a head the two hold with different hashes (the signed op then proves a
     /// fork). Its frame marked `last` ends it.
     fn on_mine_summary(self: &Arc<Self>, device: &str, scopes: Vec<ScopeSummary>, last: bool) {
-        // A revoked author's ops are asked for too: kept and left out, as on every device
-        let (known, _, _) = self.mine_view();
+        // A revoked author's ops are not asked for: what this device held of it before it learned
+        // of the revocation stays (left out of reads), nothing more comes (L3 of the 2026-12-27
+        // review: a stolen device would otherwise fill every device's disk with ops nobody reads)
+        let (known, revoked, _) = self.mine_view();
         let entries: Vec<(String, String, u64, u64, String)> = scopes
             .into_iter()
             .filter(|(sc, _)| mine::is_id(&sc.0))
             .flat_map(|(sc, authors)| {
                 authors.into_iter().map(move |(a, lo, hi, h)| (sc.0.clone(), a.0, lo, hi, h.0))
             })
-            .filter(|(_, a, lo, hi, _)| known.contains(a) && lo <= hi)
+            .filter(|(_, a, lo, hi, _)| known.contains(a) && !revoked.contains(a) && lo <= hi)
             .collect();
         {
             let mut mp = self.mine_peers.lock().unwrap();
@@ -3631,10 +3633,13 @@ impl Daemon {
         tokio::spawn(async move {
             let _permit = permit;
             let (sc, au) = (scope.clone(), author.clone());
+            let refused_authors = revoked.clone();
             let Ok((merged, head)) = d
                 .mine
                 .run(move |s| {
-                    let m = s.merge(&sc, &au, ops, key.as_ref(), &|x| known.contains(x), anchor, now_ms());
+                    // A revoked author's new ops are refused, whoever relays them
+                    let author_ok = |x: &str| known.contains(x) && !refused_authors.contains(x);
+                    let m = s.merge(&sc, &au, ops, key.as_ref(), &author_ok, anchor, now_ms());
                     (m, s.head(&sc, &au))
                 })
                 .await

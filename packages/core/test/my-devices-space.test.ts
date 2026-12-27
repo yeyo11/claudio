@@ -383,6 +383,60 @@ test("another device's open chats count for three minutes after its last signal"
   }
 });
 
+// L2 of the own-devices review
+test("a restarted core's presence is taken at once, not after the old one lapses", async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-old': 'p1' } });
+  let again: ReturnType<typeof core> | null = null;
+  const chatsOfRati = async () => (await yeyo.my.page('p1')).presence.devices.find((d) => d.device === 'dr')?.chats.map((c) => c.chat);
+  const say = (of: ReturnType<typeof core>) => (of.my as unknown as { announceAll(): void }).announceAll();
+  try {
+    await settle();
+    await yeyo.my.page('p1');
+    await rati.my.page('p1');
+    for (let i = 0; i < 3; i += 1) say(rati);
+    await settle();
+    assert.deepEqual(await chatsOfRati(), ['c-old']);
+    rati.close();
+    await settle();
+    again = core(space, 'dr', 'PC-Rati', { chats: { 'c-new': 'p1' } });
+    await settle();
+    await again.my.page('p1');
+    say(again);
+    await settle();
+    assert.deepEqual(await chatsOfRati(), ['c-new']);
+  } finally {
+    yeyo.close();
+    again?.close();
+  }
+});
+
+test('a device that repeats a round does not grow its list of chats', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const chat = (id: string) => ({ chat: id, device: 'dr', title: id, live: true, working: false, item: null, branch: null, orchestration: null, task: null });
+  try {
+    await settle();
+    const scope = (await yeyo.my.page('p1')).scope as string;
+    const say = (part: number, ...ids: string[]) => {
+      const payload = JSON.stringify({ v: 1, kind: 'presence', round: 7, part, chats: ids.map(chat), claims: [], released: [] });
+      for (const listener of space.nodes.get('dy')?.listeners ?? []) listener({ event: 'mine.signal', params: { scope, device: 'dr', deviceName: 'PC-Rati', payload } });
+    };
+    const chatsOfRati = async () => (await yeyo.my.page('p1')).presence.devices.find((d) => d.device === 'dr')?.chats.map((c) => c.chat);
+    say(0, 'c-1');
+    say(0, 'c-1');
+    assert.deepEqual(await chatsOfRati(), ['c-1']);
+    say(1, 'c-2');
+    say(1, 'c-2');
+    assert.deepEqual(await chatsOfRati(), ['c-1', 'c-2'], 'the parts of one round add up, each chat once');
+    say(0, 'c-3');
+    assert.deepEqual(await chatsOfRati(), ['c-3'], 'a first part starts the round over');
+  } finally {
+    yeyo.close();
+  }
+});
+
 test('two devices claim one topic at once: the earlier claim wins on both, and the loser is told', async () => {
   const space = new FakeSpace();
   space.holdSignals = true;

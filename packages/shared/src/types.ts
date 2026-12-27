@@ -13384,8 +13384,9 @@ export interface MeshPostResult {
 // ---------- My devices: the private space between one person's own devices (docs/my-devices-channel.md) ----------
 
 /**
- * Whether a message from another of the person's own chats, on another of their devices, may start a
- * turn (`ownDevices` in `mesh-wake.json`). `wake` is the default; the budgets are null, off, unless the
+ * Whether a message from another of the person's own chats may start a turn (`ownDevices` in
+ * `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's
+ * {@link MeshWakeMode} not to be `off`. `wake` is the default; the budgets are null, off, unless the
  * person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never
  * into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota.
  */

@@ -9,7 +9,7 @@ use iroh::SecretKey;
 use serde_json::json;
 
 use super::hlc::Hlc;
-use super::members::{Chain, Entry, MemberBody, Role};
+use super::members::{Chain, Entry, MemberBody, Role, Ticket, TicketPeer};
 use super::op::{Body, H, Op};
 use super::projection::Verdict;
 use super::rank;
@@ -974,10 +974,14 @@ fn the_owners_other_devices_join_with_an_owner_ticket_and_exchange_ops() {
     let err = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 62_001).unwrap_err();
     assert_eq!(err.reason, Some("ticket-expired"));
     assert!(pb.get(&project).is_none() && pe.get(&project).is_none());
-    // A device that says it is the owner's but whose certificate another key signed gets nothing in
+    // An honest daemon whose identity is inconsistent (its person is the owner's, its certificate
+    // another key's) joins nothing and writes nothing. This is a local check only: an attacker runs
+    // a daemon of their own, and what keeps their device out is the issuing peer's admission,
+    // `live::tests::admission_refuses_a_device_that_claims_the_owners_person_with_another_key`
     let forged = Me { person: a.person.clone(), person_name: Some("Jose".into()), ..me(&eve, "Jose", false) };
     let mut pf = Projects::open(&dir.join("f"));
     assert!(pf.call("project.join", json!({"ticket": ticket}), Ok(&forged), 3_000).is_err());
+    assert!(pf.get(&project).is_none(), "nothing of the project is written");
     // The second and third devices join, as the owner
     let (joined, _) = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();
     assert_eq!(joined["role"], json!("owner"));
@@ -1058,6 +1062,50 @@ fn the_owners_other_devices_join_with_an_owner_ticket_and_exchange_ops() {
 /// An owner's device that joined with the owner's ticket leaves on its own, as a member's device does:
 /// the membership is untouched. The owner's last device in the project, and a device that holds the
 /// person key, still do not leave: the project would be left with no device that can change it.
+/// L4 of the 2026-12-27 review, with the owner's ruling (seven days, like a member's ticket): the
+/// owner's own ticket, shown as a QR on screen, carries only the device that issued it, never the
+/// addresses of the owner's other devices; a member's ticket still names every device of the owner.
+#[test]
+fn the_owners_own_ticket_names_only_the_issuing_device_and_lives_seven_days() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-ticket-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, ana) = (SecretKey::generate(), SecretKey::generate());
+    let mut a = me(&jose, "Jose", true);
+    let (b, c) = (me(&jose, "Jose", false), me(&jose, "Jose", false));
+    let peer = |m: &Me, port: u16| TicketPeer {
+        device: H::new(m.device.clone()),
+        addrs: vec![format!("192.0.2.1:{port}").parse().unwrap()],
+        relay: None,
+    };
+    a.peers = vec![peer(&a, 1), peer(&b, 2), peer(&c, 3)];
+    let mut pa = Projects::open(&dir.join("a"));
+    let (v, _) = pa.call("project.create", json!({"name": "Board"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    let (own, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    let t = Ticket::open(own["ticket"].as_str().unwrap()).unwrap().ticket;
+    assert_eq!(t.peers, vec![peer(&a, 1)], "only the issuing device");
+    assert_eq!(t.expires_ms - t.issued_ms, 7 * 24 * 3_600_000, "seven days, the owner's ruling");
+    let ana_person = pk_hex(&ana.public());
+    let (member, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": ana_person, "name": "Ana"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    let t = Ticket::open(member["ticket"].as_str().unwrap()).unwrap().ticket;
+    assert_eq!(t.peers.len(), 3, "a member reaches whichever device of the owner is up");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_owners_joined_device_leaves_and_the_last_one_does_not() {
     let dir = std::env::temp_dir().join(format!("claudio-mesh-own-leave-{}", std::process::id()));

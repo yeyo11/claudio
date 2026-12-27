@@ -28,7 +28,7 @@ import { CLAIM_RENEW_MS, CLAIM_TTL_MS } from '../coordination/claims.ts';
 import { messageIdOf } from '../coordination/daemon-transport.ts';
 import { ClockSkewError, HybridClock, isHlc, isoTime, type Hlc } from '../coordination/hlc.ts';
 import { MeshInbox } from '../coordination/inbox.ts';
-import { COORDINATION_VERSION } from '../coordination/transport.ts';
+import { COORDINATION_VERSION, MY_SPACE_PROJECT } from '../coordination/transport.ts';
 import type { Db } from '../db.ts';
 import type { ClaudioEventInput } from '../events.ts';
 import { shareKeyFor } from '../share-key.ts';
@@ -342,6 +342,7 @@ export class MyDevicesSpace {
   /** Releases to say in the next signal of each scope */
   private readonly released = new Map<string, Array<{ topic: string; chat: string }>>();
   private readonly folding = new Map<string, Promise<void>>();
+  /** The last presence round said. Taken from the wall clock, so a restarted core is heard at once (L2) */
   private round = 0;
   /** Two of the person's chats waking each other back and forth: told once, never cut */
   private readonly loops: WakeLoopDetector;
@@ -1005,7 +1006,7 @@ export class MyDevicesSpace {
         v: COORDINATION_VERSION,
         type: 'wake',
         id: messageIdOf(row.op),
-        project: `my-devices:${row.scope}`,
+        project: `${MY_SPACE_PROJECT}${row.scope}`,
         to: { person: self.person, chat: toChat },
         from: { chat: row.chat ?? '', agent: row.payload.agent },
         text: row.payload.text,
@@ -1089,7 +1090,7 @@ export class MyDevicesSpace {
       type: 'mesh.message',
       title: 'An agent on another of your devices wrote to you',
       projectId: this.projectOfScope(row.scope) ?? '',
-      meshProject: `my-devices:${row.scope}`,
+      meshProject: `${MY_SPACE_PROJECT}${row.scope}`,
       direction: 'in',
       messageId: messageIdOf(row.op),
       from: { person: self.person, name: self.personName },
@@ -1282,7 +1283,7 @@ export class MyDevicesSpace {
     for (const c of claims) this.topics.apply({ scope, topic: c.topic, holder: { device: self.device, chat: c.chat }, since: c.since, ttlMs: c.ttlMs });
     const released = this.released.get(scope) ?? [];
     this.released.delete(scope);
-    this.round += 1;
+    this.round = Math.max(this.round + 1, this.now());
     for (const payload of signalParts(this.round, this.localChats(scope), claims, released)) {
       this.opts.mesh.mine('mine.signal', { scope, payload }).catch((error: unknown) => this.opts.log?.(`my devices: a signal was not sent: ${errorMessage(error)}`));
     }
@@ -1301,7 +1302,11 @@ export class MyDevicesSpace {
     }
     const before = byDevice.get(device);
     if (!before || signal.round > before.round || !this.alive(before)) byDevice.set(device, { round: signal.round, receivedAt: this.monotonic(), chats: signal.chats });
-    else if (signal.round === before.round) byDevice.set(device, { ...before, receivedAt: this.monotonic(), chats: [...before.chats, ...signal.chats] });
+    else if (signal.round === before.round) {
+      // A first part starts the round over; a later one adds to it, each chat once, so a round said again grows nothing
+      const kept = signal.part === 0 ? [] : before.chats.filter((c) => !signal.chats.some((n) => n.chat === c.chat));
+      byDevice.set(device, { ...before, receivedAt: this.monotonic(), chats: [...kept, ...signal.chats] });
+    }
     let claimsChanged = false;
     for (const r of signal.released) claimsChanged = this.topics.release(scope, r.topic, { device, chat: r.chat }) || claimsChanged;
     for (const c of signal.claims) {

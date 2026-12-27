@@ -26,8 +26,8 @@ export const DEFAULT_WAKE_POLICY: MeshWakePolicy = {
 };
 
 /**
- * Messages between the person's own chats on their own devices (docs/my-devices-channel.md): on by
- * default, with no budget until the person switches one on (suggested: 50 a day, 2 minutes): the
+ * Messages between the person's own chats on their own devices (docs/my-devices-channel.md): through
+ * the My devices space they wake by default (through a shared project, only once that project allows it), with no budget until the person switches one on (suggested: 50 a day, 2 minutes): the
  * owner's ruling 1 leaves the person's own agents with no usage limit by default. What stays
  * on is what never counts use: a busy chat, `bypassPermissions`, a free run slot, the account quota.
  */
@@ -99,7 +99,13 @@ export interface WakeInput {
   /** The sender is the recipient person, on another of their devices: a member, and listed, by definition */
   ownDevice: boolean;
   /**
-   * The person's policy for their own devices, which decides an `ownDevice` message instead of `policy`;
+   * It came through the My devices space, which only the person's own devices read. Otherwise it came
+   * through a shared project (`mesh_send`)
+   */
+  mySpace: boolean;
+  /**
+   * The person's policy for their own devices, which decides an `ownDevice` message instead of `policy`
+   * (a shared project's `off` still holds for one that came through it);
    * {@link DEFAULT_OWN_DEVICES_WAKE_POLICY} when not given. `wokenToday` then counts own-device wakes only
    */
   ownDevices?: OwnDevicesWakePolicy;
@@ -152,11 +158,14 @@ export function decideWake(input: WakeInput): WakeDecision {
   if (sender.revoked) return { action: 'reject', reason: 'revoked' };
   if (!sender.member && !input.ownDevice) return { action: 'reject', reason: 'not-member' };
   if (chat.state === 'gone') return { action: 'reject', reason: 'chat-gone' };
-  // The person's own devices go by their own policy, never by what they let other people do
+  // The person's own devices go by their own policy and budgets, never by those for other people
   const own = input.ownDevice ? (input.ownDevices ?? DEFAULT_OWN_DEVICES_WAKE_POLICY) : null;
   const policy: Pick<MeshWakePolicy, 'dailyCap' | 'minIntervalMs' | 'quotaGuard' | 'allowBypass'> = own ? { ...own, quotaGuard: DEFAULT_WAKE_POLICY.quotaGuard } : input.policy;
   // `off` keeps the message for the agent to read (`mesh_inbox`, `own_read`), and never starts a turn for it
-  if (own ? own.mode === 'off' : input.policy.mode === 'off') return { action: 'queue', reason: 'policy-off' };
+  if (own?.mode === 'off') return { action: 'queue', reason: 'policy-off' };
+  // A shared project's `off` holds for the person's own chats too (the owner's ruling on M4 of the own-devices
+  // review): what an agent sends there it may have taken from other members' text
+  if (!input.mySpace && input.policy.mode === 'off') return { action: 'queue', reason: 'policy-off' };
   if (!own && input.policy.mode === 'listed' && !input.policy.people.includes(sender.person)) return { action: 'reject', reason: 'not-listed' };
   // Only the chats the table says: elsewhere a turn would become a task's result, a stage's, or a verdict
   if (WAKE_ROLE_TABLE[chat.role] !== 'wake') return { action: 'queue', reason: 'role' };

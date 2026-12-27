@@ -29,7 +29,7 @@
 //!   neither id, nor that one device writes to two projects (plan §7.6b). Commit authors, dates and
 //!   messages are fixed ([`super::git`]); sequence ranges live inside the ciphertext.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -147,7 +147,17 @@ struct Report {
     revocations: usize,
     revocations_refused: usize,
     revocations_pushed: bool,
+    /// Revocation refs not read this round: of no person the project names, over the size a blob
+    /// of records may have, or past the round's budget for them
+    revocations_unread: usize,
 }
+
+/// The largest blob of revocation records read: a record is the person's list (a few hundred bytes
+/// an entry) and one is kept per publisher, so an honest blob is a few KiB. Anything larger is left
+/// unread, whoever pushed it.
+pub const MAX_REVOCATIONS_BLOB: usize = 4 << 20;
+/// What one round reads of the revocation refs, all together, out of [`git::MAX_ROUND_READ`]
+pub const MAX_REVOCATIONS_READ: usize = 16 << 20;
 
 /// The largest sealed batch written (plan §7.6d): GitHub warns above 50 MB, and both forges refuse a
 /// blob over 100 MiB, after the whole upload. A device's whole log, when its ref starts over, is
@@ -275,10 +285,10 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     git.fetch(&remote, &rdir, &tdir).await.map_err(git_err)?;
     let identity = seal::identity(&me.device_sk).map_err(|e| RpcError::app("bad-state", format!("{e:#}")))?;
     // The revocations first, so the ops read below are judged under them
-    let mine_on_remote = if d.revocations_on() {
+    let (mine_on_remote, revocations_read) = if d.revocations_on() {
         read_revocations(d, &git, &remote, project, &me.person, &identity, &mut rep).await?
     } else {
-        None
+        (None, 0)
     };
     let (read, rereads) = d.sync.with_state(project, |s| (s.read.clone(), s.rereads.clone()));
     // Per ref, its entries: each ref's are merged apart, so the forgeries one writer sends cost
@@ -288,7 +298,8 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let mut roster: Vec<RosterEntry> = Vec::new();
     // Per ref read: the commit it was read up to, and the device and seq of every op it carried
     let mut moved: Vec<MovedRef> = Vec::new();
-    let mut budget = git::MAX_ROUND_READ;
+    // The revocation refs read this round count against the same budget
+    let mut budget = git::MAX_ROUND_READ.saturating_sub(revocations_read);
     let mut refs = git.refs(&tdir).await.map_err(git_err)?;
     // Refs whose ops could not all be taken last round are read after the others: whoever can push
     // to the remote must not take the round's read budget from everyone else's refs (a stable
@@ -582,6 +593,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         "revocations": rep.revocations,
         "revocationsRefused": rep.revocations_refused,
         "revocationsPushed": rep.revocations_pushed,
+        "revocationsUnread": rep.revocations_unread,
         "tip": tip,
         "hash": hash,
     }))
@@ -591,7 +603,12 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
 /// and the ids of the records it carried (none when it could not be opened here).
 type MineOnRemote = Option<(String, Option<BTreeSet<String>>)>;
 
-/// Fetches the project's revocation refs and takes every record they carry.
+/// Fetches the project's revocation refs and takes every record they carry. Anyone who can push to
+/// the remote decides what the namespace holds (M3 of the 2026-12-27 review): only the ref of a
+/// person the project names is read, a blob over [`MAX_REVOCATIONS_BLOB`] is left unread, the refs
+/// share [`MAX_REVOCATIONS_READ`] a round, and a tip read once is not read again. Records are
+/// checked before the projects' lock is taken, so a forgery costs its check once per tip and holds
+/// no RPC up. Answers this device's person's ref as read, and the bytes read.
 async fn read_revocations(
     d: &Arc<Daemon>,
     git: &Git,
@@ -600,33 +617,78 @@ async fn read_revocations(
     person: &str,
     identity: &age::x25519::Identity,
     rep: &mut Report,
-) -> Result<MineOnRemote, RpcError> {
+) -> Result<(MineOnRemote, usize), RpcError> {
     let (vr, vt) = (revocations_remote_dir(project), revocations_tracking_dir(project));
     git.fetch(remote, &vr, &vt).await.map_err(git_err)?;
     let mine = format!("{vt}/{}", person_part(project, person));
+    let expected: BTreeSet<String> = d
+        .with_projects(|ps| {
+            ps.get(project).map(|p| {
+                p.chain().named_persons().map(|n| format!("{vt}/{}", person_part(project, n))).collect()
+            })
+        })
+        .unwrap_or_default();
+    let memo = d.sync.with_state(project, |s| s.revocations_read.clone());
+    let mut read_now: BTreeMap<String, (String, Option<BTreeSet<String>>)> = BTreeMap::new();
     let mut mine_on_remote = None;
     let mut records = Vec::new();
+    let mut budget = MAX_REVOCATIONS_READ;
     for (name, tip) in git.refs(&vt).await.map_err(git_err)? {
-        let mut budget = git::MAX_BLOB;
-        let blobs = git.batches(std::slice::from_ref(&tip), &mut budget).await.map_err(git_err)?;
-        let opened = blobs
-            .first()
-            .and_then(|b| seal::open(identity, b).ok().flatten())
-            .and_then(|plain| super::revocation::decode_blob(&plain).ok());
-        if name == mine {
-            let ids = opened.as_ref().map(|rs| rs.iter().map(|r| r.id()).collect());
-            mine_on_remote = Some((tip.clone(), ids));
+        if !expected.contains(&name) {
+            rep.revocations_unread += 1;
+            continue;
         }
+        if let Some((read_tip, ids)) = memo.get(&name)
+            && *read_tip == tip
+        {
+            if name == mine {
+                mine_on_remote = Some((tip.clone(), ids.clone()));
+            }
+            read_now.insert(name, (tip, ids.clone()));
+            continue;
+        }
+        let mut allowed = budget.min(MAX_REVOCATIONS_BLOB);
+        let before = allowed;
+        let blobs = git.batches(std::slice::from_ref(&tip), &mut allowed).await.map_err(git_err)?;
+        budget -= before - allowed;
+        let Some(blob) = blobs.first().filter(|b| !b.is_empty()) else {
+            // Too large, or past the round's budget: read again at a later round only if it moves
+            // or the budget allows, so it is not remembered as read
+            rep.revocations_unread += 1;
+            continue;
+        };
+        let opened = seal::open(identity, blob)
+            .ok()
+            .flatten()
+            .and_then(|plain| super::revocation::decode_blob(&plain).ok());
+        let ids: Option<BTreeSet<String>> = opened.as_ref().map(|rs| rs.iter().map(|r| r.id()).collect());
+        if name == mine {
+            mine_on_remote = Some((tip.clone(), ids.clone()));
+        }
+        read_now.insert(name, (tip, ids));
         // One sealed before this device joined the audience is read once its writer seals it again
         records.extend(opened.unwrap_or_default());
     }
-    if !records.is_empty()
-        && let Some((added, refused, _)) = d.project_revocations_in(project, records, None)
+    // Checked here, outside the projects' lock: what does not check out never reaches it
+    let mut checked = Vec::with_capacity(records.len());
+    for r in records {
+        match r.check(project) {
+            Ok(_) => checked.push(r),
+            Err(e) => {
+                rep.revocations_refused += 1;
+                let short = r.publisher.device.get(..8).unwrap_or("?").to_string();
+                eprintln!("claudio-mesh: project {}: refused a revocation: {short}: {e:#}", &project[..8]);
+            }
+        }
+    }
+    if !checked.is_empty()
+        && let Some((added, refused, _)) = d.project_revocations_in(project, checked, None)
     {
         rep.revocations += added;
         rep.revocations_refused += refused;
     }
-    Ok(mine_on_remote)
+    d.sync.with_state_saved(project, |s| s.revocations_read = read_now);
+    Ok((mine_on_remote, MAX_REVOCATIONS_READ - budget))
 }
 
 /// Writes this device's person's revocation ref when the remote lacks a record of theirs this device

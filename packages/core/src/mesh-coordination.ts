@@ -164,7 +164,7 @@ interface WakeFile {
 
 /** What `mesh_send` answers when the recipient is the sender's own person: the path it took, and what that means */
 export const OWN_CHAT_THROUGH_PROJECT =
-  "This message went to another chat of your own person through the shared project: every member's device receives it and keeps it in clear, in the project log and in the git refs. Use own_send for what only your own devices should see.";
+  "This message went to another chat of your own person through the shared project: every member's device receives it and keeps it in clear, in the project log and in the git refs. It starts a turn there only if that device lets this shared project wake its chats. Use own_send for what only your own devices should see.";
 
 /** What the coordination needs of the chats */
 export interface CoordinationChats {
@@ -200,8 +200,8 @@ export interface MeshCoordinationOptions {
   observe(listener: (event: ClaudioEvent) => void): () => void;
   /**
    * A message between two of the person's own chats went through a shared project (`mesh_send`), sent
-   * from this device or received from another of the person's: it wakes by the own-devices policy, so it
-   * counts towards the loop notice the private space keeps (M4 of the security review)
+   * from this device or received from another of the person's: where the project allows
+   * waking it wakes by the own-devices policy, so it counts towards the loop notice the private space keeps (M4 of the security review)
    */
   ownChatsWoke?(projectId: string, from: string, to: string): void;
   /** Where a change to a shared project's live claims or presence is told (`mesh.project`, `live`) */
@@ -250,6 +250,15 @@ function hourly(value: unknown, field: string): number | null {
   return value;
 }
 
+/**
+ * A stored policy without a limit of 0, which only a hand edit writes (a `PUT` stored null): that limit
+ * then reads as its default and the rest of the policy stays, rather than the whole of it being dropped
+ */
+function withoutZeroLimits(stored: unknown): unknown {
+  if (!isRecord(stored)) return stored;
+  return Object.fromEntries(Object.entries(stored).filter(([key, value]) => !(value === 0 && (key === 'bellRings' || key === 'claimsPerPerson'))));
+}
+
 /** The policy a request makes of `current`: only the fields given change */
 export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWakePolicy {
   const b = body(raw);
@@ -280,8 +289,10 @@ export function parseWakePolicy(raw: unknown, current: MeshWakePolicy): MeshWake
         break;
       case 'bellRings':
       case 'claimsPerPerson': {
-        // Null switches the limit off and is kept as the person's: absent, the default (on) stands
-        next[key] = budget(value, key, MAX_PER_HOUR) || null;
+        // Null switches the limit off and is kept as the person's: absent, the default (on) stands. 0 is
+        // refused, not read as "no limit" (L1 of the own-devices review)
+        if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_PER_HOUR)) bad(`${key} must be a whole number from 1 to ${MAX_PER_HOUR}, or null for none`);
+        next[key] = value;
         break;
       }
       case 'sendsPerHour':
@@ -866,8 +877,16 @@ export class MeshCoordination {
     const toChat = text(b.toChat, 'toChat', 256);
     // To another chat of this person's own: allowed (the owner's Q6), never rerouted, and the answer says what it meant
     const sent = await running.wake.send({ project: meshProject, to: { person: to, chat: toChat }, from: { chat: chatId, agent }, text: message });
-    if (to === running.self.person) this.opts.ownChatsWoke?.(projectId, chatId, toChat);
+    if (to === running.self.person) this.ownWoke(projectId, chatId, toChat);
     return { ...sent, audience: 'project-members', ...(to === running.self.person ? { notice: OWN_CHAT_THROUGH_PROJECT } : {}) };
+  }
+
+  /**
+   * A step of a possible wake loop between two of the person's chats. With this device's policy for the
+   * project off, its chats are not woken through it, so no loop can close here
+   */
+  private ownWoke(projectId: string, from: string, to: string): void {
+    if (this.wakePolicy(projectId).mode !== 'off') this.opts.ownChatsWoke?.(projectId, from, to);
   }
 
   /**
@@ -1289,7 +1308,7 @@ export class MeshCoordination {
         // From another device of the person's: one counted when it was sent there, and here once it arrives
         if (signer.person !== self.person || signer.device === self.device) return;
         const local = this.opts.shared.localProjectOf(message.project);
-        if (local) this.opts.ownChatsWoke?.(local, message.from.chat, message.to.chat);
+        if (local) this.ownWoke(local, message.from.chat, message.to.chat);
       },
     });
     transport.onChats((signer, message) => {
@@ -1481,7 +1500,7 @@ export class MeshCoordination {
       const out: Record<string, MeshWakePolicy> = {};
       for (const [projectId, policy] of Object.entries(isRecord(raw.projects) ? raw.projects : {})) {
         try {
-          out[projectId] = parseWakePolicy(policy, DEFAULT_WAKE_POLICY);
+          out[projectId] = parseWakePolicy(withoutZeroLimits(policy), DEFAULT_WAKE_POLICY);
         } catch {
           // A policy a `PUT` would refuse is dropped: the default, off, stands in for it
         }
