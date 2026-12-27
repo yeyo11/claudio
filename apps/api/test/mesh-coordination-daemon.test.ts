@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -31,7 +31,7 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };

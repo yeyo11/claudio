@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -13,7 +13,7 @@ import { buildApp } from '../src/app.ts';
 
 /*
  * The person's routes over the real `claudio-mesh` daemon (crates/claudio-mesh), built with `cargo
- * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built,
+ * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given,
  * where a cold build outlasts the per-file timeout. Three wrappers on loopback with relays off: the
  * person created on A and its recovery file downloaded, B enrolled by the code typed on A, renamed
  * and revoked, and C recovered from the file.
@@ -28,7 +28,7 @@ function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
   // Sluice sets CI too: a binary a local build left behind only needs an incremental build
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };

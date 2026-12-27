@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -33,7 +33,7 @@ import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.
 /*
  * Two cores sharing a project over the real `claudio-mesh` daemon (crates/claudio-mesh), built with
  * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_TEST_BIN), skipped otherwise,
- * and in CI unless a binary is given or already built (as me-mesh-daemon.test.ts). Jose and Ana are
+ * and in CI unless a binary is given (as me-mesh-daemon.test.ts). Jose and Ana are
  * two people, each on a wrapper of their own on loopback with relays off, each with a checkout of the
  * same repository, a local bare one. Jose shares his project and invites Ana; she joins from the
  * ticket onto her checkout; both edit the same item at once, through the work item routes, and the
@@ -47,7 +47,7 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };

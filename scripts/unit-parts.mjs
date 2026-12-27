@@ -117,6 +117,16 @@ export function readsDocs(source) {
 }
 
 /**
+ * Whether a test that starts the real mesh daemon skips under CI=1 unless it was handed a binary: the
+ * `test-*` gates set CI and no binary, and only `mesh-daemon` hands one over. A file that falls back to
+ * a build it finds in the worktree (a debug binary `mesh-daemon` left, a "fresh" local build) makes a
+ * gate's content depend on untracked state, and its pass is cached per tree all the same.
+ */
+export function skipsDaemonUnderCi(source) {
+  return /if \(process\.env\.CI\) return \{ skip:/.test(source);
+}
+
+/**
  * The docs part's listed files against the test files that read documentation: a reader the list
  * lacks would let a docs-only pull request break it unseen, and a listed file that is gone or no
  * longer reads docs is a stale entry.
