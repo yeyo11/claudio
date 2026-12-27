@@ -6,7 +6,8 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MoreActions, Sheet, type MenuEntry } from '@claudio/ui/components/controls';
-import { useConfirm } from '@claudio/ui/components/Dialog';
+import { useConfirm, type ConfirmOptions } from '@claudio/ui/components/Dialog';
+import { copyText } from '@claudio/ui/lib/clipboard';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
@@ -18,6 +19,7 @@ import { myDevicesSettingsApi, myDevicesSettingsKeys, useOwnDevicesWake } from '
 import { sharingApi, sharingKeys, useSharedProject } from '../../../lib/api/sharing';
 import { createDrafts, MIDDLE_LINE, plainText } from '../channel/model';
 import { StableLabel } from '../channel/Picker';
+import { focusRow, streamRow } from '../channel/rows';
 import { Composer } from './Composer';
 import { MyDevicesContext, type MyDevicesScope, type MyDevicesTarget } from './context';
 import { firstUnread, myDevicesRows, newestUnreadOf, pageHead, readingOrder } from './model';
@@ -37,6 +39,7 @@ import { Thread } from './Thread';
 const FILTERS: readonly MyDevicesFilter[] = ['all', 'me', 'agents'];
 
 type MyDevicesSize = MyDevicesPage['size'];
+type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
 
 export function ProjectMyDevices({ project }: { project: Project }) {
   const status = useMeshStatus();
@@ -213,7 +216,23 @@ export function useTabMenu(projectId: string, projectName: string, size: MyDevic
 
 /** What Clear's confirmation says: how much it drops here, and that the other devices keep theirs */
 export function clearBody(t: TFunction<'myDevices'>, projectName: string, size: MyDevicesSize): string {
-  return t('menu.clearBody', { n: formatNumber(size.ops), size: formatBytes(size.bytes), project: projectName });
+  return t('menu.clearBody', { count: size.ops, n: formatNumber(size.ops), size: formatBytes(size.bytes), project: projectName });
+}
+
+/**
+ * Publishing a post of the space to the shared project's channel: the one action of the tab that
+ * leaves the person's own devices, and a channel post that reached other people's devices cannot be
+ * taken back. So it asks first, naming who will read it and quoting the post's first line, and sends
+ * nothing on Cancel. Explicit, not destructive: nothing here is deleted.
+ */
+export async function confirmPublish(confirm: ConfirmFn, t: TFunction<'myDevices'>, projectName: string, text: string, send: (text: string) => void): Promise<void> {
+  const quote = truncate(plainText(text.split('\n').find((line) => line.trim() !== '') ?? ''), 120);
+  const ok = await confirm({
+    title: t('actions.publishTitle', { project: projectName }),
+    body: t('actions.publishBody', { project: projectName, quote }),
+    confirmLabel: t('actions.publishConfirm'),
+  });
+  if (ok) send(text);
 }
 
 function MyDevicesScreen({ project, shared, me }: { project: Project; shared: boolean; me: MyDevicesScope['me'] }) {
@@ -222,6 +241,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
   const touch = useMediaQuery(COARSE);
   const client = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
   const thread = params.get('thread');
   const [filter, setFilter] = useState<MyDevicesFilter>('all');
@@ -250,6 +270,14 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
     [params, setParams],
   );
 
+  // Closing the panel gives focus back to the post whose thread it was, not to the page (as the Canal tab)
+  const closeThread = () => {
+    const root = thread;
+    setThread(null);
+    if (!root || narrow) return;
+    requestAnimationFrame(() => focusRow(streamRow(root)));
+  };
+
   const publish = useMutation({
     mutationFn: (text: string) => sharingApi.channelPost(project.id, { text }),
     onSuccess: () => {
@@ -272,23 +300,36 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
       openThread: (root) => setThread(root),
       openSheet: setSheet,
       copy: (text) => {
-        void navigator.clipboard.writeText(text).then(
-          () => toast.success(t('actions.copied')),
-          () => toast.error(t('actions.copyFailed')),
-        );
+        void copyText(text).then((ok) => (ok ? toast.success(t('actions.copied')) : toast.error(t('actions.copyFailed'))));
       },
-      publish: shared ? (text) => publishNow.current(text) : null,
+      // The menu entry and the phone's sheet both come through here, so neither publishes in one tap
+      publish: shared ? (text) => void confirmPublish(confirm, t, project.name, text, (sent) => publishNow.current(sent)) : null,
     }),
-    [project.id, project.name, me, narrow, touch, drafts, setThread, toast, t, shared],
+    [project.id, project.name, me, narrow, touch, drafts, setThread, toast, t, shared, confirm],
   );
 
   // The stream opens at its "new messages" marker, or at its end; a live post follows while the person is at the end
   const end = useRef<HTMLDivElement | null>(null);
   const newRow = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
+  /** The thread a phone shows in the stream's place: closing it comes back to its post */
+  const phoneThread = useRef<string | null>(null);
   const newest = threads[threads.length - 1]?.post.op ?? null;
   useLayoutEffect(() => {
-    if ((narrow && thread) || !fresh || !end.current) return;
+    if (narrow && thread) {
+      phoneThread.current = thread;
+      return;
+    }
+    if (!fresh || !end.current) return;
+    const back = phoneThread.current;
+    phoneThread.current = null;
+    const row = back && !thread ? streamRow(back) : null;
+    if (row) {
+      placed.current = true;
+      row.scrollIntoView({ block: 'center' });
+      focusRow(row);
+      return;
+    }
     if (!placed.current) {
       placed.current = true;
       (newRow.current ?? end.current).scrollIntoView({ block: newRow.current ? 'center' : 'end' });
@@ -391,7 +432,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
   return (
     <MyDevicesContext.Provider value={scope}>
       {narrow && thread ? (
-        <Thread key={thread} op={thread} onClose={() => setThread(null)} onSeen={threadSeen} />
+        <Thread key={thread} op={thread} onClose={closeThread} onSeen={threadSeen} />
       ) : (
         <div className={['ch-layout', 'md-layout', thread && !narrow ? 'has-thread' : '', narrow ? 'ch-phone' : ''].filter(Boolean).join(' ')} data-testid="my-devices">
           <div className="ch-main">
@@ -404,7 +445,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
               </div>
             )}
           </div>
-          {thread && !narrow && <Thread key={thread} op={thread} onClose={() => setThread(null)} onSeen={threadSeen} />}
+          {thread && !narrow && <Thread key={thread} op={thread} onClose={closeThread} onSeen={threadSeen} />}
         </div>
       )}
       {sheet && (

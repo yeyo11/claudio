@@ -18,6 +18,8 @@ import {
   retentionAsks,
   retentionNotice,
   settingsChange,
+  rowLeft,
+  rowShown,
   shownValue,
   SUGGESTED,
   switchValue,
@@ -141,4 +143,21 @@ test('the card uses the tokens only, in both themes', () => {
   const css = readFileSync(new URL('../src/styles/me.css', import.meta.url), 'utf8');
   const block = css.slice(css.indexOf('/* ---------- My devices'));
   assert.ok(block.length > 0 && !/#[0-9a-f]{3,8}\b|rgb\(|\d+ms\b|border-radius:\s*\d/i.test(block));
+});
+
+// M5 of the web-and-tests review: a number typed and then refused at the confirmation (or whose save
+// failed, or that another device changed meanwhile) must not stay on screen as if it were in force. The
+// draft lives only while the row is being edited; left, the row reads the stored value again
+test('a typed retention is a draft only while it is edited: left, the row shows what is in force', () => {
+  const stored = 30;
+  assert.equal(rowShown(null, stored, SUGGESTED.maxAgeDays), 30, 'not edited, it shows the stored value');
+  assert.equal(rowShown(7, stored, SUGGESTED.maxAgeDays), 7, 'while typing, the draft');
+  assert.equal(rowShown(undefined, stored, SUGGESTED.maxAgeDays), undefined, 'an emptied field stays empty while edited');
+  const left = rowLeft(7, stored, SUGGESTED.maxAgeDays);
+  assert.deepEqual(left, { save: 7, draft: null }, 'leaving asks to save the draft, and drops it');
+  assert.equal(rowShown(left.draft, stored, SUGGESTED.maxAgeDays), 30, 'Cancel at the confirmation: 30 is in force, 30 is shown');
+  assert.equal(rowShown(left.draft, 14, SUGGESTED.maxAgeDays), 14, 'another device set 14: the row follows');
+  assert.deepEqual(rowLeft(null, stored, SUGGESTED.maxAgeDays), { save: null, draft: null }, 'left untouched, nothing is saved');
+  assert.deepEqual(rowLeft(30, stored, SUGGESTED.maxAgeDays), { save: null, draft: null }, 'the same number is no change');
+  assert.deepEqual(rowLeft(undefined, 14, SUGGESTED.maxAgeDays), { save: SUGGESTED.maxAgeDays, draft: null }, 'an emptied field saves the suggestion');
 });

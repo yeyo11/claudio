@@ -38,7 +38,10 @@
     "copyFailed": "The text could not be copied",
     "publish": "Publish to the project channel",
     "published": "Published to the {{project}} channel",
-    "publishFailed": "It could not be published to the channel"
+    "publishFailed": "It could not be published to the channel",
+    "publishTitle": "Publish to the {{project}} channel?",
+    "publishBody": "This goes to every member of {{project}}, on all their devices, and cannot be taken back once it reaches them: “{{quote}}”",
+    "publishConfirm": "Publish"
   },
   "strip": {
     "label": "Your devices in {{project}}",
@@ -73,7 +76,8 @@
     "clear": "Clear the history",
     "clearWhere": "This repository, on this device only",
     "clearTitle": "Clear the history on this device",
-    "clearBody": "This drops {{n}} posts, replies and messages ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
+    "clearBody_one": "This drops {{n}} post, reply or message ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
+    "clearBody_other": "This drops {{n}} posts, replies and messages ({{size}}) of {{project}} from this device. Your other devices keep their copy, and give it to a device you link later.",
     "clearConfirm": "Clear on this device",
     "cleared_one": "{{n}} item dropped from this device",
     "cleared_other": "{{n}} items dropped from this device",

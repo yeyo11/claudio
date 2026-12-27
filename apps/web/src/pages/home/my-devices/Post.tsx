@@ -1,13 +1,13 @@
 import type { MyDevicesAuthor, MyDevicesGap, MyDevicesHidden, MyDevicesPost, MyDevicesThread } from '@claudio/shared';
 import { Copy, Ellipsis, Eraser, EyeOff, MessageSquare, Reply, Send, Sparkles } from 'lucide-react';
-import type { Ref } from 'react';
+import { Suspense, type Ref } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { MoreActions, type MenuEntry } from '@claudio/ui/components/controls';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
 import { markHue, PersonMark } from '@claudio/ui/components/marks';
-import Markdown from '@claudio/ui/components/Markdown';
+import { LazyMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { formatDateTime, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { useMyDevicesScope, type MyDevicesTarget } from './context';
 import { unreadReplies } from './model';
@@ -100,7 +100,10 @@ export function Post({ post, thread, cont = false, rowRef }: { post: MyDevicesPo
           </div>
         )}
         <div className="ch-text rich md">
-          <Markdown text={post.text} />
+          {/* Lazy: a renderer chunk that would not load leaves the text as typed, not the whole tab failed */}
+          <Suspense fallback={<div className="prose">{post.text}</div>}>
+            <LazyMarkdown text={post.text} />
+          </Suspense>
         </div>
         {thread && <ThreadLink thread={thread} />}
         {chat && (

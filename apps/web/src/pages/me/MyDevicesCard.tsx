@@ -83,6 +83,21 @@ export const retentionAsks = (wouldDrop: number | null): boolean => wouldDrop !=
 /** Whether saving this retention can drop something now: it goes on, or it tightens */
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
 
+/**
+ * The number a limit row shows: the draft while the row is being edited (`undefined` for an emptied
+ * field), else what is stored. `null` means not edited: a draft that outlived its editing would show a
+ * retention refused at the confirmation, or a save that failed, or one another device replaced, as if
+ * it were in force.
+ */
+export const rowShown = (draft: number | undefined | null, stored: number | null, suggested: number): number | undefined => (draft === null ? shownValue(stored, suggested) : draft);
+
+/** Leaving an edited row: what to save (null for nothing) and the draft, always dropped */
+export function rowLeft(draft: number | undefined | null, stored: number | null, suggested: number): { save: number | null; draft: null } {
+  if (draft === null) return { save: null, draft: null };
+  const next = draft ?? suggested;
+  return { save: next === stored ? null : next, draft: null };
+}
+
 /** One optional limit: a switch with its words, and its number beside it, whose room is kept while off. Saves at once */
 export function LimitRow({
   label,
@@ -107,7 +122,8 @@ export function LimitRow({
   onSave: (value: number | null) => void;
   testid: string;
 }) {
-  const [shown, setShown] = useState<number | undefined>(shownValue(stored, suggested));
+  const [draft, setDraft] = useState<number | undefined | null>(null);
+  const shown = rowShown(draft, stored, suggested);
   const on = stored !== null;
   return (
     <div
@@ -117,8 +133,9 @@ export function LimitRow({
       // A typed number saves when focus leaves the row, not at every key
       onBlur={(event) => {
         if (!on || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        const next = shown ?? suggested;
-        if (next !== stored) onSave(next);
+        const left = rowLeft(draft, stored, suggested);
+        setDraft(left.draft);
+        if (left.save !== null) onSave(left.save);
       }}
     >
       <Switch className="check me-wake-switch" checked={on} onChange={(next) => onSave(switchValue(next, shown, suggested))}>
@@ -129,7 +146,7 @@ export function LimitRow({
       </Switch>
       {/* Its room is kept while the limit is off, hidden and out of reach, so switching it on moves nothing */}
       <div className={on ? 'me-md-number' : 'me-md-number is-off'}>
-        <NumberInput value={shown} onChange={setShown} min={min} max={max} disabled={!on} aria-label={numberLabel} />
+        <NumberInput value={shown} onChange={setDraft} min={min} max={max} disabled={!on} aria-label={numberLabel} />
       </div>
     </div>
   );

@@ -1,12 +1,12 @@
 import type { SharedProjectAuthor, SharedProjectChannelEvent, SharedProjectChannelItem, SharedProjectChannelReaction, SharedProjectChannelReplies } from '@claudio/shared';
 import { CircleCheck, Copy, Ellipsis, Lock, MessageSquare, Plus, RefreshCw, Reply, ShieldCheck, Smile, Sparkles, UserPlus, type LucideIcon } from 'lucide-react';
-import { useRef, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
+import { Suspense, useRef, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { MoreActions, Tooltip } from '@claudio/ui/components/controls';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
 import { markHue, MemberWord, PersonMark } from '@claudio/ui/components/marks';
-import Markdown from '@claudio/ui/components/Markdown';
+import { LazyMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { formatDateTime, formatList, formatNumber, timeAgo } from '@claudio/ui/lib/format';
 import { trackerWords } from '../../../lib/trackers';
 import { useChannelScope, type ChannelTarget } from './context';
@@ -210,7 +210,10 @@ export function Message({ data, cont = false, inThread = false, unread = false, 
           </div>
         )}
         <div className="ch-text rich md">
-          <Markdown text={data.text} inline={scope.inline} />
+          {/* Lazy: a renderer chunk that would not load leaves the text as typed, not the whole tab failed */}
+          <Suspense fallback={<div className="prose">{data.text}</div>}>
+            <LazyMarkdown text={data.text} inline={scope.inline} />
+          </Suspense>
         </div>
         <Reactions op={data.op} reactions={data.reactions} omitted={data.reactionsOmitted} />
         {data.replies && !inThread && <ThreadLink root={data.root} replies={data.replies} />}
