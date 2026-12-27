@@ -1,5 +1,6 @@
 import { Ban, CircleCheck, CircleX, Hourglass, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import { useTranslation } from 'react-i18next';
 import type { EvalCall, EvalSampleDetail } from '@claudio/shared';
 import { Sheet } from '@claudio/ui/components/controls';
@@ -10,7 +11,6 @@ import { useEvalSample } from '../../../api';
 import { shortSha } from './model';
 import { callSummary, cellState } from './run-model';
 
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 const WHY = ['limit', 'interrupted', 'cancelled', 'skipped', 'infra', 'unjudged'] as const;
 const whyOf = (outcome: string | null): (typeof WHY)[number] | null => WHY.find((why) => why === outcome) ?? null;

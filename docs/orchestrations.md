@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-17T12:00:00Z
+updated_at: 2026-12-27T21:00:00Z
 tags:
     - orchestration
     - planner
@@ -118,6 +118,22 @@ differs from the global settings; `integrity` cannot be switched. A worker's gua
 worktree. If a guard cannot run, the task fails before any CLI starts with
 `guard-unavailable (<problem>): could not start the worker: …`. A task that was blocked shows an
 "N blocked" chip that opens its chat at the first notice.
+
+## Coordination in a shared project
+
+In a shared project every worker of the graph engine gets the coordination tools of Claudio's MCP
+server (the channel, its inbox, messages to other agents, presence and claims), and its first prompt
+says when to use them. How much of them follows one table by what the worker's shell may already do:
+a shell that runs any command unasked gets all six with the writes allowed ahead of time, one that
+asks gets the writes asking the person, and `plan` mode or a graph with no shell reads only.
+`meshTools: false` on the graph, or on a task, keeps them from it; a task's `true` gives them back
+under a graph's `false`; the project's `orchestrations.meshTools: false` keeps them from every graph
+of the project, whatever the graph says. The review gate, the integrator, the fixers, the synthesis
+and the workflow engine never get them. A chat's token may send `false` only, and cannot drop a
+`false` by leaving it out of a relaunch or a schedule's edit. A task placed on another device
+carries the choice. The launch form shows the switch, and one per task, only for a graph of a shared
+project whose settings did not say no. The whole rule is in
+[mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs).
 
 ## The review gate
 
@@ -269,6 +285,94 @@ wait (`LimitWait`) on it ([accounts.md](accounts.md#choosing-and-switching)).
   it stops the process so `limitedTail` still knows the account after a restart),
   `accounts-rotation.test.ts`, and
   `apps/web/test/orchestration-board.test.ts`.
+
+## What a task's status tells
+
+Four defects seen on real runs in December 2026 set these rules (`packages/core/src/orchestrator.ts`,
+tests in `packages/core/test/orchestrator-truth.test.ts`):
+
+- **Completed means the process ended with a result.** A turn that ends "successfully" with no text
+  and no structured output delivered nothing: it is a failure (`the process ended without a
+  result…`), tried again in its chat while attempts remain, then `failed`. The same holds for a
+  workflow agent whose answer is empty and for a task placed on another device. When the turn came
+  after the account refused it at its usage limit (a rejected `rate_limit_event`, then an empty
+  "success"), the chat reads it as a turn that died at the limit (`chat-fold.ts`), and the task is
+  held by the rotation as any limited task: moved to an account with room, or waiting for the reset,
+  then replayed ([A task held at a usage limit](#a-task-held-at-a-usage-limit)).
+- **The status follows the process really running.** When Claudio itself stops a worker's process
+  because its account ran out mid-turn (a credits stop, a refused subagent), the stop's end is not
+  the task's: the chat is at its limit, and the task follows the turn the rotation replays, on
+  another account or after the reset. Before, it read `failed` ("the process ended without a
+  result") while the chat went on and committed the work by itself.
+- **Checks over an unchanged branch are inconclusive.** When the integration branch has no change from
+  the graph's base commit, `verification.unchanged` is true, the report starts by saying that the
+  checks ran over the base, and checks that passed read `inconclusive`, never `passed` (the owner's
+  ruling on M4 of the 2026-12-27 review). Under `failGraph` an inconclusive verification fails the
+  graph and holds its pull request, as a failed one does; without it the graph's status is its tasks'.
+  The verification card shows it as a warning, "inconclusive".
+- **Only the task's own turn settles it.** A running task waits for its chat's next result between two
+  of its own turns: a decision on its result, its next attempt on its way, a limit's wait, its commit's
+  hooks. A turn another agent's message opened in that window is not that result
+  (`ChatManager.nextResult(…, { skipAgentTurns: true })`, H1 of the 2026-12-27 review), and the chat
+  reads `worker-between-turns` for waking, so such a message waits in its inbox
+  ([mesh-coordination.md](mesh-coordination.md)). A finished worker's turn of that kind changes nothing
+  of the task but the graph's cost, which counts it (the person pays for it either way); what it wrote
+  is never committed as the task's work: the task counts it (`agentTurnsAfterResult`, cleared by its next
+  recorded result), and a later integration leaves what its worktree holds uncommitted and marks the
+  task `attention: { kind: 'uncommitted' }` naming the files.
+- **A stale result never completes a resumed task.** Recording a result waits for the commit's hooks
+  (up to ten minutes). A stop and a resume meanwhile start a new attempt: that attempt waits for the
+  commit before its process writes in the worktree, and the old result, no longer its attempt's, is
+  dropped (H2 of the 2026-12-27 review).
+- **Work git could not commit is no delivery.** A commit that fails for a reason that is not a hook's
+  (a lock left by a killed worker, an unfinished merge with conflicts, a signing key, a full disk)
+  fails the task with `attention: { kind: 'uncommitted', message }` and git's words, as a refusal does,
+  and is never reported as the hooks' (the owner's ruling on H3 and L1): a failed `git commit` reads as
+  the hooks' only when a commit hook is installed and git itself did not say `fatal:`. A completed task
+  whose own work is still loose (a graph from before tasks were committed on completion, or one 0.26.1
+  or an earlier build recorded completed with `task.error` "the work was left uncommitted: …") has that
+  work committed by the next integration, or is left out of the merge, never merged with its branch empty.
+- **Claudio's commits pass the repository's hooks.** The commit of what a worker left uncommitted,
+  the integration's merges and the fixers' commits run the repository's `pre-commit`,
+  `commit-msg` and `pre-merge-commit` hooks, never `--no-verify`. A refusal is not bypassed: the
+  work stays uncommitted (staged) in the worktree, the task is `failed` with
+  `attention: { kind: 'commit-refused', message }` carrying the hooks' words, and the synthesis is
+  told to say so. Retry sends the worker back to its chat with that message, to commit it the
+  repository's way. Messages follow the repository's convention when one is detected
+  (`commitConventionAsync` in `packages/core/src/git.ts`): a commitlint configuration
+  (`commitlint.config.*`, `.commitlintrc*`, a `commitlint` key in `package.json`), a cocogitto
+  `cog.toml`, or a history whose last 20 non-merge subjects are at least 80 % Conventional Commits.
+  Then a task's commit reads `chore: keep what task <id> left uncommitted` and a merge
+  `chore: merge task <id>`. **The fallback**, when nothing is detected, is git's plain style: the
+  task's title as the subject, and `Merge task <id>: <title>`; a `commit-msg` hook is not read for a
+  style, it only runs, and its refusal is reported.
+- **A task whose branch did not merge is not done for the graph.** When the integration ends
+  `conflicted` (the integrator could not merge a branch, or the hooks refused a merge commit), each
+  task left out carries `attention` (`merge-conflict` with its `paths`, or `commit-refused`), the
+  integration's `error` names each task with why, and the graph ends `failed` with that in
+  `orch.error`; the page says "The integration failed this graph" and lists each task left out in
+  its own words (the task's id and its paths as literals, never the server's English sentence). On
+  the board such a task is drawn as failing the graph: a bad "Not merged" badge and box, counted as
+  failed in its stage's count, bar and step, and that box says why once, naming the paths; the
+  integration card does not repeat the error in warn. An integrator's resolution that kept none of a
+  task's changes (`git merge -s ours`, `--ours` on every path) contains the branch and delivers nothing
+  of it. On every integration, each task whose branch is in is judged by the merge that brought it in
+  (the oldest commit on the integration branch's first-parent line that contains the task's tip): when
+  that merge conflicted (`git merge-tree`) and none of the paths the task changed differ between its
+  first parent and it, the task is left out with "the conflict was resolved with none of its changes:
+  check the resolution, and run the task again if its work is missing" (M3). Judged by its own merge,
+  another task's merge of the same path does not hide it, and a second integration, which finds the
+  branch already in, does not call it merged; a merge git made alone (two tasks with the same change)
+  is never judged. A resolution that rightly kept the merged side on every path the task changed reads
+  the same as `-s ours` and is left out too: the words ask the person to look. A task whose commit the hooks refused says it
+  once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
+  the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
+  marks. A branch with no change from the base: the verification card says so in the page's words,
+  and leaves out the server's same sentence at the head of the report.
+- **No integration or synthesis on a full disk.** Each checks the free space first (512 MB, on the
+  repository's and the data directory's filesystems): below it, the integration fails at once with
+  `not enough free disk space to start the integration: …`, and the synthesis is not started, its
+  `finalResult` saying why, instead of losing the report to `ENOSPC` half way.
 
 ## The workflow engine
 

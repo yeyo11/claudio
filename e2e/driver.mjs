@@ -321,6 +321,11 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
   };
   const errors = [];
   const network = networkRecorder();
+  /**
+   * What a paused request gets: `answerUrls` answers its patterns with `status`; `abortUrls` fails a
+   * GET as an aborted request and lets a HEAD through to the server, keeping the HEADs' URLs
+   */
+  const answered = { mode: 'status', status: 404, heads: [] };
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && pending.has(d.id)) {
@@ -332,6 +337,18 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
     } else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') {
       errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+    } else if (d.method === 'Fetch.requestPaused') {
+      // Only `answerUrls` and `abortUrls` turn interception on
+      const { requestId, request } = d.params;
+      if (answered.mode === 'abort') {
+        if (request.method === 'HEAD') {
+          answered.heads.push(request.url);
+          void send('Fetch.continueRequest', { requestId }).catch(() => {});
+        } else void send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {});
+      } else {
+        // What it paused is answered as the server would a gone file
+        void send('Fetch.fulfillRequest', { requestId, responseCode: answered.status, responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: Buffer.from('Not found').toString('base64') }).catch(() => {});
+      }
     } else if (d.method) {
       network.event(d.method, d.params);
     }
@@ -386,8 +403,44 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       return () => send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     },
     /**
-     * Makes every request whose URL matches one of `patterns` (`*` wildcards) fail, the way a file
-     * a deploy removed fails, and skips the service worker so its cache cannot answer instead.
+     * Has the server's answer to every request whose URL matches one of `patterns` (`*` wildcards)
+     * be `status` with no file, which is what it says for an `/assets/` file a deploy removed (a
+     * blocked request is an aborted one, not a gone file). Skips the service worker so its cache
+     * cannot answer instead. Returns what lifts it, which a spec must call before it finishes.
+     */
+    async answerUrls(patterns, status = 404) {
+      answered.mode = 'status';
+      answered.status = status;
+      await send('Network.setBypassServiceWorker', { bypass: true });
+      await send('Fetch.enable', { patterns: patterns.map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) });
+      return async () => {
+        await send('Fetch.disable');
+        await send('Network.setBypassServiceWorker', { bypass: false });
+      };
+    },
+    /**
+     * Makes every GET whose URL matches one of `patterns` (`*` wildcards) fail as an aborted request
+     * does, and lets a HEAD for the same URL reach the server: what a real abort meets when the page
+     * then asks whether the file is gone (it is not: 200). Skips the service worker. Returns `lift`,
+     * which a spec must call before it finishes, and `heads()`, the URLs of the HEADs let through.
+     */
+    async abortUrls(patterns) {
+      answered.mode = 'abort';
+      answered.heads = [];
+      await send('Network.setBypassServiceWorker', { bypass: true });
+      await send('Fetch.enable', { patterns: patterns.map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) });
+      return {
+        heads: () => [...answered.heads],
+        lift: async () => {
+          await send('Fetch.disable');
+          await send('Network.setBypassServiceWorker', { bypass: false });
+          answered.mode = 'status';
+        },
+      };
+    },
+    /**
+     * Makes every request whose URL matches one of `patterns` (`*` wildcards) fail, the way an
+     * aborted or unreachable request fails, and skips the service worker so its cache cannot answer instead.
      * Returns what lifts the block, which a spec must call before it finishes.
      */
     async blockUrls(patterns) {
@@ -497,6 +550,17 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       await sleep(wait);
     },
     /**
+     * A real finger's tap, for a page under `emulateTouch(true)`: there the mouse is turned into touch
+     * and Chrome never acknowledges a `realClick`'s press, which held the spec for the whole 60 s.
+     */
+    async tap(selector, wait = 500) {
+      await this.waitFor(`const el=document.querySelector(${JSON.stringify(selector)});if(!el)return false;el.scrollIntoView({block:'center'});return true;`, { label: `find ${selector}` });
+      const at = await this.eval(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}`);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(wait);
+    },
+    /**
      * Picks `optionText` in a themed Select: clicks its trigger, then the matching [role=option]
      * in the portalled menu. A synthetic click takes Radix's touch path, which opens and selects.
      */
@@ -555,6 +619,10 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       await sleep(250);
     },
     /** A headless page is never the focused one, and xterm draws its cursor only on a focused screen. */
+    /** Makes this the browser's active tab: one behind another gets frames only now and then, and a screenshot waits for one */
+    async bringToFront() {
+      await send('Page.bringToFront');
+    },
     async emulateFocus(on = true) {
       await send('Emulation.setFocusEmulationEnabled', { enabled: on });
     },

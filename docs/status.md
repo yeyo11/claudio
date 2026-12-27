@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-24T13:36:20.210175264Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - status
     - project-state
@@ -22,9 +22,9 @@ pull request is in [CHANGELOG.md](../CHANGELOG.md), so a release never leaves th
 | Version | The root `package.json`'s; release-please keeps it the same across all eleven `package.json` files, and [CHANGELOG.md](../CHANGELOG.md) says what each release carried |
 | Released | On GitHub (`yeyo11/claudio`: `.deb`, AppImage, `ghcr.io/yeyo11/claudio`), from release-please's release pull requests. Claudio forks Agentry 0.37.1, drives Claude Code only, and is a product of its own (`@claudio/*`, `CLAUDIO_*`, `~/.config/Claudio`, ports 8797, 5181, 8809 and 8444); see [plans/claude-only-fork.md](plans/claude-only-fork.md) |
 | Runtime | Node >= 22, pnpm workspace |
-| Source | 2,377 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 14,056 lines of `packages/shared/src/types.ts` |
+| Source | 2,417 tracked `.ts`/`.tsx` files (1,620 at Agentry 0.37.0, before the fork); the API contract is 14,528 lines of `packages/shared/src/types.ts` |
 | REST | 58 route files, documented as OpenAPI 3.1 at `/openapi.json` |
-| Tests | 854 unit and integration test files, plus 121 browser specs under `e2e/specs/` |
+| Tests | 874 unit and integration test files, plus 124 browser specs under `e2e/specs/` |
 | Website | `apps/site`, the public website in English and Spanish: home, features with recordings of the real app, install, the API reference, guides, best practices and the changelog, a static export meant for Cloudflare Pages at `claudio.josegarrido.dev`. Built, not yet deployed; see [site.md](site.md) and [plans/claudio-site.md](plans/claudio-site.md#outcome) |
 | CI | `ci.yml` (side by side: `static`, with lint, typecheck, OpenAPI drift, `docs/status.md` counts, build, advisories, the image smoke test and the e2e runner's own tests; the unit tests in `unit-core (1/2)`, `unit-core (2/2)`, `unit-api` and `unit-rest`; `site`, which builds the website and tests its pages; the e2e suite on six `e2e (k/6)` shards, called from `e2e.yml` and skipped on docs-only pull requests; the `test` gate), `e2e.yml` (the shards), `desktop.yml`, `image.yml`, `release.yml` |
 
@@ -194,6 +194,12 @@ alone; usage counts are opt-in ([telemetry.md](telemetry.md),
   plain unreachable screen. No e2e covers the restarting state.
 - **Two cards of the board.** CLD-4 (`terminal.spec.mjs` fails on CI, on `main` as well; in review) and
   CLD-5 (the `workflow-limits` R10 test is flaky on a loaded runner; in the backlog).
+- **My devices, on its branch** ([plans/my-devices-channel.md](plans/my-devices-channel.md)). The
+  daemon, the core and the fake daemon speak one `mine.*` protocol, proven with real daemons and cores
+  (`apps/api/test/my-devices-daemon.test.ts`); the `own_*` tools reach workers, flow runs and chats by
+  the coordination table, and two chats waking each other are told to the person once, never cut. Not
+  run between two real machines, nor through a relay; the whole browser suite runs once on the merged
+  branch.
 - **The server-side approval of writes and the handoff** of
   [plans/assistant-everything.md](plans/assistant-everything.md) (D1–D6, D9, D19–D21) are not built;
   the rest of that plan landed in #72 and #77. They wait for a design round of their own
@@ -301,6 +307,7 @@ alone; usage counts are opt-in ([telemetry.md](telemetry.md),
 | [`plans/ci-flaky-tests-2026-11-09.md`](plans/ci-flaky-tests-2026-11-09.md) | Landed with #105: the CI's flaky tests fixed at their causes, two real orchestrator races among them |
 | [`plans/agent-messages.md`](plans/agent-messages.md) | Landed (#106), with the follow-ups #108, #110, #111, #113, #114 and #116: messages between agents, a composer for subagents and Claudio's own messages as notes. See [Outcome](plans/agent-messages.md#outcome) |
 | [`plans/claudio-site.md`](plans/claudio-site.md) | Built (2026-12-24), not deployed: the public website in `apps/site`, every page in English and Spanish, with a recording of the real app per feature, the API reference generated from the OpenAPI export, the changelog read from `CHANGELOG.md` and install commands checked against the repository. Two of its tests fail on the merge, and the Cloudflare Pages project and its DNS record wait for the owner. See [site.md](site.md) and the plan's [Outcome](plans/claudio-site.md#outcome) |
+| [`plans/my-devices-channel.md`](plans/my-devices-channel.md) | Built on its branch (2026-12-25, W1–W5), not merged: the daemon, the core and the fake speak one `mine.*` protocol, the `own_*` tools are wired into workers, flow runs and chats, and the independent security review's must-fix findings are closed with the owner's rulings (see the plan's status). A private space between one person's own devices, keyed by repository and carried only on the device ALPN, so their agents coordinate without the project channel every member reads. The owner's decisions: wake between one's own devices on by default, no usage limit active by default on the person's own agents (each cap and retention is a setting to switch on) while the limits on what other people can cause stay on, `mesh_send` to one's own chat through the project allowed; work items W1–W5 |
 
 A plan is the source of truth for the orchestration that executes it: where a task prompt and the
 plan disagree, the plan wins.

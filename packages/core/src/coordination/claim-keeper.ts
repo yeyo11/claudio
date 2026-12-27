@@ -42,6 +42,8 @@ export interface ClaimKeeperDeps {
   renewMs?: number;
   ttlMs?: number;
   graceMs?: number;
+  /** The cap on live claims per member the person switched on for a shared project, or null (the default) */
+  capOf?: (project: string) => number | null;
 }
 
 interface Own {
@@ -73,7 +75,7 @@ export class ClaimKeeper {
     this.renewMs = deps.renewMs ?? CLAIM_RENEW_MS;
     this.ttlMs = deps.ttlMs ?? CLAIM_TTL_MS;
     this.monotonic = deps.monotonic ?? (() => performance.now());
-    this.table = new ClaimTable(this.monotonic, deps.graceMs ?? CLAIM_GRACE_MS);
+    this.table = new ClaimTable(this.monotonic, deps.graceMs ?? CLAIM_GRACE_MS, deps.capOf);
     this.unsubscribe.push(deps.transport.onMessage((received) => this.receive(received)));
     // A dropped connection frees nothing; the new session is when the holder says at once that it still holds
     this.unsubscribe.push(deps.transport.onSession(() => this.renewAll()));

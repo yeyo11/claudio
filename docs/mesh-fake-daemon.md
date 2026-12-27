@@ -1,11 +1,12 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-21T18:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - mesh
     - e2e
     - testing
     - shared-projects
+    - my-devices
     - dev
 ---
 # The fake mesh daemon's shared projects
@@ -54,16 +55,61 @@ repository and a clone imported as a project on each peer, so joining finds each
 `meshProjectOf`, `itemOn`, `until`, and **`phantom(store, name, device)`**: a third person no Claudio
 runs for, whose device goes online or off and who creates and sets items, claims and releases them,
 messages a person or one of their chats as an agent, posts, says they sync a tracker, proposes and
-approves decisions, written straight into the store. `addPhantom` invites them and joins their device.
+approves decisions, written straight into the store, and who revokes a device of theirs (`revoke()`), which
+`project.members` then marks `revoked` among their devices, as the real daemon does once the revocation record
+reached it. A second phantom of the same name is another device of the same person. `addPhantom` invites them
+and joins their device. An invite named with the owner's own person is the owner's ticket for their other
+devices: it gives the role `owner` and adds nobody to the chain.
 
 Specs on it: `mesh-fake-shared` (the fake itself through two cores), `mesh-shared-board`,
-`mesh-members`, `mesh-agent-messages` and `mesh-channel` ([mesh-shared-board.md](mesh-shared-board.md),
+`mesh-members`, `mesh-agent-messages`, `mesh-channel`, `my-devices-channel` and `mesh-revocations` ([mesh-shared-board.md](mesh-shared-board.md),
 [mesh-members-screen.md](mesh-members-screen.md), [mesh-agent-card.md](mesh-agent-card.md),
 [mesh-channel.md](mesh-channel.md)). The channel needs nothing of the fake beyond `project.append`: a
 reply and a reaction are `post` ops whose text carries the envelope, so the fake stores them as it stores
 any post, and the channel's fold reads them back. The spec reads and writes the channel through each
 person's own API, uses `phantom.claim` for a system event, and makes Ana a viewer by `PATCH
 /projects/:id/sharing/members/:person` with the signature confirmed (`confirmSignatures`).
+
+## My devices
+
+The private space between one person's own devices ([my-devices-channel.md](my-devices-channel.md))
+is `fake-mesh-mine.mjs`, beside the fake. It answers `mine.append`, `read`, `signal`, `status`,
+`configure` and `clear` in the shapes of the plan's protocol table
+([plans/my-devices-channel.md §4.6](plans/my-devices-channel.md#46-the-socket-protocol-between-the-core-and-the-daemon)):
+the real daemon answers the same shapes, and `packages/core/src/mesh/protocol.ts` validates them. It tells
+the core `mine.changed {scope, devices, from}` (for its own writes too, as the daemon does), `mine.signal`,
+`devices.changed` and `presence.online` / `offline`.
+
+- **Two Claudios of one person.** A launcher made with a person label (`launcherOf(dir, { person })`,
+  `meshPeerEnv(store, { person })`) sets `FAKE_MESH_PERSON`. The first of those fakes to create the
+  person makes it (`persons/<label>.json` in the store); the others take the same person when their
+  Claudio creates it with the same name. Each lists the others, by their heartbeat in the store, in
+  `devices.list` and in `presence.list`, with `mine: 1` while they are online, which is how the core knows
+  they take part. A store device written with `mine: null` plays one with an older daemon.
+- **Another device no Claudio runs.** `ownPhantomDevice(store, { person, personName }, name)` writes
+  one, online, so a person alone on their Claudio still has a space (the spec gives Ana one).
+- **The log.** `mine/<scope>/<device>.jsonl`, one op per line, `{scope, device, seq, op, at, chat,
+  payload}`, the payload one JSON object. A scope is a hash of the person and the share key, which
+  `mine.status {shareKey}` answers as `scope`, so two persons with clones of one repository have two
+  spaces, and a fake refuses a scope one of its person's devices did not write in (`no-such-scope`). A read
+  is every author's ops above the cursor, in clock order, with `cursor`, `floors`, `more` and the `gaps` a
+  clear left; `hidden` is empty and `unreadable` 0.
+- **Signals** go through the store's `signals/`, marked `mine:<scope>` and addressed to the person;
+  only the fakes of that person read them.
+- **What it approximates.** No sealing, signatures, anchor rule or revocation; no catch-up between
+  devices, since they share the files (`catchingUp` is always empty); retention is kept and a dry run
+  counts what it would drop as the daemon plans it, but it is not applied (`dropped: 0`); a clear is this
+  device's floors, in its own state file; `framesReceived` is 0.
+
+`mineHolds(dir, text)` says whether any op of the store holds a text. The spec
+`my-devices-channel` uses it to check that the fake carried the post, and then that nothing on the
+other person's Claudio holds it.
+
+**How it is kept honest.** `apps/api/test/my-devices-daemon.test.ts` runs the same `mine.*` calls, the
+events and the `presence.list` entry on two Claudios over the real daemon and on two over this fake, with
+the same checks on each answer. Then it compares the answers' shapes, key by key and type by type, and
+fails on a field one side has and the other lacks. Until 2026-12-26 the fake spoke the core's version of
+the protocol, which the real daemon did not, and a green browser spec hid that the space did not work.
 
 ## A pair for UI work
 
@@ -79,4 +125,4 @@ process an agent started, so the seed writes the shared project into the store a
 
 ## Related
 
-[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[mesh-channel.md]] · [[decisions/e2e-through-sluice.md]]
+[[mesh-daemon.md]] · [[mesh-shared-projects.md]] · [[me-page.md]] · [[mesh-shared-board.md]] · [[mesh-members-screen.md]] · [[mesh-agent-card.md]] · [[mesh-channel.md]] · [[my-devices-channel.md]] · [[plans/my-devices-channel.md]] · [[decisions/e2e-through-sluice.md]]

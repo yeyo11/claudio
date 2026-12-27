@@ -26,14 +26,16 @@
     "modelDefault": "the graph's",
     "status": {
       "passed": "passed",
-      "fixed": "fixed"
+      "fixed": "fixed",
+      "inconclusive": "inconclusive"
     },
     "summary": {
       "pending": "The checks have not started: they run once the graph is merged.",
       "running": "The checks are running on the integration branch.",
       "passed": "Every check passed on the integration branch.",
       "fixed": "A check failed, the fixer mended it and the re-run passed.",
-      "failed": "A check still fails. Read what it printed before opening a pull request."
+      "failed": "A check still fails. Read what it printed before opening a pull request.",
+      "inconclusive": "The checks passed over a branch with no change from the graph's base, so they say nothing about the tasks' work."
     },
     "attemptsSpent_one": "{{count}} fixer attempt.",
     "attemptsSpent_other": "{{count}} fixer attempts.",
@@ -75,6 +77,13 @@
     "costOf": "The fixer spent {{cost}} of its {{limit}} limit.",
     "failedGraphTitle": "The checks failed this graph",
     "failedGraphBody": "Every task finished, but the checks on the merged branch failed and the graph was launched to fail when they do. The verification card below says what failed; checks that pass on a later run bring the graph back.",
+    "failedByIntegrationTitle": "The integration failed this graph",
+    "failedByIntegrationBody": "A task whose branch could not be merged is not done for the graph, whatever its own turn delivered. Resolve it and integrate again:",
+    "leftOutConflict": "<mono>{{task}}</mono>: conflicts in <mono>{{paths}}</mono>",
+    "leftOutRefused": "<mono>{{task}}</mono>: the repository's hooks refused its merge",
+    "leftOutUncommitted": "<mono>{{task}}</mono>: its work could not be committed",
+    "leftOut": "<mono>{{task}}</mono>: its branch is not in the integration branch",
+    "unchanged": "The branch had no change from the graph's base, so these checks say nothing about the tasks' work.",
     "pullRequestHeld": "No pull request is offered: the checks failed and this graph was launched to fail when they do.",
     "e2eSpecs": "Run the browser specs the changes touch before the merge",
     "e2eSpecsHint": "A task added to the end of the graph runs only the browser specs that the other tasks' work touches, each alone on a port of its own, and fixes a spec the work left stale. Workers themselves run none.",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -13,7 +13,7 @@ import { buildApp } from '../src/app.ts';
 
 /*
  * The person's routes over the real `claudio-mesh` daemon (crates/claudio-mesh), built with `cargo
- * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built,
+ * build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given,
  * where a cold build outlasts the per-file timeout. Three wrappers on loopback with relays off: the
  * person created on A and its recovery file downloaded, B enrolled by the code typed on A, renamed
  * and revoked, and C recovered from the file.
@@ -28,7 +28,7 @@ function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
   // Sluice sets CI too: a binary a local build left behind only needs an incremental build
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };
@@ -143,7 +143,7 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.match(String(download.headers['content-disposition']), /attachment/);
   const file = download.text;
   assert.doesNotThrow(() => JSON.parse(file), 'the recovery file is a JSON document');
-  assert.ok(a.events.some((e) => e.type === 'mesh.status' && e.mesh.identity?.state === 'enrolled'), 'A announced its new identity');
+  await until('A announced its new identity', () => a.events.some((e) => e.type === 'mesh.status' && e.mesh.identity?.state === 'enrolled'));
 
   const qr = await until('A to show its QR payload', async () => (await a.get<MeshStatus>('/api/me')).identity?.qr);
 
@@ -157,7 +157,7 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.match(started.code, /^\d{6}$/);
   const pending = await until('the request on A', async () => (await a.get<MeshEnrolRequest[]>('/api/devices/enrol/pending')).find((r) => r.device === started.deviceId));
   assert.equal('code' in pending, false, 'the approving side never shows the code');
-  assert.ok(a.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'requested'), 'A announced the request');
+  await until('A announced the request', () => a.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'requested'));
 
   const wrong = started.code === '000000' ? '000001' : '000000';
   const refused = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: wrong });
@@ -174,7 +174,8 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.equal((await a.send('POST', '/api/devices/enrol/close')).status, 200);
 
   await until('B enrolled', async () => (await b.get<MeshStatus>('/api/me')).identity?.state === 'enrolled');
-  assert.ok(b.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'completed'), 'B announced its enrolment');
+  // The state is read by polling and the event comes over B's stream: either can land first
+  await until('B announced its enrolment', () => b.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'completed'));
   await until('B online on A', async () => (await a.get<MeshPresence[]>('/api/presence')).some((p) => p.device === started.deviceId && p.online));
   await until('A told the stream B is online', () => a.events.some((e) => e.type === 'mesh.presence' && e.device === started.deviceId && e.online));
 

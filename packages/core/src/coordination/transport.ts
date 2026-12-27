@@ -17,6 +17,13 @@ export interface MeshSigner {
   deviceName: string;
 }
 
+/**
+ * The `project` of a message that came through the My devices space rather than a shared project, followed
+ * by the repository's scope (docs/my-devices-channel.md). A shared project's messages carry the id the
+ * daemon read them under, which a sender cannot choose
+ */
+export const MY_SPACE_PROJECT = 'my-devices:';
+
 export const COORDINATION_VERSION = 1;
 
 /**
@@ -65,8 +72,11 @@ export interface WakeMessage {
   id: string;
   project: string;
   to: { person: string; chat: string };
-  /** The sending chat and its agent or role; the person and device are the signer's */
-  from: { chat: string; agent: string | null };
+  /**
+   * The sending chat and its agent or role; the person and device are the signer's. `run`: who drives the
+   * sending chat (`WakeInput.sender.run`), when the channel carries it (the private space's payload)
+   */
+  from: { chat: string; agent: string | null; run?: 'person' | 'claudio' };
   text: string;
   hlc: Hlc;
 }

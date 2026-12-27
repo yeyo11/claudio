@@ -74,7 +74,7 @@ export default async ({ page, api, check, dirs }) => {
         await page.viewport(width, 900);
         // Below 768 the page is read the way a phone uses it: with a finger
         await page.emulateTouch(width < 768);
-        for (const route of [...ROUTES.map((r) => r.path), `/chats/${SESSION}`, `/chats/${SESSION}?detail=subagent:${SESSION}:${AGENT}`]) {
+        for (const route of [...ROUTES.map((r) => r.path.replaceAll('{project}', encodeURIComponent(projectId))), `/chats/${SESSION}`, `/chats/${SESSION}?detail=subagent:${SESSION}:${AGENT}`]) {
           await page.goto(route, 900);
           await settle(page);
           for (const found of await pageInvariants(page, { width })) problems.push(`[${theme} ${width}px ${route}] ${found}`);

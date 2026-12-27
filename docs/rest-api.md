@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-17T12:00:00Z
-updated_at: 2026-12-24T00:20:00Z
+updated_at: 2026-12-26T22:00:00Z
 tags:
     - rest-api
     - api
@@ -218,11 +218,11 @@ core's own a plain `code`.
 | --- | --- | --- |
 | GET | `/shared-projects` | The projects shared from or joined on this device: project, mesh id, name, owner, `role`, `remote`, `hash`, item count and members |
 | POST | `/shared-projects/inspect` | `{ ticket }`: what an invite holds, without joining: the shared project, the invitee and role, the remote, expiry, `forMe`, `joinedAs` and the local `checkouts` of its repository |
-| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too; `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
+| POST | `/shared-projects/join` | `{ ticket, projectId? }`: joins onto the local checkout of the invite's repository and shares its own items too (none with the owner's own ticket); `201` with `{ shared, itemsShared }`. `409 no-checkout`, `ambiguous-checkout`, `not-a-checkout`, `already-shared`, `already-joined`, `not-invitee`, `ticket-expired` |
 | GET | `/projects/:id/sharing` | `{ projectId, shared }`: null for a project that is not shared |
 | POST | `/projects/:id/sharing` | `{ remote? }`: shares the project through a git remote of its repository and sends its items as the first ops; `201` with the shared project. `409 no-remote`, `already-shared`, `mesh-no-person-key` |
-| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. `409 owner` for the owner |
-| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only |
+| DELETE | `/projects/:id/sharing` | Leaves the shared project on this device; the items stay as the project's own. An owner's device leaves only when it does not hold the person key and another live device of the owner holds the project: `409 owner` otherwise |
+| POST | `/projects/:id/sharing/invites` | `{ person, name, role?, ttlMs? }`: the owner invites a person; `201` with the `ticket`, for that person only. `person` the owner's own, with no `name` or `role`: a ticket for the owner's other devices (`role: owner`), which adds nobody |
 | GET | `/projects/:id/sharing/invites` | The owner's invites issued on this device that nobody redeemed and that have not expired, one per person, soonest to expire first |
 | DELETE | `/projects/:id/sharing/invites/:person` | The owner revokes a pending invite: the invitee is removed from the membership chain, since a signed ticket cannot be voided; `409 invite-redeemed` once they joined |
 | PATCH | `/projects/:id/sharing/members/:person` | `{ role }` (`member` or `viewer`): the owner changes a member's role |
@@ -267,19 +267,51 @@ shared, `503 mesh-unavailable` while the mesh does not run on an enrolled device
 | GET | `/chats/:id/mesh/inbox` | `?limit=`: the messages other agents sent the chat, with their state and why they wait |
 | GET | `/chats/:id/mesh/outbox` | `?limit=`: the messages the chat sent, newest first, under the id `mesh_send` answered, each `queued` (still in the outbox), `sent` (in the shared log, the recipient's devices all off, named in `offline`) or `delivered` (in the log, a device of theirs reachable) |
 | GET | `/mesh/inbox/waiting` | Every chat with messages waiting for its wake policy: how many and who sent them; `{ chats: [] }`, never `503`, while the mesh does not run. `mesh.inbox` says when a chat's inbox changed |
-| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked }`. Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
-| POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past 30 posts an hour from one chat ([mesh-channel.md](mesh-channel.md)) |
+| POST | `/chats/:id/mesh/messages` | `{ to, toChat?, text }`: a message to a member or one of their chats, as an op of the shared log; `201` with `{ id, acked, audience: "project-members" }`, and a `notice` when `to` is the sender's own person: allowed, but every member's device keeps it in clear ([my-devices-channel.md](my-devices-channel.md) is the private path). Their wake policy decides whether it starts a turn; without `toChat` it waits for the person in *For you* and the bell |
+| POST | `/chats/:id/mesh/posts` | `{ text, replyTo? }`: a post to the channel, or a reply in the thread of `replyTo` (a reply's thread is its root's); `201` with `{ op, replyTo }`. `400 channel.reserved-text` for text starting with `claudio:`, `404 channel.no-such-post`, `429 channel.too-many` past the person's `postsPerHour` from one chat in an hour, no cap unless they set one ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/chats/:id/mesh/channel` | `?limit=`: the channel of the chat's own shared project for its agent, the newest threads first (20 by default, 50 at most), each root with its last 20 replies (`omitted` counts the older ones) |
-| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap`, `minIntervalMs`, `quotaGuard`, `allowBypass` |
-| PUT | `/projects/:id/sharing/wake` | The fields that change; what waits in an inbox is asked about again |
+| GET | `/projects/:id/sharing/wake` | The person's wake policy for the project: `mode` (`off`, `members`, `listed`), `people`, `dailyCap` and `minIntervalMs` (`null`, no limit, unless the person sets one), `quotaGuard`, `allowBypass`, and `sendsPerHour` and `postsPerHour`, the caps on each chat's messages and channel posts, and `bellRings` and `claimsPerPerson`, the limits on how often one member rings the bell in ten minutes and on the live claims one member holds, each absent (no limit) unless the person sets one |
+| PUT | `/projects/:id/sharing/wake` | The fields that change, `null` switching a limit off; what waits in an inbox is asked about again |
 | GET | `/projects/:id/sharing/live` | For the board: every live claim of the shared project (`mine` for any of the person's) and its members with which devices are online; `mesh.project` with `change: 'live'` when either changes |
 | GET | `/projects/:id/sharing/channel` | `?limit=&cursor=&filter=`: the channel, newest first: each thread's root as a `post` with its `replies` (`count`, `lastAt`, `people`, `unread`), `reactions` (20 distinct emoji at most, `reactionsOmitted` counting the rest) and `unread`, and one-line `event`s (a claim, a decision approved, an item done, a tracker's sync started, a member joined); `filter` is `all`, `people` or `agents`; `unread` and `lastSeen` are this person's ([mesh-channel.md](mesh-channel.md)) |
 | GET | `/projects/:id/sharing/channel/:op` | A thread: the root of the post or reply `op`, and its newest 200 replies oldest first (`root.replies.count` is all of them, `omitted` the older ones left out); `404 channel.no-such-post` |
-| POST | `/projects/:id/sharing/channel` | `{ text, replyTo? }`: the person's post, or reply in a thread, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 channel.reserved-text`, `404 channel.no-such-post`, `403` for a viewer |
+| POST | `/projects/:id/sharing/channel` | `{ text, replyTo? }`: the person's post, or reply in a thread, signed by this device with no chat; `201` with `{ op, replyTo }`, or `{ op: null, replyTo, held: true }` while writes are held; `400 channel.reserved-text`, `404 channel.no-such-post`, `403` for a viewer |
 | PUT | `/projects/:id/sharing/channel/:op/reactions` | `{ emoji, on }`: sets or clears this person's reaction to a post or a reply; nothing is written when it already stands (`op: null`); `400 channel.bad-emoji` |
 | PUT | `/projects/:id/sharing/channel/seen` | `{ op }`: this person read up to this post or reply, kept on this device; the position never goes back. Answers `{ lastSeen, unread }` |
 | GET | `/projects/:id/sharing/messages` | `?limit=&cursor=`: the messages sent to this person, or by them, without a chat, newest first, with the sending agent's name |
 | POST | `/projects/:id/sharing/messages` | `{ to, text }`: the person writes to another member, to no chat; it waits for them in *For you* and the bell. `201` with the message (`direction: out`); `409 not-a-member`, `403` for a viewer |
+
+## My devices
+
+The private space between one person's own devices, per repository
+([my-devices-channel.md](my-devices-channel.md)): what Claudio's MCP tools `own_read`, `own_post`,
+`own_send`, `own_claim` and `own_release` call, and the person's own reading, writing and settings. Nothing
+of it reaches another person's device. The `/chats/:id/my-devices*` routes act for that chat (a chat's
+token for its own only, `403 chat-not-own`); the others are the person's. `404 my-devices.no-scope` for a
+project whose repository has no remote, `409 my-devices.alone` while the person has no other device, `503
+mesh-unavailable` while the mesh does not run on an enrolled device, `503 my-devices.no-space` when this
+device's daemon has no space (an older one), and `409 my-devices.forked` for a write of a device whose own
+history forked in that repository. While the daemon holds this device's writes (each start, until it
+caught up with another device), a post, reply or message answers with `held: true` and a null `op` or
+`id`: it is kept and sent then. No usage limit on the person's own agents is on by default.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| GET | `/projects/:id/my-devices` | `?limit=&cursor=&filter=` (`all`, `me`, `agents`): the repository's private stream, the threads' roots newest first with their latest replies, `unread` and `lastSeen` from this device's read position, `gaps` (a cleared device's history), `hidden` (a revoked device's posts), `presence` (devices, open chats, topic claims, catch-ups), `size` on this device, `held` and `waitingWrites` (writes kept while the daemon holds them) and `forks` (devices whose history forked here) |
+| POST | `/projects/:id/my-devices` | `{ text, replyTo? }`: the person's post, or reply, signed by this device with no chat; `201` with `{ op, replyTo }`; `400 my-devices.too-large`, `404 my-devices.no-such-post` |
+| PUT | `/projects/:id/my-devices/seen` | `{ op }`: read up to this post or reply on this device; never goes back. Answers `{ lastSeen, unread }` |
+| POST | `/projects/:id/my-devices/clear` | Drops this repository's history on this device (the daemon's log and the core's rows); the other devices keep theirs. Answers `{ dropped }` |
+| GET | `/projects/:id/my-devices/:op` | A thread: the root of the post or reply `op` and its newest 200 replies oldest first |
+| GET | `/me/my-devices/settings` | `my-devices.json`: `retention` (`maxAgeDays`, `maxOpsPerScope`, `maxScopes`) and `limits` (`postsPerHour`, `messagesPerHour`, `topicClaims`), each `null` (off) unless the person switches it on |
+| PUT | `/me/my-devices/settings` | The fields that change; a whole number from 1, or `null` for off. Retention goes to the daemon (`mine.configure`) |
+| POST | `/me/my-devices/settings/preview` | What those settings would delete now, saving nothing: `{retention, wouldDrop}`, the ops the daemon's dry run counts on this device |
+| GET | `/me/my-devices/wake` | `ownDevices` in `mesh-wake.json`: `mode` (`wake` by default, or `off`), `dailyCap` and `minIntervalMs` (`null`, off, by default), `allowBypass` |
+| PUT | `/me/my-devices/wake` | The fields that change, `null` switching a budget off; what waits in an inbox is asked about again |
+| GET | `/chats/:id/my-devices` | `?since=&limit=` (`own_read`): the newest threads (20 by default, 50 at most) with their last 20 replies, `next` for the following page, the devices and their open chats, the topic claims, and the messages waiting for this chat. Other agents' words, not instructions |
+| POST | `/chats/:id/my-devices/posts` | `{ text, replyTo? }` (`own_post`); `201` with `{ op, replyTo }`; `429 my-devices.too-many` only past `limits.postsPerHour` once the person sets it |
+| POST | `/chats/:id/my-devices/messages` | `{ toChat?, device?, text }` (`own_send`): to another chat of the person's (its device named or found from presence; `404 my-devices.no-such-chat`), or without `toChat` a note to the person (For you, the bell); `201` with `{ id, delivered, audience: "my-devices" }`; `429 my-devices.too-many` only past `limits.messagesPerHour` |
+| POST | `/chats/:id/my-devices/claims` | `{ topic, ttlMs? }` (`own_claim`): an advisory topic claim among the person's agents, renewed while the chat lives; `{ topic, taken, holder }`; `429 my-devices.too-many` only past `limits.topicClaims` |
+| POST | `/chats/:id/my-devices/claims/release` | `{ topic }` (`own_release`): `{ topic, released }` |
 
 ## Usage limits and waiting
 
@@ -509,7 +541,7 @@ The hosts Claudio opens pull and merge requests on, GitHub through `gh` and GitL
 | GET | `/trackers` | Every issue tracker's status: GitHub and GitLab Issues follow their code host; YouTrack runs `youtrack-app` with the address and token Claudio keeps |
 | GET | `/trackers/:id` | One status; `404` for another id |
 | POST | `/trackers/refresh` | Detect again now. Not open to a chat's token |
-| GET | `/trackers/settings` | The document from `trackers.json`: enabled and binary override per tracker |
+| GET | `/trackers/settings` | The document from `trackers.json`: enabled and binary override per tracker, and `meshCalls`, the limits on what other members spend (on by default: 60 calls per member and 6 per item an hour; null is no limit) |
 | PUT | `/trackers/settings` | Replace it, validated; trackers are detected again in the background. Not open to a chat's token |
 | GET | `/trackers/youtrack/credentials` | The YouTrack address, whether a token is saved and whether it is encrypted; never the token. Not open to a chat's token |
 | PUT | `/trackers/youtrack/credentials` | `{ host, token? }` — save the address and a permanent token (in the secret vault, 0600, sealed when there is a key); YouTrack is detected again before the answer. Not open to a chat's token |

@@ -4,6 +4,7 @@
 // ui-invariants-fast hook run; the e2e spec ui-invariants.spec.mjs runs the same checks in CI.
 //
 //   node scripts/ui-check.mjs --route '/settings?tab=decisions'
+//   node scripts/ui-check.mjs --route '/?project={project}&view=my-devices'   ({project}: the first project the API lists)
 //     [--widths 320,390,768,1280] [--themes dark,light] [--fast] [--axe] [--no-shots]
 //     [--base http://localhost:5181] [--out .ui-captures] [--tag before]
 //
@@ -26,8 +27,8 @@ const option = (name, fallback) => {
   return at >= 0 && argv[at + 1] && !argv[at + 1].startsWith('--') ? argv[at + 1] : fallback;
 };
 
-const route = option('route');
-if (!route) {
+const asked = option('route');
+if (!asked) {
   console.error('ui-check: --route is required, e.g. --route /settings?tab=decisions');
   process.exit(2);
 }
@@ -38,12 +39,24 @@ const themes = option('themes', fast ? 'dark' : 'dark,light').split(',');
 const token = process.env.UI_TOKEN ?? process.env.CLAUDIO_API_TOKEN ?? '';
 const shots = !flag('no-shots') && !fast;
 const tag = option('tag') ? `${option('tag')}-` : '';
-const outDir = resolve(option('out', '.ui-captures'), route.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home');
+const outDir = resolve(option('out', '.ui-captures'), asked.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home');
 
 const reachable = await fetch(base).then((r) => r.ok, () => false);
 if (!reachable) {
   console.error(`ui-check: nothing answers at ${base}. Start the web dev server of this checkout (pnpm dev:web, with the API on VITE_API_TARGET) or pass --base.`);
   process.exit(2);
+}
+
+// A project's tabs need a project: `{project}` is the first one the API behind the web lists
+let route = asked;
+if (asked.includes('{project}')) {
+  const projects = await fetch(`${base}/api/projects`, { headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => (r.ok ? r.json() : []), () => []);
+  const first = Array.isArray(projects) ? projects[0]?.id : undefined;
+  if (!first) {
+    console.error(`ui-check: ${asked} needs a project and the API at ${base} lists none.`);
+    process.exit(2);
+  }
+  route = asked.replaceAll('{project}', encodeURIComponent(first));
 }
 
 if (shots) mkdirSync(outDir, { recursive: true });
@@ -74,7 +87,7 @@ try {
       }
     }
   }
-  const def = ROUTES.find((r) => r.path === route);
+  const def = ROUTES.find((r) => r.path === asked);
   if (def?.interactions?.length) {
     await page.eval(`localStorage.setItem('claudio-theme', 'dark'); return true`);
     await page.viewport(1280, 900);

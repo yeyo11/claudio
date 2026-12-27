@@ -84,7 +84,7 @@ export const trackerEntry = (settings: TrackersSettings | undefined, id: Tracker
 
 /** The document with one tracker's entry replaced; the rest are kept as they are. */
 export function withTrackerEntry(settings: TrackersSettings, id: TrackerId, entry: TrackerSettingsEntry): TrackersSettings {
-  return { trackers: { ...settings.trackers, [id]: entry } };
+  return { ...settings, trackers: { ...settings.trackers, [id]: entry } };
 }
 
 /** A tracker can be chosen for a project when it is built and ready; the form still lists the others, disabled. */

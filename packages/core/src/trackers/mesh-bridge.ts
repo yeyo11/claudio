@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { errorMessage, isRecord, type ClaudioEvent, type CodeHostId, type HostReason, type ProjectTrackerSettings, type SharedTrackerSync, type TrackerId, type TrackerSyncOwner, type WorkItem, type WorkItemActor } from '@claudio/shared';
+import { errorMessage, isRecord, type ClaudioEvent, type CodeHostId, type HostReason, type ProjectTrackerSettings, type SharedTrackerSync, type TrackerId, type TrackerMeshCalls, type TrackerSyncOwner, type WorkItem, type WorkItemActor } from '@claudio/shared';
 import type { ClaudioEventInput } from '../events.ts';
 import { isoTime } from '../coordination/hlc.ts';
 import type { MeshDeviceList, MeshProjectAppend, MeshProjectAuthor, MeshProjectHistoryEntry, MeshProjectMember, MeshProjectState, MeshService, MeshServiceEvent } from '../mesh/index.ts';
@@ -48,10 +48,14 @@ import type { MergedNotice, MergedOutcome, SharedTrackerRoute } from './sync.ts'
  * A project that is not shared is not looked at: `route` and `importer` answer as today.
  */
 
-/** Tracker calls other members may make the owner spend, per member, in an hour */
-export const MEMBER_CALLS_PER_HOUR = 60;
-/** Tracker calls one item may make the owner spend in an hour: a column that flaps stops here */
-export const ITEM_CALLS_PER_HOUR = 6;
+/**
+ * What the screen suggests when the person switches on a limit on the tracker calls other members may
+ * make the owner spend in an hour (`trackers.json`'s `meshCalls`): per member, and per item, where a
+ * column that flaps stops. Both on by default with these values (the owner's ruling 1: limits on what
+ * other people can cause); switched off, only the tracker's own rate limits stop a flood (docs/mesh-trackers.md).
+ */
+export const SUGGESTED_MEMBER_CALLS_PER_HOUR = 60;
+export const SUGGESTED_ITEM_CALLS_PER_HOUR = 6;
 /** Asks one pass does at most; the rest wait for the next */
 export const ASKS_PER_PASS = 10;
 
@@ -104,6 +108,8 @@ export interface MeshTrackersOptions {
   renewMs?: number;
   /** How often every shared project is looked at with no read to prompt it; 10 minutes by default */
   tickMs?: number;
+  /** The limits on what other members spend (`trackers.json`'s `meshCalls`): on by default, null where the person switched one off */
+  callLimits?(): TrackerMeshCalls;
   log?(message: string): void;
 }
 
@@ -150,8 +156,8 @@ export class MeshTrackerSync {
   /** Answers to asks already checked against the log: `item\nask` → whether an owner wrote it */
   private readonly checkedAcks = new Map<string, boolean>();
   private readonly logged = new Set<string>();
-  private readonly memberBudget = new RateBudget(MEMBER_CALLS_PER_HOUR, 60 * 60_000);
-  private readonly itemBudget = new RateBudget(ITEM_CALLS_PER_HOUR, 60 * 60_000);
+  private readonly memberBudget = new RateBudget(null, 60 * 60_000);
+  private readonly itemBudget = new RateBudget(null, 60 * 60_000);
   private revoked = new Set<string>();
   /** While a pass writes other devices' links into the rows: the events that causes are not sent back */
   private applying = 0;
@@ -370,7 +376,8 @@ export class MeshTrackerSync {
   private admit(itemId: string, person: string | null, what: string): boolean {
     if (person === null) return true;
     const now = this.now();
-    const admitted = this.itemBudget.take(itemId, now) && this.memberBudget.take(person, now);
+    const limits = this.opts.callLimits?.() ?? { memberPerHour: null, itemPerHour: null };
+    const admitted = this.itemBudget.take(itemId, now, limits.itemPerHour) && this.memberBudget.take(person, now, limits.memberPerHour);
     this.opts.log?.(`tracker sync audit: ${admitted ? 'writing' : 'refused, over budget,'} ${what} on item ${itemId}, asked by member ${person}`);
     return admitted;
   }

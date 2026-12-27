@@ -2,8 +2,9 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { MeshStatus, Project, SharedProject, SharedProjectApproval, SharedProjectMember, SharedProjectTicket } from '@claudio/shared';
+import type { MeshStatus, Project, SharedProject, SharedProjectApproval, SharedProjectInvites, SharedProjectMember, SharedProjectTicket } from '@claudio/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfirmProvider } from '@claudio/ui/components/Dialog';
@@ -14,6 +15,7 @@ import { invitePasted } from '../src/components/palette-invite';
 import i18n from '../src/i18n';
 import { meKeys } from '../src/lib/api/me';
 import { sharingKeys } from '../src/lib/api/sharing';
+import { OwnDevicesForm, TicketView } from '../src/pages/home/people/InviteDialog';
 import { ProjectPeople } from '../src/pages/home/people/People';
 import { approversOf, daysUntil, decodeRequest, encodeRequest, isPersonId, listedMembers, REQUEST_PREFIX, sharingErrorWords, sharingRefusal, ticketIn, ticketProblem } from '../src/pages/sharing/codes';
 import { requiredCap, ruleReady, ruleSavable, ruleSentence } from '../src/pages/home/people/ApprovalRule';
@@ -42,12 +44,12 @@ const status = (extra: Partial<MeshStatus> = {}): MeshStatus => ({
 });
 const project = { id: 'p1', name: 'claudio' } as Project;
 
-async function tab(mesh: MeshStatus, list: SharedProject[] | null, required = 1): Promise<string> {
+async function tab(mesh: MeshStatus, list: SharedProject[] | null, required = 1, invites: SharedProjectInvites['invites'] = []): Promise<string> {
   await i18n.changeLanguage('en');
   const client = new QueryClient();
   client.setQueryData(meKeys.status, mesh);
   if (list) client.setQueryData(sharingKeys.list, list);
-  client.setQueryData(sharingKeys.invites('p1'), { projectId: 'p1', meshProject: 'm1', invites: [] });
+  client.setQueryData(sharingKeys.invites('p1'), { projectId: 'p1', meshProject: 'm1', invites });
   client.setQueryData<SharedProjectApproval>(sharingKeys.approval('p1'), { projectId: 'p1', rule: { approvers: 'members', people: [], required }, mayApprove: true, proposed: 0 });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
@@ -103,6 +105,24 @@ test("the owner invites and changes each member's role; their own and nobody's w
   assert.ok(html.includes('Role of Ana: Member'), 'the select is named by its person and says its value');
   assert.ok(!html.includes('Marta'));
   assert.ok(!html.includes('people-leave'), 'the owner cannot leave');
+});
+
+test("a member's devices that this device holds as revoked are counted beside their devices", async () => {
+  const ana = member(ANA, 'Ana', 'member');
+  const revoked = { ...ana, devices: [...ana.devices, { device: `${ANA.slice(0, 63)}1`, name: 'PC-lost', revoked: true }] };
+  const html = await tab(status(), [shared({ members: [member(ME, 'Yeyo', 'owner', true), revoked] })]);
+  // L3 of the web-and-tests review: the count is of the devices that still take part, the revoked apart
+  assert.match(html, /1 device · 1 revoked and shut out/);
+  assert.doesNotMatch(html, /2 devices/);
+  assert.ok(!(await tab(status(), [shared()])).includes('revoked and shut out'), 'nothing is said while no device is revoked');
+});
+
+test("a pending invite stays listed for a member whose only device was revoked: that member has no usable device", async () => {
+  const lost = { ...member(ANA, 'Ana', 'member'), devices: [{ device: `${ANA.slice(0, 63)}0`, name: 'PC-lost', revoked: true }] };
+  const invite = { person: ANA, name: 'Ana', role: 'member' as const, issuedAt: at, expiresAt: '2099-01-01T00:00:00Z' };
+  const html = await tab(status(), [shared({ members: [member(ME, 'Yeyo', 'owner', true), lost] })], 1, [invite]);
+  assert.ok(html.includes('data-testid="people-invited"'), 'the invite is still the way in');
+  assert.match(html, /0 devices · 1 revoked and shut out/);
 });
 
 test('a member reads the list and the rule, and may leave', async () => {
@@ -233,4 +253,58 @@ test('an invite past its date has no days left: 0, never "1 day" above "expired"
   assert.equal(daysUntil('2026-12-12T09:00:00Z', now), 0);
   assert.equal(daysUntil('2026-12-12T11:00:00Z', now), 1);
   assert.equal(daysUntil('2026-12-15T10:00:00Z', now), 3);
+});
+
+test("the owner's own row offers a ticket for their other devices; nobody else's row, and not without the key", async () => {
+  const html = await tab(status(), [shared()]);
+  const row = (person: string) => html.slice(html.indexOf(`data-person="${person}"`), html.indexOf('</li>', html.indexOf(`data-person="${person}"`)));
+  assert.match(row(ME), /data-testid="people-own-devices"/);
+  assert.equal(html.match(/data-testid="people-own-devices"/g)?.length, 1, 'on the owner\'s own row only');
+  const theirs = members.map((m) => ({ ...m, me: m.person === ANA }));
+  assert.ok(!(await tab(status(), [shared({ role: 'member', members: theirs })])).includes('people-own-devices'), 'a member reuses their own ticket');
+  const keyless = await tab(status({ identity: { ...status().identity!, holdsPersonKey: false } }), [shared()]);
+  assert.match(keyless, /aria-disabled="true"[^>]*data-testid="people-own-devices"/);
+});
+
+test("the owner's ticket asks for no person, name or role, and says it serves the owner's devices alone", async () => {
+  await i18n.changeLanguage('en');
+  const wrap = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{node}</TooltipProvider></QueryClientProvider>);
+  const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+  assert.match(form, /data-testid="invite-own"/);
+  assert.ok(!/invite-person|invite-request|invite-name|aria-label="Role"/.test(form), form);
+  const ticket = wrap(<TicketView project={project} invite={{ ticket: 'claudio-invite:1:00', person: ME, name: 'Yeyo', role: 'owner', expiresAt: new Date(Date.now() + 2 * 86_400_000).toISOString() }} />);
+  assert.match(ticket, /Only your own devices can use it/);
+  assert.ok(!ticket.includes('Only Yeyo'));
+  await i18n.changeLanguage('es');
+  const es = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+  assert.match(es, /otros dispositivos entran como propietario/);
+  await i18n.changeLanguage('en');
+});
+
+test("an owner's device without the person key joined with the owner's ticket and may leave; the one with the key may not", async () => {
+  const keyless = await tab(status({ identity: { ...status().identity!, holdsPersonKey: false } }), [shared()]);
+  assert.match(keyless, /data-testid="people-leave"/);
+  assert.ok(!(await tab(status(), [shared()])).includes('people-leave'), 'the device that holds the key keeps the refusal');
+  await i18n.changeLanguage('en');
+  const refusal = sharingRefusal(i18n.getFixedT('en', 'sharing'), new ApiRequestError('raw server words', 409, undefined, 'owner'));
+  assert.match(refusal, /holds your personal key, or it is your last device/);
+});
+
+test("the owner's ticket says an older Claudio cannot read it, and that only members on an older one still let a revoked device of the owner write", async () => {
+  const wrap = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><TooltipProvider>{node}</TooltipProvider></QueryClientProvider>);
+  for (const [lang, older, revoked] of [
+    ['en', /needs this version of Claudio or a newer one/, /shut out by every member(&#x27;|')s device on this version of Claudio or a newer one.*A member on an older version still lets it write as you/],
+    ['es', /necesita esta versión de Claudio o una más reciente/, /queda fuera en los dispositivos de todos los miembros con esta versión.*Un miembro con una versión más antigua aún le deja escribir como tú/],
+  ] as const) {
+    await i18n.changeLanguage(lang);
+    const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
+    // Folded: it matters only when the other device is behind, and its refusal says so too
+    assert.match(form, new RegExp(i18n.t('sharing:invite.own.olderTitle')));
+    assert.match(i18n.t('sharing:invite.own.older'), older);
+    assert.match(form, /data-testid="invite-own-revoked"/);
+    assert.match(form, revoked);
+  }
+  await i18n.changeLanguage('en');
+  const words = sharingRefusal(i18n.getFixedT('en', 'sharing'), new ApiRequestError('raw server words', 409, undefined, 'update-needed'));
+  assert.match(words, /update Claudio on this device/);
 });

@@ -122,6 +122,7 @@ const KNOWN = [
   'mesh-wrong-wrap-key',
   'mesh-no-profile-key',
   'mesh-bad-ticket',
+  'update-needed',
   'mesh-bad-answer',
   'mesh-bad-remote',
   'mesh-forbidden',

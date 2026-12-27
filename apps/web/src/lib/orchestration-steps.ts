@@ -133,7 +133,8 @@ export function stageState(tasks: readonly OrchestrationTaskState[], status: Orc
   const has = (s: OrchestrationTaskState['status']) => tasks.some((t) => t.status === s);
   if (has('running')) return 'current';
   if (status === 'waiting' && (has('failed') || has('blocked'))) return 'waiting';
-  if (has('failed')) return 'failed';
+  // A task the integration left out failed the graph, whatever its turn delivered
+  if (has('failed') || tasks.some(notMerged)) return 'failed';
   if (tasks.every((t) => t.status === 'skipped')) return 'skipped';
   if (tasks.every((t) => t.status === 'completed' || t.status === 'skipped')) return 'done';
   // Part of it done and the rest queued behind the concurrency limit: the stage is under way
@@ -169,6 +170,8 @@ function verificationState(orch: Orchestration): StepState {
   if (status === 'running') return 'current';
   if (status === 'passed' || status === 'fixed') return 'done';
   if (status === 'failed') return 'failed';
+  // Ran over a branch with no change: it fails the graph under failGraph, and is no pass either way
+  if (status === 'inconclusive') return orch.verificationSpec?.failGraph ? 'failed' : 'skipped';
   if (status === 'pending') return 'pending';
   return settled(orch.status) ? 'skipped' : 'pending';
 }
@@ -283,7 +286,7 @@ export function orchestrationSteps(orch: Orchestration, workflow?: ChatWorkflow 
         kind: 'stage',
         index,
         tasks,
-        completed: tasks.filter((t) => t.status === 'completed').length,
+        completed: tasks.filter(doneForGraph).length,
         state: stageState(tasks, orch.status),
       });
     });
@@ -308,11 +311,26 @@ export function followedStep(steps: readonly OrchestrationStep[]): Orchestration
  * The tasks as a segmented bar counts them. Blocked, stopped and interrupted tasks have not run to
  * an end, so they are still to do; a skipped one was given up on purpose and is shown apart.
  */
+/**
+ * A task whose turn completed but whose branch the integration left out (a conflict, or a merge the
+ * hooks refused): only the integration puts an attention on a completed task. It failed the graph,
+ * whatever its turn delivered.
+ */
+export function notMerged(task: Pick<OrchestrationTaskSummary, 'status' | 'attention'>): boolean {
+  return task.status === 'completed' && !!task.attention;
+}
+
+/** A task whose turn completed and whose branch is in the graph's: done for the graph */
+export function doneForGraph(task: Pick<OrchestrationTaskSummary, 'status' | 'attention'>): boolean {
+  return task.status === 'completed' && !task.attention;
+}
+
 export function orchestrationProgress(tasks: readonly OrchestrationTaskSummary[]): ProgressCounts {
   const counts: ProgressCounts = {};
   const add = (key: keyof ProgressCounts) => (counts[key] = (counts[key] ?? 0) + 1);
   for (const task of tasks) {
-    if (task.status === 'completed') add('done');
+    if (notMerged(task)) add('failed');
+    else if (task.status === 'completed') add('done');
     else if (task.status === 'running') add('running');
     else if (task.status === 'failed') add('failed');
     else if (task.status === 'skipped') add('skipped');

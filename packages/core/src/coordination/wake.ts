@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { MeshInboxMessage, MeshWakePolicy, PermissionMode } from '@claudio/shared';
+import type { MeshInboxMessage, MeshWakePolicy, OwnDevicesWakePolicy, PermissionMode } from '@claudio/shared';
 import { ClockSkewError, type HybridClock } from './hlc.ts';
 import type { MeshInbox, MeshOutbox } from './inbox.ts';
 import { meshEnvelope } from './envelope.ts';
-import { COORDINATION_VERSION, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
-import { decideWake, type WakeChatState, type WakeDecision } from './wake-policy.ts';
+import { COORDINATION_VERSION, MY_SPACE_PROJECT, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
+import { CHAT_WIDE_QUEUE_REASONS, decideWake, type WakeChatState, type WakeDecision, type WakeRole } from './wake-policy.ts';
 
 /*
  * Messages between agents, both ways (docs/mesh-coordination.md). Sending: the outbox keeps each
@@ -18,6 +18,10 @@ import { decideWake, type WakeChatState, type WakeDecision } from './wake-policy
 export interface WakeChatView {
   state: WakeChatState;
   permissionMode: PermissionMode;
+  /** What the chat is, for `WAKE_ROLE_TABLE` (wake-policy.ts) */
+  role: WakeRole;
+  /** Its shell runs any command unasked */
+  anyCommand: boolean;
   /** Asked without taking a slot, as a worker's start; meaningful when `state` is `no-process` */
   admission: { room: boolean; reason?: string };
   /** The account the turn would run on, and how much of it is used */
@@ -32,6 +36,11 @@ export interface WakeHost {
    * turn. Throws when the chat cannot take it now (it became busy, or a slot was taken meanwhile).
    */
   deliver(chatId: string, text: string, messageId: string, words: string): void;
+  /**
+   * Whether a person drives the chat, for a chat on this device; null when it is not here. What a
+   * message between two chats of this device is judged by when its channel did not say (M2)
+   */
+  drivenByPerson?(chatId: string): boolean | null;
 }
 
 export interface WakeDeps {
@@ -42,19 +51,23 @@ export interface WakeDeps {
   host: WakeHost;
   /** The recipient's wake policy for this chat of a shared project */
   policy: (chatId: string, project: string) => MeshWakePolicy;
+  /** The person's policy for messages from their own chats on their other devices (`ownDevices`); its default when absent */
+  ownPolicy?: () => OwnDevicesWakePolicy;
   /** Whether `person` is a member of `project`, by its membership chain */
   member: (project: string, person: string) => boolean;
   /** Whether the device was revoked */
   revoked: (device: string) => boolean;
   /** A chat's inbox rows changed: a message arrived, or one was delivered or refused */
   changed?: (chatId: string) => void;
+  /** A message reached the inbox for the first time, before the policy is asked */
+  received?: (message: WakeMessage, signer: MeshSigner) => void;
   /** Wall clock in ms */
   now?: () => number;
   /** How often waiting messages are asked about again while any wait */
   tickMs?: number;
 }
 
-/** What one evaluation did with the head of a chat's queue */
+/** What one evaluation did with the last message of a chat's queue it asked about */
 export type WakeOutcome = { message: MeshInboxMessage; decision: WakeDecision } | null;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -142,6 +155,7 @@ export class WakeService {
     }
     const { duplicate } = this.deps.inbox.receive(message, signer, iso(this.now()));
     if (duplicate) return;
+    this.deps.received?.(message, signer);
     this.evaluate(message.to.chat);
     this.deps.changed?.(message.to.chat);
   }
@@ -157,8 +171,9 @@ export class WakeService {
   }
 
   /**
-   * Decides the head of the chat's queue, and the ones behind it while the head is refused for good.
-   * At most one message is delivered: it starts a turn, and the next waits for the chat to be idle again.
+   * Decides the head of the chat's queue, and the ones behind it while the head is refused for good or
+   * waits for a reason of its own (`CHAT_WIDE_QUEUE_REASONS`). At most one message is delivered: it
+   * starts a turn, and the next waits for the chat to be idle again.
    */
   evaluate(chatId: string): WakeOutcome {
     const queued = this.deps.inbox.queued(chatId);
@@ -175,7 +190,9 @@ export class WakeService {
       if (decision.action === 'queue') {
         this.deps.inbox.waiting(message.id, decision.reason);
         this.retryLater(chatId, decision.retryInMs);
-        break;
+        // A verdict about this message alone leaves the next one to be asked
+        if (CHAT_WIDE_QUEUE_REASONS.has(decision.reason)) break;
+        continue;
       }
       outcome = { message, decision: this.deliver(chatId, message, decision) };
       moved = moved || outcome.decision.action !== 'queue';
@@ -191,18 +208,31 @@ export class WakeService {
     const now = this.now();
     const last = this.deps.inbox.lastWake(message.chatId);
     const sender = message.from;
+    const ownDevice = sender.person.id === this.self.person;
+    const ownPolicy = ownDevice ? this.deps.ownPolicy?.() : undefined;
+    const run = this.deps.inbox.senderRun(message.id) ?? this.localRun(sender.device.id, sender.chat);
     return decideWake({
       policy: this.deps.policy(message.chatId, sender.project),
-      sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id) },
-      ownDevice: sender.person.id === this.self.person,
-      chat: view ? { state: view.state, permissionMode: view.permissionMode } : { state: 'gone', permissionMode: 'manual' },
-      // The head is asked first, so nothing waits ahead of it
+      sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id), ...(run ? { run } : {}) },
+      ownDevice,
+      mySpace: ownDevice && sender.project.startsWith(MY_SPACE_PROJECT),
+      ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
+      chat: view ? { state: view.state, permissionMode: view.permissionMode, role: view.role, anyCommand: view.anyCommand } : { state: 'gone', permissionMode: 'manual', role: 'other', anyCommand: false },
+      // Asked in order, and only past messages held for reasons of their own, which never wake it
       queuedAhead: 0,
-      wokenToday: this.deps.inbox.wokenSince(this.self.person, iso(dayStart(now))),
+      // The person's own devices have a budget of their own, which counts only their wakes
+      wokenToday: ownDevice ? this.deps.inbox.wokenFromOwnSince(this.self.person, iso(dayStart(now))) : this.deps.inbox.wokenSince(this.self.person, iso(dayStart(now))),
       sinceLastWakeMs: last === null ? null : Math.max(0, now - Date.parse(last)),
       admission: view?.admission ?? { room: false },
       quota: view?.quota ?? { account: null, utilization: null, out: false },
     });
+  }
+
+  /** Who drives a sending chat of this very device, which this device can read for itself */
+  private localRun(device: string, chat: string): 'person' | 'claudio' | undefined {
+    if (device !== this.self.device || !chat) return undefined;
+    const byPerson = this.deps.host.drivenByPerson?.(chat) ?? null;
+    return byPerson === null ? undefined : byPerson ? 'person' : 'claudio';
   }
 
   private deliver(chatId: string, message: MeshInboxMessage, decision: WakeDecision): WakeDecision {

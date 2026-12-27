@@ -9,7 +9,7 @@ use iroh::SecretKey;
 use serde_json::json;
 
 use super::hlc::Hlc;
-use super::members::{Chain, Entry, MemberBody, Role};
+use super::members::{Chain, Entry, MemberBody, Role, Ticket, TicketPeer};
 use super::op::{Body, H, Op};
 use super::projection::Verdict;
 use super::rank;
@@ -912,6 +912,256 @@ fn an_invite_is_joined_by_its_person_only_and_both_sides_converge() {
         pj.call("project.append", json!({"project": project, "ops": []}), locked, 1).unwrap_err().reason,
         Some("locked")
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The owner's other devices: an invite for the owner's own person is a ticket that adds no entry and
+/// changes no role, which only a device certified by the owner's person key redeems, as a member's
+/// second device redeems the member's ticket.
+#[test]
+fn the_owners_other_devices_join_with_an_owner_ticket_and_exchange_ops() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-devices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, eve) = (SecretKey::generate(), SecretKey::generate());
+    let (a, b, c) = (me(&jose, "Jose", true), me(&jose, "Jose", false), me(&jose, "Jose", false));
+    let e = me(&eve, "Eve", false);
+    let (mut pa, mut pb, mut pc, mut pe) = (
+        Projects::open(&dir.join("a")),
+        Projects::open(&dir.join("b")),
+        Projects::open(&dir.join("c")),
+        Projects::open(&dir.join("e")),
+    );
+    let (v, _) =
+        pa.call("project.create", json!({"name": "Board", "remote": "/tmp/x.git"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    pa.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "From A", "status": "todo"}}]}),
+        Ok(&a),
+        1_500,
+    )
+    .unwrap();
+    let entries = pa.get(&project).unwrap().entries().len();
+    // The owner's devices join as the owner: another role is refused before anything is signed
+    let err = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose", "role": "member"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap_err();
+    assert_eq!(err.reason, Some("bad-params"));
+    let (inv, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose", "ttlMs": 60_000}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    assert_eq!(inv["entry"], json!(null), "no entry: the owner is in already");
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries, "the chain is untouched");
+    let ticket = inv["ticket"].as_str().unwrap().to_string();
+    // Read as joining reads it
+    let (read, _) = pb.call("project.ticket", json!({"ticket": ticket}), Ok(&b), 2_500).unwrap();
+    assert_eq!(read["role"], json!("owner"));
+    assert_eq!(read["invitee"], json!(a.person));
+    assert_eq!(read["forMe"], json!(true));
+    // Another person's device is refused, and so is the owner's device once the ticket expired
+    let err = pe.call("project.join", json!({"ticket": ticket}), Ok(&e), 3_000).unwrap_err();
+    assert_eq!(err.reason, Some("not-invitee"));
+    let err = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 62_001).unwrap_err();
+    assert_eq!(err.reason, Some("ticket-expired"));
+    assert!(pb.get(&project).is_none() && pe.get(&project).is_none());
+    // An honest daemon whose identity is inconsistent (its person is the owner's, its certificate
+    // another key's) joins nothing and writes nothing. This is a local check only: an attacker runs
+    // a daemon of their own, and what keeps their device out is the issuing peer's admission,
+    // `live::tests::admission_refuses_a_device_that_claims_the_owners_person_with_another_key`
+    let forged = Me { person: a.person.clone(), person_name: Some("Jose".into()), ..me(&eve, "Jose", false) };
+    let mut pf = Projects::open(&dir.join("f"));
+    assert!(pf.call("project.join", json!({"ticket": ticket}), Ok(&forged), 3_000).is_err());
+    assert!(pf.get(&project).is_none(), "nothing of the project is written");
+    // The second and third devices join, as the owner
+    let (joined, _) = pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();
+    assert_eq!(joined["role"], json!("owner"));
+    assert_eq!(joined["remote"], json!("/tmp/x.git"));
+    let (joined, _) = pc.call("project.join", json!({"ticket": ticket}), Ok(&c), 3_100).unwrap();
+    assert_eq!(joined["role"], json!("owner"));
+    // They exchange ops with the first device and with each other
+    let (out, _) = pb
+        .call(
+            "project.append",
+            json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "From B", "status": "todo"}}]}),
+            Ok(&b),
+            4_000,
+        )
+        .unwrap();
+    let from_b = out["ops"][0]["item"].as_str().unwrap().to_string();
+    pc.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "post", "text": "from C"}]}),
+        Ok(&c),
+        4_100,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let (sa, sb, sc) = (
+            pa.get(&project).unwrap().clone(),
+            pb.get(&project).unwrap().clone(),
+            pc.get(&project).unwrap().clone(),
+        );
+        let (ra, rb, rc) =
+            (pa.get_mut(&project).unwrap(), pb.get_mut(&project).unwrap(), pc.get_mut(&project).unwrap());
+        sync(&sb, ra);
+        sync(&sc, ra);
+        sync(&sa, rb);
+        sync(&sc, rb);
+        sync(&sa, rc);
+        sync(&sb, rc);
+    }
+    let hash = pa.get(&project).unwrap().hash();
+    assert_eq!(pb.get(&project).unwrap().hash(), hash);
+    assert_eq!(pc.get(&project).unwrap().hash(), hash);
+    let (state, _) = pc.call("project.state", json!({"project": project}), Ok(&c), 5_000).unwrap();
+    // Two items at the end of one column: their order is the ranks', whichever device wrote first
+    let items = state["items"].as_array().unwrap();
+    let mut titles: Vec<&str> = items.iter().map(|i| i["fields"]["title"].as_str().unwrap()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, vec!["From A", "From B"]);
+    let item_b = items.iter().find(|i| i["id"] == json!(from_b)).unwrap();
+    assert_eq!(item_b["createdBy"]["device"], json!(b.device));
+    assert_eq!(state["channel"][0]["text"], json!("from C"));
+    let (counts, _) = pa.call("project.state", json!({"project": project}), Ok(&a), 5_000).unwrap();
+    assert_eq!(counts["counts"]["excluded"], json!(0), "every op of the owner's devices counts");
+    // One member, the owner, with three devices; no second membership entry
+    let (members, _) = pa.call("project.members", json!({"project": project}), Ok(&a), 5_000).unwrap();
+    let rows = members["members"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["role"], json!("owner"));
+    let mut devices: Vec<&str> =
+        rows[0]["devices"].as_array().unwrap().iter().map(|d| d["device"].as_str().unwrap()).collect();
+    devices.sort_unstable();
+    let mut want = vec![a.device.as_str(), b.device.as_str(), c.device.as_str()];
+    want.sort_unstable();
+    assert_eq!(devices, want);
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries);
+    // A device of the owner's that is not the creator does not invite: it holds no person key here
+    let err = pb
+        .call(
+            "project.invite",
+            json!({"project": project, "person": b.person, "name": "Jose"}),
+            Ok(&b),
+            6_000,
+        )
+        .unwrap_err();
+    assert_eq!(err.reason, Some("not-owner"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An owner's device that joined with the owner's ticket leaves on its own, as a member's device does:
+/// the membership is untouched. The owner's last device in the project, and a device that holds the
+/// person key, still do not leave: the project would be left with no device that can change it.
+/// L4 of the 2026-12-27 review, with the owner's ruling (seven days, like a member's ticket): the
+/// owner's own ticket, shown as a QR on screen, carries only the device that issued it, never the
+/// addresses of the owner's other devices; a member's ticket still names every device of the owner.
+#[test]
+fn the_owners_own_ticket_names_only_the_issuing_device_and_lives_seven_days() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-ticket-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (jose, ana) = (SecretKey::generate(), SecretKey::generate());
+    let mut a = me(&jose, "Jose", true);
+    let (b, c) = (me(&jose, "Jose", false), me(&jose, "Jose", false));
+    let peer = |m: &Me, port: u16| TicketPeer {
+        device: H::new(m.device.clone()),
+        addrs: vec![format!("192.0.2.1:{port}").parse().unwrap()],
+        relay: None,
+    };
+    a.peers = vec![peer(&a, 1), peer(&b, 2), peer(&c, 3)];
+    let mut pa = Projects::open(&dir.join("a"));
+    let (v, _) = pa.call("project.create", json!({"name": "Board"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    let (own, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    let t = Ticket::open(own["ticket"].as_str().unwrap()).unwrap().ticket;
+    assert_eq!(t.peers, vec![peer(&a, 1)], "only the issuing device");
+    assert_eq!(t.expires_ms - t.issued_ms, 7 * 24 * 3_600_000, "seven days, the owner's ruling");
+    let ana_person = pk_hex(&ana.public());
+    let (member, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": ana_person, "name": "Ana"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    let t = Ticket::open(member["ticket"].as_str().unwrap()).unwrap().ticket;
+    assert_eq!(t.peers.len(), 3, "a member reaches whichever device of the owner is up");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_owners_joined_device_leaves_and_the_last_one_does_not() {
+    let dir = std::env::temp_dir().join(format!("claudio-mesh-own-leave-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let jose = SecretKey::generate();
+    let peer = |m: &Me| TicketPeer { device: H::new(m.device.clone()), addrs: Vec::new(), relay: None };
+    let (mut a, mut b, mut c) = (me(&jose, "Jose", true), me(&jose, "Jose", false), me(&jose, "Jose", false));
+    // What each device's person list says is live: C has heard that A was revoked
+    a.peers = vec![peer(&a), peer(&b), peer(&c)];
+    b.peers = vec![peer(&b), peer(&a), peer(&c)];
+    c.peers = vec![peer(&c), peer(&b)];
+    let (mut pa, mut pb, mut pc) =
+        (Projects::open(&dir.join("a")), Projects::open(&dir.join("b")), Projects::open(&dir.join("c")));
+    let (v, _) =
+        pa.call("project.create", json!({"name": "Board", "remote": "/tmp/x.git"}), Ok(&a), 1_000).unwrap();
+    let project = v["project"].as_str().unwrap().to_string();
+    // The only device in the project, which also holds the person key: today's refusal
+    let err = pa.leave(&a, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    let (inv, _) = pa
+        .call(
+            "project.invite",
+            json!({"project": project, "person": a.person, "name": "Jose"}),
+            Ok(&a),
+            2_000,
+        )
+        .unwrap();
+    let ticket = inv["ticket"].as_str().unwrap().to_string();
+    pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 3_000).unwrap();
+    let entries = pa.get(&project).unwrap().entries().len();
+    // B joined onto the wrong clone: it leaves before A's ops ever reached it, since the ticket names
+    // A, the device that issued it, and B's person list says A is live
+    let (left, _) = pb.leave(&b, &project).expect("an owner's joined device leaves");
+    assert_eq!(left["project"], json!(project));
+    assert!(pb.get(&project).is_none(), "the replica is gone from B");
+    assert_eq!(pa.get(&project).unwrap().entries().len(), entries, "the membership is untouched");
+    // A, which holds the person key, still does not leave, even with B back in the project
+    pb.call("project.join", json!({"ticket": ticket}), Ok(&b), 4_000).unwrap();
+    {
+        let sb = pb.get(&project).unwrap().clone();
+        sync(&sb, pa.get_mut(&project).unwrap());
+    }
+    let err = pa.leave(&a, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    assert!(err.message.contains("person key"), "{}", err.message);
+    // C knows A as revoked and has no other device of the owner in the project: it is the last one
+    pc.call("project.join", json!({"ticket": ticket}), Ok(&c), 5_000).unwrap();
+    let err = pc.leave(&c, &project).err().expect("refused");
+    assert_eq!(err.reason, Some("forbidden"));
+    assert!(err.message.contains("last"), "{}", err.message);
+    // Once B's ops reach C, B is a live device of the owner there: C leaves
+    {
+        let sb = pb.get(&project).unwrap().clone();
+        sync(&sb, pc.get_mut(&project).unwrap());
+    }
+    pc.leave(&c, &project).expect("another live device of the owner holds the project");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2067,7 +2317,7 @@ fn the_creating_device_is_listed_with_the_owner_and_an_older_project_heals_at_it
     let project = v["project"].as_str().unwrap().to_string();
     assert_eq!(changed.unwrap().ops.len(), 1, "the certificate travels like any op");
     let (members, _) = pj.call("project.members", json!({"project": project}), Ok(&j), 1_001).unwrap();
-    let listed = json!([{"device": j.device, "name": "Jose", "seq": 1}]);
+    let listed = json!([{"device": j.device, "name": "Jose", "seq": 1, "revoked": false}]);
     assert_eq!(owners_devices(&members), listed);
     // On disk too: the daemon started again lists it
     let again = Projects::open(&dir);
@@ -2087,4 +2337,184 @@ fn the_creating_device_is_listed_with_the_owner_and_an_older_project_heals_at_it
     let pb = &mut w.replicas[OWNER_B];
     pb.append_local(b, vec![AppendReq::Post { text: "hi".into() }], None, 10_000).unwrap();
     assert_eq!(owners_devices(&pb.members_json())[0]["device"], json!(b.device));
+}
+
+// ---- which head a device publishes for a revoked device (mesh-1 and mesh-2 of the final review) --
+
+/// Jose's devices A (the person key) and a phone, enrolled in that order, the phone then revoked.
+fn jose_with_a_phone() -> (SecretKey, Me, Me, crate::devlist::DeviceList) {
+    use crate::devlist::{Change, DeviceList};
+    let jose = SecretKey::generate();
+    let (a, phone) = (me(&jose, "A", true), me(&jose, "Phone", false));
+    let mut list = DeviceList::genesis(&jose, "Jose", a.cert.clone()).unwrap();
+    list.append(&jose, Change::Enrol { cert: phone.cert.clone(), holds_person_key: false }).unwrap();
+    list.append(&jose, Change::Revoke { device: phone.device.clone(), reason: "lost".into() }).unwrap();
+    (jose, a, phone, list)
+}
+
+fn enrol_into(list: &mut crate::devlist::DeviceList, jose: &SecretKey, d: &Me) {
+    use crate::devlist::Change;
+    list.append(jose, Change::Enrol { cert: d.cert.clone(), holds_person_key: false }).unwrap();
+}
+
+/// A replica of Jose's project, joined at `joined_ms` (0: before anything).
+fn jose_replica(genesis: &Entry, joined_ms: u64) -> Project {
+    let meta = Meta { joined_ms, ..Meta::default() };
+    Project::new(Chain::from_genesis(genesis.clone()).unwrap(), meta, None)
+}
+
+fn phone_head(p: &Project, jose: &SecretKey, phone: &Me) -> Option<u64> {
+    p.revocations.cut(&pk_hex(&jose.public()), &phone.device).and_then(|c| c.head)
+}
+
+/// What `p` makes of the phone's ops: (counted, left out).
+fn phone_counted(p: &Project, phone: &Me) -> (usize, usize) {
+    let ops = p.ops_of(&phone.device, 0);
+    let out = ops.iter().filter(|o| matches!(p.verdict_of(o), Verdict::Excluded(_))).count();
+    (ops.len() - out, out)
+}
+
+/// mesh-1: A revokes the phone having held 5 of its ops. The thief writes 40 more, which reach A
+/// (from a member that took them first, or a daemon of 0.26.1) and are kept, left out. Weeks later
+/// Jose enrols a new device: the list grows, A publishes again, and its new record must not carry
+/// the phone's whole log as its head, or every member's board counts the thief's 40 ops.
+#[test]
+fn a_republish_after_the_list_grows_never_raises_the_head_that_cuts() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..4 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    pa.mark_caught_up();
+    let rec = pa.my_revocation(&a, &list).expect("A publishes");
+    assert!(pa.take_revocations(vec![rec]).changed);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(5));
+    for i in 0..40 {
+        raw(&mut pa, &phone, None, new_item(&format!("thief {i}"), &[]), 3_000 + i);
+    }
+    assert_eq!(phone_counted(&pa, &phone), (5, 40));
+    // Nothing new: no record
+    assert!(pa.my_revocation(&a, &list).is_none());
+
+    enrol_into(&mut list, &jose, &me(&jose, "New", false));
+    let again = pa.my_revocation(&a, &list).expect("the list grew: A publishes again");
+    assert_eq!(again.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [5]);
+    pa.take_revocations(vec![again]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(5));
+    assert_eq!(phone_counted(&pa, &phone), (5, 40), "the thief's ops stay out");
+}
+
+/// mesh-2: Jose revoked the phone months ago, after it wrote 30 honest ops; A published head 31.
+/// Now Jose enrols a new machine N and joins it to the project: its logs are empty, or partial
+/// while live sync runs. Its record must never cut the phone's history, on its own board or on a
+/// member's that holds A's record.
+#[test]
+fn a_device_that_joined_after_the_revocation_never_cuts_the_history() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..30 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    pa.mark_caught_up();
+    let ra = pa.my_revocation(&a, &list).unwrap();
+    pa.take_revocations(vec![ra.clone()]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(31));
+    // A member's daemon (Ana's, say) holds every op and A's record
+    let mut member = jose_replica(&genesis, 0);
+    sync(&pa, &mut member);
+    member.take_revocations(vec![ra.clone()]);
+    assert_eq!(phone_counted(&member, &phone), (31, 0));
+
+    let n = me(&jose, "N", false);
+    enrol_into(&mut list, &jose, &n);
+    let joined = crate::keys::now_ms() + 60_000;
+    for held in [0usize, 10] {
+        // N just joined, holding none or 10 of the phone's ops and none of the records; it even
+        // caught up with a peer that is behind (a daemon of 0.26.1, which holds no record)
+        let mut pn = jose_replica(&genesis, joined);
+        pn.ingest(pa.ops_of(&phone.device, 0).into_iter().take(held).collect());
+        pn.mark_caught_up();
+        let rn = pn.my_revocation(&n, &list).expect("N publishes the list it holds");
+        assert!(rn.heads.is_empty(), "held {held}: N saw none of the phone's log before it was revoked");
+        pn.take_revocations(vec![rn.clone()]);
+        assert!(pn.revoked_device(&jose_person(&jose), &phone.device), "the phone is revoked at N");
+        assert_eq!(phone_head(&pn, &jose, &phone), None);
+        assert_eq!(phone_counted(&pn, &phone), (held, 0), "held {held}: nothing of it is cut at N");
+        // At the member's, N's record changes nothing
+        let mut m = member.clone();
+        assert!(!m.take_revocations(vec![rn]).changed);
+        assert_eq!(phone_counted(&m, &phone), (31, 0), "held {held}");
+        // Once A's record reaches N, it cuts there too, and N's next record repeats A's head
+        sync(&pa, &mut pn);
+        pn.take_revocations(vec![ra.clone()]);
+        assert_eq!(phone_head(&pn, &jose, &phone), Some(31));
+        let rn = pn.my_revocation(&n, &list).expect("N now has a head to give");
+        assert_eq!(rn.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [31]);
+    }
+}
+
+fn jose_person(jose: &SecretKey) -> String {
+    pk_hex(&jose.public())
+}
+
+/// The other half of the rule: a device of Jose's enrolled and in the project before the phone was
+/// revoked gives its own count, but only once it has caught up since it started; and a device
+/// enrolled after the revocation gives none even when it caught up (it never saw the phone's log
+/// while it was the phone's).
+#[test]
+fn only_a_witness_that_caught_up_gives_its_own_count() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..6 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    // Before it caught up (a restart, say): the list, no head
+    let early = pa.my_revocation(&a, &list).unwrap();
+    assert!(early.heads.is_empty());
+    pa.take_revocations(vec![early]);
+    assert_eq!(phone_counted(&pa, &phone), (7, 0), "no head yet: nothing is cut");
+    assert!(pa.my_revocation(&a, &list).is_none(), "nothing new to say");
+    // Caught up: it publishes again, now with its count
+    pa.mark_caught_up();
+    let r = pa.my_revocation(&a, &list).expect("a head to give");
+    assert_eq!(r.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [7]);
+    pa.take_revocations(vec![r]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(7));
+
+    // A device enrolled after the revocation, in the project from the start, caught up: no head
+    let late = me(&jose, "Late", false);
+    enrol_into(&mut list, &jose, &late);
+    let mut pl = jose_replica(&genesis, 0);
+    sync(&pa, &mut pl);
+    pl.mark_caught_up();
+    let r = pl.my_revocation(&late, &list).unwrap();
+    assert!(r.heads.is_empty());
+}
+
+/// Catching up, as live sync sees it: a peer's summary this device's heads cover, now or once the
+/// ops it lacked are taken.
+#[test]
+fn a_device_catches_up_when_it_holds_what_a_peer_announced() {
+    let (jose, _a, phone, _list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut full = jose_replica(&genesis, 0);
+    for i in 0..3 {
+        raw(&mut full, &phone, None, new_item(&format!("op {i}"), &[]), 2_000 + i);
+    }
+    let theirs: BTreeMap<String, u64> = full.heads().into_iter().map(|(d, (s, _))| (d, s)).collect();
+    let mut p = jose_replica(&genesis, 0);
+    assert!(!p.caught_up());
+    p.peer_heads("peer", &theirs);
+    assert!(!p.caught_up(), "it lacks the peer's ops");
+    p.ingest(full.ops_of(&phone.device, 0).into_iter().take(2).collect());
+    assert!(!p.caught_up(), "still one short");
+    p.ingest(full.ops_of(&phone.device, 2));
+    assert!(p.caught_up());
+    // A peer that holds less is caught up with at once
+    let mut q = jose_replica(&genesis, 0);
+    q.peer_heads("empty", &BTreeMap::new());
+    assert!(q.caught_up());
 }

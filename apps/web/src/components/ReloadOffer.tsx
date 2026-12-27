@@ -1,18 +1,24 @@
 import { RefreshCw, X } from 'lucide-react';
-import { lazy, useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { reachability, type Reachability } from '../lib/reachability';
-import { dismissReloadOffer, holdReloadBanner, isChunkLoadError, noticeStaleChunk, reloadApp, useReloadOffer } from '../lib/reload';
+import { dismissReloadOffer, holdReloadBanner, noticeStaleChunk, reloadApp, useReloadOffer, useStandingReloadOffer } from '../lib/reload';
+import { CHUNK_RETRY_MS, lazyChunk, loadChunk, type ChunkPolicy } from '@claudio/ui/lib/chunks';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Empty } from '@claudio/ui/components/ui';
 
-export function ReloadButton() {
+/**
+ * Reloads the app. The gradient primary where it is the zone's one action (the banner, the stale page);
+ * `quiet` inside a piece that failed (a widget's cell, a panel), where several may fail at once and the
+ * banner would already hold the primary.
+ */
+export function ReloadButton({ quiet = false }: { quiet?: boolean }) {
   const { t } = useTranslation('shell');
   const [reloading, setReloading] = useState(false);
   return (
     <button
       type="button"
-      className="btn btn-primary btn-small"
+      className={quiet ? 'btn btn-small' : 'btn btn-primary btn-small'}
       disabled={reloading}
       onClick={() => {
         setReloading(true);
@@ -47,10 +53,25 @@ export function ReloadBanner() {
   );
 }
 
-/** What a route whose code is gone shows instead of an error: the same way out as the banner. */
+/**
+ * The sentence for a piece whose code would not load: that the server was updated only when the
+ * reload offer says so (its file answered 404); an aborted or unanswered request is no update.
+ */
+export function useChunkFailedHint(): string {
+  const { t } = useTranslation('shell');
+  return useStandingReloadOffer() ? t('reload.stalePageHint') : t('reload.chunkFailedHint');
+}
+
+/**
+ * What a route whose code would not load shows instead of an error: the same way out as the banner.
+ * It speaks of an older version only while the reload offer is up (its file answered 404); an aborted
+ * import, a stopped service worker or WebKit's message, which names no file, are no update.
+ */
 export function StalePage() {
   const { t } = useTranslation('shell');
-  const title = t('reload.stalePage');
+  const offer = useStandingReloadOffer();
+  const hint = useChunkFailedHint();
+  const title = offer ? t('reload.stalePage') : t('reload.pageFailed');
   // This page is the offer: the banner would put the same gradient Reload on the screen twice
   useEffect(() => holdReloadBanner(), []);
   // The page that failed left its own title behind, as on the render-error page
@@ -60,33 +81,34 @@ export function StalePage() {
   return (
     // The page whose code is gone drew no heading of its own: this state is the page's h1
     <Empty icon={RefreshCw} heading title={title} action={<ReloadButton />}>
-      {t('reload.stalePageHint')}
+      {hint}
     </Empty>
   );
 }
 
-/** How long a chunk that failed to load is given before it is asked for again. */
-export const CHUNK_RETRY_MS = 600;
-
-/**
- * Loads a chunk, asking once more after a moment when it fails as a chunk does: a network blip or a
- * server restarting fails the first request of a chunk that is still there. Resolves to null when
- * the second answer is the same, which is when the chunk is gone; any other failure is thrown.
- */
-export async function loadChunk<T>(load: () => Promise<T>, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<T | null> {
-  try {
-    return await load();
-  } catch (error) {
-    if (!isChunkLoadError(error)) throw error;
-  }
-  await wait(CHUNK_RETRY_MS);
-  try {
-    return await load();
-  } catch (error) {
-    if (!isChunkLoadError(error)) throw error;
-    return null;
-  }
+/** In a panel's place when its code would not load (the bell's, the detail panel's): why, and Reload */
+export function ChunkGone() {
+  const { t } = useTranslation('shell');
+  const hint = useChunkFailedHint();
+  return (
+    <Empty icon={RefreshCw} title={t('reload.panelFailed')} action={<ReloadButton quiet />}>
+      {hint}
+    </Empty>
+  );
 }
+
+/** In the composer options' place when their code would not load: the chat still runs, on the defaults */
+export function OptionsGone() {
+  const { t } = useTranslation('shell');
+  return (
+    <p className="small muted" role="status" data-testid="options-gone">
+      {t('reload.optionsFailed')}
+    </p>
+  );
+}
+
+// The retry every lazy chunk gets lives with `lazyChunk` in @claudio/ui; re-exported for the app's callers
+export { CHUNK_RETRY_MS, loadChunk };
 
 /**
  * `loadChunk`, except that a chunk which fails while the server cannot be reached is not gone, it is
@@ -106,41 +128,17 @@ export async function loadChunkOnline<T>(
 }
 
 /**
- * `React.lazy`, for code that may have been deployed away. A chunk that fails to load is asked for
- * once more; when it is gone, the reload offer is raised and `fallback` (a page that says so) is
- * rendered instead of taking the app down with it. `React.lazy` keeps whatever it resolved for good,
- * so after a fallback the next visit to the route starts a load of its own rather than finding the
- * fallback cached for the session. Any other failure is thrown as before.
+ * The app's say on chunks, set once in main.tsx before anything lazy is drawn: a chunk that fails
+ * while the server cannot be reached waits for it (`loadChunkOnline`), and one that still would not
+ * load raises the reload offer only if its file is really gone (`noticeStaleChunk`).
  */
-export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>, fallback: ComponentType<P> = StalePage): ComponentType<P> {
-  const Fallback = fallback;
-  const attempt = (): ComponentType<P> => {
-    const Page: ComponentType<P> = lazy(async () => {
-      const page = await loadChunkOnline(load);
-      if (page) return { default: page };
-      noticeStaleChunk();
-      // This visit shows the stale page, and leaving it readies a load of its own for the next
-      // one. The attempt is not replaced here, while the route still suspends: React drops the
-      // state of a tree that suspended on its first render and mounts it again once the promise
-      // settles, so a wrapper reading the attempt at mount would pick a fresh one and ask for the
-      // chunk without end.
-      const Stale = (props: P) => {
-        useEffect(
-          () => () => {
-            if (current === Page) current = attempt();
-          },
-          [],
-        );
-        return <Fallback {...props} />;
-      };
-      return { default: Stale };
-    });
-    return Page;
-  };
-  let current = attempt();
-  return function LazyPage(props: P) {
-    // Read once per mount: a visit after a stale one picks up the fresh attempt
-    const [Page] = useState(() => current);
-    return <Page {...props} />;
-  };
-}
+export const appChunkPolicy: ChunkPolicy = {
+  load: (load) => loadChunkOnline(load),
+  failed: (error) => noticeStaleChunk(error),
+};
+
+/**
+ * A route's page, for code that may have been deployed away: `lazyChunk` with the page that says so
+ * (and offers the reload itself) in place of a chunk that would not load.
+ */
+export const lazyPage = <P extends object>(load: () => Promise<ComponentType<P>>, fallback: ComponentType<P> = StalePage): ComponentType<P> => lazyChunk(load, fallback);

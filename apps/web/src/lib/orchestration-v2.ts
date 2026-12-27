@@ -1,8 +1,31 @@
-import type { Effort, Orchestration, OrchestrationPullRequest, OrchestrationTaskState, ReviewGateSpec, ReviewGateState, VerificationSpec } from '@claudio/shared';
+import type { Effort, Orchestration, OrchestrationEngine, OrchestrationPullRequest, ProjectOrchestrationSettings, OrchestrationTaskState, ReviewGateSpec, ReviewGateState, VerificationSpec } from '@claudio/shared';
 
 // The spec a graph is read back as, and the rules for starting one over, are the server's too: they
 // live in @claudio/shared so a schedule filled here starts what a relaunch there would.
 export { canRelaunch, canRerun, cleanTask, limitsOf, rerunBlockedByPullRequest, specOfOrchestration, specOfTask } from '@claudio/shared';
+
+/**
+ * The workers' coordination tools of a shared project are on unless the graph says no
+ * (docs/mesh-coordination.md#workers-and-flow-runs), so the form sends only a no.
+ */
+export function meshToolsOfGraph(on: boolean): { meshTools?: false } {
+  return on ? {} : { meshTools: false };
+}
+
+/**
+ * Whether the launch form offers the coordination tools at all: a graph of the graph engine (the
+ * workflow engine runs its tasks inside one session), in a project shared on this device, whose
+ * settings did not say no for every graph (`orchestrations.meshTools: false`, which no graph undoes).
+ * `shared` is undefined while it is being read.
+ */
+export function meshToolsApply(engine: OrchestrationEngine, shared: object | null | undefined, orchestrations: ProjectOrchestrationSettings | undefined): boolean {
+  return engine === 'graph' && !!shared && orchestrations?.meshTools !== false;
+}
+
+/** A task's own choice, kept only where it differs from the graph's: absent follows the graph */
+export function meshToolsOfTask(on: boolean, graph: boolean): boolean | undefined {
+  return on === graph ? undefined : on;
+}
 
 /** The tasks that start over with `taskId`: itself and everything that depends on it, directly or not. */
 export function dependantsOf(tasks: OrchestrationTaskState[], taskId: string): string[] {
@@ -210,7 +233,7 @@ export function draftOfVerification(spec: VerificationSpec | undefined): Verific
 /** The server refuses a pull request for a graph its own failed checks failed, so none is offered. */
 export function pullRequestHeld(orch: Pick<Orchestration, 'verificationSpec' | 'verification'>): boolean {
   if (reviewHolds(orch.verification?.review)) return true;
-  return orch.verificationSpec?.failGraph === true && orch.verification?.status === 'failed';
+  return orch.verificationSpec?.failGraph === true && (orch.verification?.status === 'failed' || orch.verification?.status === 'inconclusive');
 }
 
 /**

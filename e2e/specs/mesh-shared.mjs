@@ -37,6 +37,7 @@ import {
   ensureShared,
   launcherOf,
   phantomDevice,
+  phantomDeviceRevoke,
   phantomDeviceWrite,
   phantomJoin,
   phantomPerson,
@@ -71,9 +72,13 @@ export function meshStore() {
   };
 }
 
-/** A peer's `peerEnv`: the fake daemon (by a launcher that names the store it shares with the other peers) and a vault key */
-export function meshPeerEnv(store) {
-  return () => ({ CLAUDIO_MESH_BIN: launcherOf(store.dir), CLAUDIO_SECRET_KEY: VAULT_KEY });
+/**
+ * A peer's `peerEnv`: the fake daemon (by a launcher that names the store it shares with the other
+ * peers) and a vault key. Peers given the same `person` label are devices of one person: create the
+ * person on each with the same name (`createPerson`), and each lists the others as its own devices.
+ */
+export function meshPeerEnv(store, { person = null } = {}) {
+  return () => ({ CLAUDIO_MESH_BIN: launcherOf(store.dir, { person }), CLAUDIO_SECRET_KEY: VAULT_KEY });
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -198,6 +203,7 @@ export function itemOn(peer, projectId, title, timeout) {
  * @returns {{
  *   person: string, device: string, name: string, deviceName: string,
  *   online(on: boolean): void,
+ *   revoke(): void,
  *   join(meshProject: string): void,
  *   append(meshProject: string, ops: object[], chat?: string | null): Array<{ type: string, op?: string, item?: string, entry?: string }>,
  *   createItem(meshProject: string, fields: object, chat?: string | null): string,
@@ -225,6 +231,10 @@ export function phantom(store, name, deviceName, { kind = 'desktop', online = tr
     /** Their device comes online or goes off: their claims stay until they lapse */
     online(on) {
       phantomDeviceWrite(store.dir, { ...who, online: on });
+    },
+    /** Their person revokes this device: every member's daemon marks it among their devices */
+    revoke() {
+      phantomDeviceRevoke(store.dir, device);
     },
     join(meshProject) {
       phantomJoin(store.dir, meshProject, who);
@@ -272,6 +282,16 @@ export function phantom(store, name, deviceName, { kind = 'desktop', online = tr
     },
   };
   return self;
+}
+
+/**
+ * Another device of a person a Claudio runs for, which no Claudio runs: written into the store, online,
+ * so that person's fake lists it among their devices (and in the space of My devices). Answers its id.
+ */
+export function ownPhantomDevice(store, { person, personName }, deviceName) {
+  const device = phantomDevice(`${personName}:${deviceName}`);
+  phantomDeviceWrite(store.dir, { person, personName, device, deviceName, online: true });
+  return device;
 }
 
 /** The owner invites the phantom (the signature confirmed) and their device joins */

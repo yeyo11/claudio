@@ -1,9 +1,11 @@
-import { lazy, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import { lazyChunk } from '@claudio/ui/lib/chunks';
 import { activeBase } from '@claudio/ui/lib/server-scope';
 import { api, enc } from '../api';
 import { withToken } from './auth';
 import { ChatUiProvider, type ChatClient, type ChatUiConfig } from '@claudio/chat-ui/lib/context';
 import { EffortName, ModelName } from '../components/AgentFacts';
+import { OptionsGone } from '../components/ReloadOffer';
 import { reviewLink, reviewPath } from './changes-summary';
 import { describeCron } from './cron-words';
 import { useFallbackInterval } from './feed';
@@ -50,12 +52,19 @@ export const chatClient: ChatClient = {
   contentUrl: (uploadId) => withToken(`${activeBase()}/uploads/${enc(uploadId)}/content`),
 };
 
+/** What the transcript shows while the comparator loads, and in its place if it never does. */
+function PatchText({ patch }: { path: string; patch: string }) {
+  return <pre className="call-term">{patch}</pre>;
+}
+
 // Lazy here, so `Controls` stays its own chunk
 const slots: ChatUiConfig['slots'] = {
-  StartOptions: lazy(() => import('../pages/chat/Controls').then((m) => ({ default: m.StartOptions }))),
-  LiveOptions: lazy(() => import('../pages/chat/Controls').then((m) => ({ default: m.LiveOptions }))),
-  // Lazy too: the comparator is only needed once a reader opens an edit
-  Diff: lazy(() => import('../components/changes/DiffSlot').then((m) => ({ default: m.DiffSlot }))),
+  // Options the composer does without when their code would not load: the chat still starts and runs,
+  // on the defaults, and a line in their place says so, since the person can neither see nor change them
+  StartOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.StartOptions), OptionsGone),
+  LiveOptions: lazyChunk(() => import('../pages/chat/Controls').then((m) => m.LiveOptions), OptionsGone),
+  // Lazy too: the comparator is only needed once a reader opens an edit. Without it, the patch as text
+  Diff: lazyChunk(() => import('../components/changes/DiffSlot').then((m) => m.DiffSlot), PatchText),
   // Light, and a card draws them as it mounts
   ModelName,
   EffortName,

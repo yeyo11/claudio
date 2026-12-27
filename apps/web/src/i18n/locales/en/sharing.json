@@ -14,6 +14,8 @@
     "you": "(you)",
     "devices_one": "{{n}} device",
     "devices_other": "{{n}} devices",
+    "revokedDevices_one": "{{n}} revoked and shut out",
+    "revokedDevices_other": "{{n}} revoked and shut out",
     "since": "Since {{date}}",
     "roleOf": "Role of {{name}}: {{role}}",
     "remove": "Remove from the project",
@@ -30,6 +32,7 @@
     "leave": "Leave the project",
     "leaveTitle": "Leave this project on this device?",
     "leaveBody": "Its items stay here as this project's own. You stay a member on your other devices until {{owner}} removes you.",
+    "leaveOwnBody": "Your other devices keep it, with its board. This device's items stay here as this project's own.",
     "leaveConfirm": "Leave",
     "left": "You left {{name}} on this device",
     "localTitle": "Only you in this project",
@@ -53,7 +56,8 @@
     "noPersonTitle": "Create your person first",
     "noPersonBody": "A project is shared from person to person. Create yours, or link this device, on your Tú page.",
     "goToMe": "Go to Tú",
-    "invitedExpired": "Invited as {{role}} · expired"
+    "invitedExpired": "Invited as {{role}} · expired",
+    "ownDevices": "Join my other devices"
   },
   "rule": {
     "title": "Decision approval",
@@ -123,7 +127,20 @@
     "copy": "Copy",
     "share": "Share…",
     "shareTitle": "Invite to {{project}}",
-    "done": "Close"
+    "done": "Close",
+    "own": {
+      "title": "Join your other devices to {{name}}",
+      "readyTitle": "Invite for your devices",
+      "body": "Your other devices join as the owner, with your board and your role: nobody is added. Open the invite on each device with its own clone of the repository.",
+      "olderTitle": "If your other device runs an older Claudio",
+      "older": "Your other device needs this version of Claudio or a newer one: an older one cannot read this invite and says something unexpected went wrong.",
+      "revoked": "A device of yours that you lose and revoke is shut out by every member's device on this version of Claudio or a newer one: it is refused there, what it writes afterwards does not count, and nothing more is sent to it. A member on an older version still lets it write as you until they update. Hand this invite only to your own devices.",
+      "create": "Create the invite",
+      "onlyFor_one": "Only your own devices can use it. It expires in {{n}} day.",
+      "onlyFor_other": "Only your own devices can use it. It expires in {{n}} days.",
+      "qrLabel": "The invite for your devices as a QR code",
+      "qrHint": "Read it with your other device's camera and paste the text in Projects → Join a shared project."
+    }
   },
   "join": {
     "entry": "Join a shared project",
@@ -170,7 +187,11 @@
       "no-checkout": "No project here is a copy of its repository ({{remote}}). Add your clone in Projects first, then open the invite again.",
       "not-enrolled": "Create your person on Tú first."
     },
-    "fromExpired": "From {{owner}} · you would join as {{role}}"
+    "fromExpired": "From {{owner}} · you would join as {{role}}",
+    "ownRevoke": "If you lose this device, revoke it from another one: every member's device on this version of Claudio or a newer one shuts it out.",
+    "ownDevices": "It is your own project: nothing of this copy is sent now.",
+    "ownPairingTitle": "How this copy is paired with your other device's",
+    "ownPairing": "Once the board arrives from your other device, each item here is paired once with the same one there (same type, title and description). Where the two copies differ, the one changed last wins and the other's values stay in the item's history; the comments of both are kept. Until the board arrives, your changes to these items stay on this device, and are sent then."
   },
   "palette": {
     "join": "Join {{name}}",
@@ -182,7 +203,7 @@
   "errors": {
     "no-remote": "This project's repository has no remote to carry the shared board: add one (upstream or origin) and share again.",
     "already-shared": "This project is already shared.",
-    "owner": "You own this project: the owner cannot leave it.",
+    "owner": "This device cannot leave: it holds your personal key, or it is your last device in this project.",
     "not-invitee": "This invite is for another person.",
     "ticket-expired": "This invite expired: ask the owner for a new one.",
     "already-joined": "You already joined this project.",
@@ -201,6 +222,7 @@
     "not-shared": "This project is not shared.",
     "unread": "The shared project has not been read on this device yet: try again in a moment.",
     "mesh-bad-ticket": "This invite cannot be read: ask the owner to send it again.",
+    "update-needed": "This invite was made by a newer version of Claudio: update Claudio on this device, then open the invite again.",
     "mesh-bad-answer": "Your devices answered something unexpected: nothing changed. Try again in a moment.",
     "mesh-bad-remote": "That remote cannot carry the shared board: share through another one.",
     "mesh-forbidden": "Your role in this shared project does not let you do this.",

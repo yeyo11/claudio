@@ -4,7 +4,7 @@ import { ChevronLeft, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Select } from '@claudio/ui/components/controls';
+import { Collapsible, Select } from '@claudio/ui/components/controls';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
 import { CopyButton, Empty, Field, Skeleton, usePageTitle } from '@claudio/ui/components/ui';
 import { formatNumber } from '@claudio/ui/lib/format';
@@ -156,8 +156,10 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
   const [joined, setJoined] = useState<JoinSharedProjectResult | null>(null);
   // Once joined the ticket reads as used: behind the intake dialog that would look like a refusal
   const problem = joined ? null : ticketProblem(info);
-  // Joining shares every item the checkout's project holds (docs/mesh-shared-projects.md): listed first
-  const items = useWorkItemList(checkout || null, {}, problem === null && checkout !== '');
+  // Joining shares every item the checkout's project holds (docs/mesh-shared-projects.md): listed first.
+  // The owner's own ticket shares none: the owner's board is shared already, and this one's rows are paired with it once it arrived
+  const own = info.role === 'owner';
+  const items = useWorkItemList(checkout || null, {}, problem === null && checkout !== '' && !own);
   const mine = items.data ?? [];
   const join = useMutation({
     mutationFn: () => sharingApi.join({ ticket, ...(free.length > 1 ? { projectId: checkout } : {}) }),
@@ -206,16 +208,33 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
               )}
             </div>
             <dl className="join-figures">
-              <div className="join-figure">
-                <dt className="small muted">{t('join.figureMine', { count: mine.length })}</dt>
-                <dd className="join-figure-value">{formatNumber(mine.length)}</dd>
-              </div>
+              {!own && (
+                <div className="join-figure">
+                  <dt className="small muted">{t('join.figureMine', { count: mine.length })}</dt>
+                  <dd className="join-figure-value">{formatNumber(mine.length)}</dd>
+                </div>
+              )}
               <div className="join-figure">
                 <dt className="small muted">{t('join.figureDays', { count: days })}</dt>
                 <dd className="join-figure-value">{formatNumber(days)}</dd>
               </div>
             </dl>
-            {mine.length > 0 ? (
+            {own ? (
+              <>
+                <p className="small muted" data-testid="join-own">
+                  {t('join.ownDevices')}
+                </p>
+                <p className="small" data-testid="join-own-revoke">
+                  {t('join.ownRevoke')}
+                </p>
+                {/* How the two boards meet is there for whoever wants it, not in front of the one decision */}
+                <Collapsible className="fold" title={t('join.ownPairingTitle')}>
+                  <p className="small muted" data-testid="join-own-pairing">
+                    {t('join.ownPairing')}
+                  </p>
+                </Collapsible>
+              </>
+            ) : mine.length > 0 ? (
               <>
                 <div className="alert alert-warn join-shares" data-testid="join-shares">
                   <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="alert-icon" />

@@ -317,6 +317,8 @@
 .toast::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--grad); transform-origin: left; animation: toast-drain 5s linear infinite; }
 .callout { display: flex; gap: 12px; padding: 14px; border-radius: var(--r-lg); background: var(--bg-1); border: 1px solid var(--line); font-size: var(--fs-small); color: var(--fg-2); }
 .callout-warn { background: var(--warn-soft); border-color: transparent; }
+/* A callout's way out (the app's .alert-action: a widget cell's quiet Reload): at the row's end, its own height */
+.callout-action { flex: none; align-self: flex-start; margin-left: auto; }
 /* Fila de contexto: el chat de una tarea enlaza con su orquestación ("Parte de la orquestación X · etapa 2 de 3") y su barra segmentada. Toda la fila es el enlace. */
 .part-of { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 12px; border-radius: var(--r); background: var(--bg-2); border: 1px solid var(--line); font-size: var(--fs-small); color: var(--fg-2); transition: background var(--dur-fast); }
 .part-of:hover { background: var(--bg-3); }
@@ -3349,6 +3351,55 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .ch-phone .ch-composer-phone { flex-direction: row; align-items: flex-end; gap: 4px; padding: 4px; }
 .ch-phone .ch-composer-phone textarea { font-size: var(--fs-input); }
 .ch-sheet-item { display: flex; align-items: center; gap: 12px; min-height: var(--touch); padding: 0 8px; border: 0; border-radius: var(--r); background: none; color: var(--fg); }
+
+/* ---------- My devices: the private space between one person's devices (my-devices-channel.md; plan §6.3, previews mesh-previews/my-devices-*.png) ---------- */
+/* The stream, threads and box are the channel's .ch-* classes; these are what the tab adds */
+.md-toolbar { flex-wrap: wrap; }
+.md-toolbar-gap { flex: 1 1 auto; }
+.md-private { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--fg-2); font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-device { font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-strip { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); font-size: var(--fs-small); line-height: var(--lh-small); }
+.md-devices { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+.md-device-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.md-device-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.md-device-name { color: var(--fg); font-weight: var(--fw-strong); }
+.md-device-row.is-out .md-device-name { color: var(--fg-2); }
+.md-device-why { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-left: 28px; }
+.md-device-why.is-warn { color: var(--warn); }
+.md-chats { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 0 0 28px; list-style: none; }
+.md-chat { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; color: var(--fg); }
+.md-chat.is-closed { color: var(--fg-2); }
+.md-chat-dot { flex: none; width: 6px; height: 6px; margin: 0 4px; border-radius: var(--r-full); background: var(--fg-3); }
+.md-chat-title { min-width: 0; overflow: hidden; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+a.md-chat-title::after { content: ''; position: absolute; inset: 0; }
+.md-chat-where { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg-3); text-overflow: ellipsis; white-space: nowrap; }
+.md-claims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.md-claims-label { color: var(--fg-2); }
+.md-claim-list { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
+.md-claim { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; color: var(--fg); }
+.md-claim > svg { flex: none; margin-top: 2px; }
+.md-claim-body { display: flex; flex: 1 1 0; flex-wrap: wrap; column-gap: 8px; min-width: 0; }
+.md-claim-topic { min-width: 0; overflow-wrap: anywhere; }
+.md-catchup { margin: 0; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+/* Held writes (warn) and a forked history (bad): words in --fg, the icon in the tone's dot */
+.md-state { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--fg); font-variant-numeric: tabular-nums; }
+.md-state svg { flex: none; margin-top: 2px; color: var(--dot); }
+.ch-phone .md-devices { flex-direction: column; flex-wrap: nowrap; }
+.ch-phone .md-chat:has(a) { min-height: var(--touch); }
+/* The settings card on Tú: three groups of the wake card's rows */
+.me-md-rule { margin: 0; color: var(--fg); }
+.me-md-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.me-md-group + .me-md-group { margin-top: 8px; }
+.me-md-legend { margin-bottom: 4px; padding: 0; color: var(--fg-2); font-size: var(--fs-small); font-weight: var(--fw-strong); }
+.me-md-row { display: grid; grid-template-columns: minmax(0, 1fr) 168px; }
+.me-md-number .number-input { width: 100%; }
+.me-md-number.is-off { visibility: hidden; }
+.me-md-groups { container-type: inline-size; }
+@container (max-width: 480px) { .me-md-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; } .me-md-number { justify-self: end; width: 168px; } }
+.me-md-everything { display: grid; margin: 0 0 4px; }
+.me-md-everything > span { grid-area: 1 / 1; }
+.me-md-everything > .is-off { visibility: hidden; }
+/* ---------- end of My devices ---------- */
 
 /* ---------- Harnesses: the project's Harness tab and the apply review (docs/plans/harnesses.md §10.3) ----------
    The tab is the repository as a tree (a target per workspace package, its harnesses under it, each with its

@@ -58,6 +58,8 @@ interface FakeProject {
   approval?: MeshProjectApproval;
   /** Each item's writes after its create, as `project.log` answers them for one item */
   history?: Record<string, MeshProjectHistoryEntry[]>;
+  /** The last op of each device this replica holds, as `project.state` answers its heads */
+  heads?: Record<string, { seq: number; op: string }>;
   seq: number;
 }
 
@@ -88,7 +90,7 @@ function memoryOf(p: FakeProject): MeshProjectMemoryEntry[] {
 const OPEN_POLICY: MeshProjectPolicy = { create: 'members', creators: [], agents: true, arrival: 'nobody', arrivalPeople: [] };
 
 class FakeDaemon {
-  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null } | null } = {
+  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null; holdsPersonKey?: boolean } | null } = {
     availability: 'running',
     identity: { state: 'enrolled', person: ME, deviceId: DEVICE },
   };
@@ -113,10 +115,15 @@ class FakeDaemon {
     return this.ids.toString(16).padStart(64, '0');
   }
 
-  /** Another member's op, taken as the daemon would from a peer */
-  remote(project: string, op: MeshProjectAppend, by: MeshProjectAuthor = { person: ANA, device: ANA_DEVICE, chat: null }): string | undefined {
+  /**
+   * Another member's op, taken as the daemon would from a peer. `updatedMs`: the hybrid clock of the
+   * write, for an item it creates or changes; the op's own sequence number otherwise.
+   */
+  remote(project: string, op: MeshProjectAppend, by: MeshProjectAuthor = { person: ANA, device: ANA_DEVICE, chat: null }, updatedMs?: number): string | undefined {
     const p = this.must(project);
     const out = this.apply(p, op, by);
+    const touched = p.items.find((i) => i.id === out.item);
+    if (touched && updatedMs !== undefined) touched.updatedMs = updatedMs;
     this.changed(p);
     return out.item ?? out.entry;
   }
@@ -165,6 +172,8 @@ class FakeDaemon {
   private apply(p: FakeProject, op: MeshProjectAppend, by: MeshProjectAuthor): { op: string; item?: string; milestone?: string; entry?: string } {
     const id = this.nextId();
     p.seq += 1;
+    const heads = (p.heads ??= {});
+    heads[by.device] = { seq: (heads[by.device]?.seq ?? 0) + 1, op: id };
     const policy = p.policy ?? OPEN_POLICY;
     const item = (which: string): MeshProjectItem => {
       const found = p.items.find((i) => i.id === which);
@@ -275,7 +284,8 @@ class FakeDaemon {
         if (!ticket) throw new MeshError('bad-ticket', 'not an invite');
         const p = this.projects.get(ticket.project);
         if (!p) throw new Error('the test seeds the project a ticket joins');
-        p.members.push({ person: ME, name: 'Jose', role: ticket.role, addedMs: 2, removedMs: null, devices: [] });
+        // The owner's own ticket adds no member: the owner is in from the start
+        if (!p.members.some((m) => m.person === ME)) p.members.push({ person: ME, name: 'Jose', role: ticket.role, addedMs: 2, removedMs: null, devices: [] });
         p.remote = (params.remote as string | undefined) ?? ticket.remote;
         return answer(this.summary(p));
       }
@@ -290,7 +300,7 @@ class FakeDaemon {
           owner: p.owner,
           role: me?.role ?? null,
           members: p.head,
-          heads: {},
+          heads: structuredClone(p.heads ?? {}),
           hash: this.hash(p),
           items: [...p.items].sort((a, b) => a.rank.localeCompare(b.rank)).map((i) => structuredClone(i)),
           channel: [],
@@ -352,6 +362,11 @@ class FakeDaemon {
         const p = this.must(String(params.project));
         if (p.owner !== ME) throw new MeshError('not-owner', 'only the owner invites');
         const person = String(params.person);
+        // The owner's own person: a ticket for the owner's other devices, no entry, and no other role
+        if (person === p.owner) {
+          if (params.role !== undefined) throw new MeshError('bad-params', "role: the owner's own devices join as the owner");
+          return answer({ ticket: `ticket-secret-${this.nextId()}`, expiresMs: Date.now() + Number(params.ttlMs ?? 7 * 86_400_000), entry: null });
+        }
         const role = params.role === 'viewer' ? 'viewer' : 'member';
         const member = p.members.find((m) => m.person === person);
         if (member) member.role = role;
@@ -362,7 +377,9 @@ class FakeDaemon {
       }
       case 'project.leave': {
         const p = this.must(String(params.project));
-        if (p.owner === ME) throw new MeshError('forbidden', 'the owner does not leave');
+        // The daemon's rule: an owner's device leaves while another device of the owner holds the project
+        const others = p.members.find((m) => m.person === ME)?.devices.some((d) => d.device !== DEVICE) ?? false;
+        if (p.owner === ME && !others) throw new MeshError('forbidden', "this is the owner's last device in the project: the owner does not leave it");
         this.projects.delete(p.id);
         return answer({ project: p.id });
       }
@@ -707,6 +724,284 @@ test('joining maps the shared project onto the checkout of the same repository, 
   await settle();
   assert.equal(daemon.appends.length, sent);
   await assert.rejects(shared.leave('mine'), sharedRefusal('not-shared'));
+});
+
+test("the owner's own person gets a ticket for their other devices: no name or role asked, no invite row, no membership change", async () => {
+  const { db, shared, daemon, place, settle } = setup();
+  place('p1', { origin: 'https://github.com/acme/board.git' });
+  await shared.share('p1', {});
+  await settle();
+  const project = daemon.projects.get(shared.meshProjectOf('p1') ?? '');
+  assert.ok(project);
+  const head = project.head;
+  await assert.rejects(shared.invite('p1', { person: ME, role: 'member' }), sharedRefusal('bad-request'), 'the owner\'s devices join as the owner');
+  const invite = await shared.invite('p1', { person: ME.toUpperCase() });
+  assert.match(invite.ticket, /^ticket-secret-/);
+  assert.deepEqual([invite.person, invite.name, invite.role], [ME, 'Jose', 'owner']);
+  assert.equal(project.head, head, 'the membership chain is untouched');
+  assert.deepEqual(project.members.map((m) => [m.person, m.role]), [[ME, 'owner']]);
+  assert.equal(db.connection.prepare('SELECT * FROM mesh_invites').all().length, 0, 'no pending invite to list or take back');
+  assert.deepEqual((await shared.invites('p1')).invites, []);
+  // A member's invite still needs a name
+  await assert.rejects(shared.invite('p1', { person: ANA }), sharedRefusal('bad-request'));
+});
+
+const FIRST_DEVICE = 'f'.repeat(64);
+const FIRST = { person: ME, device: FIRST_DEVICE, chat: null };
+
+/** The owner's project as this device's daemon holds it right after joining with the owner's ticket: the chain, no op yet */
+function ownProject(daemon: FakeDaemon): { meshProject: string; ticket: string } {
+  const meshProject = daemon.nextId();
+  daemon.projects.set(meshProject, {
+    id: meshProject,
+    name: 'Board',
+    owner: ME,
+    remote: 'https://github.com/acme/board.git',
+    members: [{ person: ME, name: 'Jose', role: 'owner', addedMs: 1, removedMs: null, devices: [{ device: FIRST_DEVICE, name: 'A', seq: 3 }, { device: DEVICE, name: 'B', seq: 1 }] }],
+    head: meshProject,
+    items: [],
+    seq: 0,
+  });
+  const ticket = `claudio-invite:1:own-${meshProject}`;
+  daemon.tickets.set(ticket, { project: meshProject, name: 'Board', owner: ME, ownerName: 'Jose', invitee: ME, inviteeName: 'Jose', role: 'owner', remote: 'https://github.com/acme/board.git', issuedMs: 1, expiresMs: Date.now() + 60_000, expired: false, forMe: true, joined: false });
+  return { meshProject, ticket };
+}
+
+/** Rows made now are older than a link made after it, to the millisecond */
+const tick = (): Promise<void> => new Promise((done) => setTimeout(done, 5));
+
+test("the owner's other device joins with the owner's ticket and pairs its own items with the shared ones once they arrived, instead of doubling the board", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  // This device's board: the same items as the first device's, and one of its own
+  const ship = items.create('mine', { title: 'Ship it', description: 'Before Friday', status: 'todo' });
+  const docs = items.create('mine', { title: 'Write the docs', status: 'backlog' });
+  items.comment(docs.id, { body: 'Start with the API' });
+  const own = items.create('mine', { title: 'Only on this device', status: 'todo' });
+  await tick();
+  const { meshProject, ticket } = ownProject(daemon);
+
+  const read = await shared.inspect({ ticket });
+  assert.equal(read.role, 'owner');
+  const joined = await shared.join({ ticket });
+  await settle();
+  assert.equal(joined.shared.role, 'owner');
+  assert.equal(joined.itemsShared, 0, "the owner's board is shared already, from the device that shared it");
+  assert.deepEqual(opTypes(daemon), [], 'nothing of this board is sent when it joins');
+  assert.deepEqual(daemon.projects.get(meshProject)?.members.map((m) => m.person), [ME], 'no second membership');
+
+  // The first device's ops arrive, changed there after this device's copies: the same items are paired
+  // with this device's rows, which take the shared values, and are not written twice
+  const later = Date.now() + 60_000;
+  const shipped = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Ship it', description: 'Before Friday', status: 'in_progress' } }, FIRST, later);
+  const written = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Write the docs', description: '', status: 'backlog' } }, FIRST, later);
+  assert.ok(shipped && written);
+  daemon.remote(meshProject, { type: 'item.comment', item: written, text: 'Start with the API' }, FIRST);
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'From the first device', status: 'todo' } }, FIRST);
+  await settle();
+  const board = items.list({ projectId: 'mine' });
+  assert.deepEqual(board.map((i) => i.title).sort(), ['From the first device', 'Only on this device', 'Ship it', 'Write the docs']);
+  assert.equal(items.find(ship.id)?.sharedId, shipped, 'the row this device had is the shared item now');
+  assert.equal(items.find(ship.id)?.status, 'in_progress', 'with the shared values, which are newer');
+  assert.ok(
+    items.history(ship.id).some((h) => JSON.stringify(h).includes('todo')),
+    "and this copy's own value kept in the item's history",
+  );
+  assert.equal(items.find(docs.id)?.sharedId, written);
+  assert.equal(items.comments(docs.id).length, 1, 'its comment is not doubled');
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 3, 'the shared board holds each item once');
+  assert.deepEqual(opTypes(daemon), [], 'and this device sent nothing back');
+
+  // The item only this device had is shared once the person works on it
+  items.update(own.id, { title: 'Only on this device, now shared' });
+  await settle();
+  assert.deepEqual(opTypes(daemon), ['item.create']);
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 4);
+  // An item made after joining is never paired with another: it is sent as its own
+  items.create('mine', { title: 'From the first device', status: 'todo' });
+  await settle();
+  assert.equal(daemon.projects.get(meshProject)?.items.length, 5);
+});
+
+test("an owner's device that joined holds back writes of the rows it had until the owner's board arrives, then sends each once", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  const release = items.createMilestone('mine', { name: 'Release' });
+  const ship = items.create('mine', { title: 'Ship it', status: 'todo', milestoneId: release.id });
+  const epic = items.create('mine', { title: 'Docs', type: 'epic' });
+  await tick();
+  const { meshProject, ticket } = ownProject(daemon);
+  await shared.join({ ticket });
+  await settle();
+
+  // The device that shared the project is off for days: the person works on the old rows meanwhile
+  items.update(ship.id, { priority: 'high' });
+  items.move(ship.id, { status: 'in_progress' });
+  items.comment(ship.id, { body: 'Started on this laptop' });
+  items.updateMilestone(release.id, { description: 'The spring one' });
+  const fresh = items.create('mine', { title: 'Fresh', milestoneId: release.id });
+  const child = items.create('mine', { title: 'A page', epicId: epic.id });
+  const alone = items.create('mine', { title: 'Nothing old in it' });
+  for (let i = 0; i < 5; i += 1) await settle();
+  // What the person sees: every write taken on this device, the old rows and what names them not on the
+  // shared board yet, and nothing sent that would be a second copy once the board arrives
+  assert.equal(shared.policy('mine')?.refusal, null, 'the board is written, not refused');
+  assert.equal(items.find(ship.id)?.priority, 'high');
+  assert.equal(items.find(ship.id)?.status, 'in_progress');
+  for (const id of [ship.id, fresh.id, child.id]) assert.equal(items.find(id)?.sharedId ?? null, null);
+  assert.ok(items.find(alone.id)?.sharedId, 'an item that names nothing old goes out at once');
+  assert.deepEqual(opTypes(daemon), ['item.create'], 'only that one');
+  assert.equal(daemon.projects.get(meshProject)?.milestones?.length ?? 0, 0, 'no second milestone');
+
+  // The board arrives: the first device's item, older than this device's edits, and its milestone
+  daemon.remote(meshProject, { type: 'milestone.create', fields: { name: 'Release', description: '', state: 'open' } }, FIRST);
+  const sharedRelease = daemon.projects.get(meshProject)?.milestones?.[0]?.id;
+  const shipped = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Ship it', description: '', status: 'todo', milestone: sharedRelease } }, FIRST);
+  const docs = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'epic', title: 'Docs', description: '', status: 'backlog' } }, FIRST);
+  await settle();
+  await settle();
+  const project = daemon.projects.get(meshProject);
+  assert.ok(project && shipped && docs && sharedRelease);
+  const titles = project.items.map((i) => String(i.fields.title)).sort();
+  assert.deepEqual(titles, ['A page', 'Docs', 'Fresh', 'Nothing old in it', 'Ship it'], 'each item once on the shared board');
+  assert.equal(project.milestones?.length, 1, 'one milestone, the shared one');
+  assert.equal(items.find(ship.id)?.sharedId, shipped);
+  const shippedNow = project.items.find((i) => i.id === shipped);
+  assert.equal(shippedNow?.fields.priority, 'high', "this device's newer edit went out to the paired item");
+  assert.equal(shippedNow?.fields.status, 'in_progress');
+  assert.deepEqual(shippedNow?.comments.map((c) => c.text), ['Started on this laptop'], 'its comment once');
+  assert.equal(project.milestones?.[0]?.fields.description, 'The spring one', 'the milestone edit, held, went out to the shared one');
+  assert.equal(project.items.find((i) => i.fields.title === 'Fresh')?.fields.milestone, sharedRelease, 'the new item names the shared milestone');
+  assert.equal(project.items.find((i) => i.fields.title === 'A page')?.fields.epic, docs, 'and the paired epic');
+  assert.equal(items.list({ projectId: 'mine' }).length, 5, 'and no row doubled here');
+
+  // The pairing ran once: an edit now goes straight out, and nothing is held any more
+  const sent = daemon.appends.length;
+  items.update(ship.id, { priority: 'low' });
+  await settle();
+  assert.equal(daemon.appends.length, sent + 1);
+});
+
+test("pairing takes only the owner's items from before joining, once, and identical rows stay apart rather than swap", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  const fix = items.create('mine', { title: 'Fix tests' });
+  const twinA = items.create('mine', { title: 'Twin' });
+  const twinB = items.create('mine', { title: 'Twin' });
+  const done = items.create('mine', { title: 'Done here', status: 'todo' });
+  items.update(done.id, { acceptanceCriteria: [{ text: 'Works' }] });
+  await tick();
+  const { meshProject, ticket } = ownProject(daemon);
+  daemon.setRole(meshProject, ANA, 'member');
+  await shared.join({ ticket });
+  await settle();
+  // Another member writes an item like a private row before the owner's board arrives: never paired
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Fix tests', description: '', status: 'backlog' } });
+  await settle();
+  assert.equal(items.find(fix.id)?.sharedId ?? null, null, "another member's item takes no row");
+  // The owner's board, with two items like the two twin rows, and an older copy of the one done here
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Twin', description: '', status: 'backlog' } }, FIRST);
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Twin', description: '', status: 'backlog' } }, FIRST);
+  const doneShared = daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Done here', description: '', status: 'todo', criteria: [{ text: 'Works', checked: false }] } }, FIRST);
+  assert.ok(doneShared);
+  await tick();
+  // This device's copy changed after the first device's: it wins, as the log's last writer would
+  items.move(done.id, { status: 'in_review' });
+  await settle();
+  await settle();
+  assert.equal(items.find(twinA.id)?.sharedId ?? null, null, 'two identical rows and two identical items: none paired');
+  assert.equal(items.find(twinB.id)?.sharedId ?? null, null);
+  assert.equal(items.find(done.id)?.sharedId, doneShared);
+  assert.equal(daemon.projects.get(meshProject)?.items.find((i) => i.id === doneShared)?.fields.status, 'in_review', "this copy's newer status went out");
+  assert.equal(items.find(done.id)?.status, 'in_review', 'and stayed here');
+
+  // Once paired, never again: a later item of the owner's like the private row takes nothing either
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Fix tests', description: '', status: 'backlog' } }, FIRST);
+  await settle();
+  assert.equal(items.find(fix.id)?.sharedId ?? null, null);
+  // And the other member's item going away removes its own row, never the private one
+  const anaRow = items.list({ projectId: 'mine' }).find((i) => i.title === 'Fix tests' && i.id !== fix.id && i.sharedId);
+  assert.ok(anaRow);
+  const p = daemon.projects.get(meshProject);
+  assert.ok(p);
+  p.items = p.items.filter((i) => i.createdBy.person !== ANA);
+  daemon.remote(meshProject, { type: 'post', text: 'nudge' } as MeshProjectAppend, FIRST);
+  await settle();
+  assert.ok(items.find(fix.id), 'the private row stays');
+});
+
+test("a member's device pairs nothing: a first send that failed partway leaves its rows local, and a later item takes none", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  const first = items.create('mine', { title: 'Sent' });
+  const second = items.create('mine', { title: 'Not sent' });
+  await tick();
+  const meshProject = daemon.nextId();
+  daemon.projects.set(meshProject, { id: meshProject, name: 'Board', owner: ANA, remote: 'https://github.com/acme/board.git', members: [{ person: ANA, name: 'Ana', role: 'owner', addedMs: 1, removedMs: null, devices: [{ device: ANA_DEVICE, name: 'Ana', seq: 1 }] }], head: meshProject, items: [], seq: 0 });
+  const ticket = 'claudio-invite:1:member';
+  daemon.tickets.set(ticket, { project: meshProject, name: 'Board', owner: ANA, ownerName: 'Ana', invitee: ME, inviteeName: 'Jose', role: 'member', remote: 'https://github.com/acme/board.git', issuedMs: 1, expiresMs: Date.now() + 60_000, expired: false, forMe: true, joined: false });
+  // The first send goes out partway: the daemon takes the first create and the rest never reaches it
+  const service = daemon.projectService();
+  const real = service.project;
+  let appends = 0;
+  daemon.projectService = () => ({
+    project: (method, params) => {
+      if (method !== 'project.append') return real(method, params);
+      appends += 1;
+      if (appends > 1) return Promise.reject(new MeshError('unavailable', 'the daemon went away'));
+      const ops = (params as { ops: MeshProjectAppend[] }).ops;
+      return real(method, { ...(params as object), ops: ops.slice(0, 1) } as typeof params);
+    },
+  });
+  await shared.join({ ticket });
+  daemon.projectService = () => service;
+  await settle();
+  assert.ok(items.find(first.id)?.sharedId, 'the first create went out');
+  assert.equal(items.find(second.id)?.sharedId ?? null, null);
+  // Ana writes an item like the unsent row: it arrives as hers, beside it
+  daemon.remote(meshProject, { type: 'item.create', fields: { type: 'task', title: 'Not sent', description: '', status: 'backlog' } });
+  await settle();
+  assert.equal(items.find(second.id)?.sharedId ?? null, null, "a member's row is never taken by another's item");
+  assert.equal(items.list({ projectId: 'mine' }).filter((i) => i.title === 'Not sent').length, 2);
+});
+
+test("an owner's device that joined leaves on its own; the owner's device that holds the person key, or the last one, does not", async () => {
+  const { items, shared, daemon, place, settle } = setup();
+  place('mine', { origin: 'https://github.com/acme/board.git' });
+  items.create('mine', { title: 'Mine' });
+  await tick();
+  const { meshProject, ticket } = ownProject(daemon);
+  await shared.join({ ticket });
+  await settle();
+  // A device with the person key keeps today's refusal, before anything is asked of the daemon
+  daemon.status.identity = { ...(daemon.status.identity ?? { state: 'enrolled', person: ME }), holdsPersonKey: true };
+  await assert.rejects(shared.leave('mine'), sharedRefusal('owner'));
+  daemon.status.identity = { ...daemon.status.identity, holdsPersonKey: false };
+  // The daemon's word: with no other device of the owner in the project it is the last one
+  const p = daemon.projects.get(meshProject);
+  assert.ok(p);
+  const devices = p.members[0]?.devices ?? [];
+  const [member] = p.members;
+  assert.ok(member);
+  member.devices = devices.filter((d) => d.device === DEVICE);
+  await assert.rejects(shared.leave('mine'), sharedRefusal('owner'));
+  assert.equal(shared.isShared('mine'), true);
+  member.devices = devices;
+  const head = p.head;
+  const view = await shared.leave('mine');
+  assert.equal(view.shared, null);
+  assert.equal(p.head, head, 'the membership is untouched');
+  assert.equal(items.list({ projectId: 'mine' }).length, 1, 'the rows stay, this project\'s own');
+});
+
+test('an invite this version cannot read asks to update this device', async () => {
+  const { shared, daemon } = setup();
+  const service = daemon.projectService();
+  daemon.projectService = () => ({
+    project: (method, params) => (method === 'project.ticket' ? Promise.reject(new MeshError('bad-answer', 'the mesh daemon answered project.ticket with a value of the wrong shape')) : service.project(method, params)),
+  });
+  await assert.rejects(shared.inspect({ ticket: 'claudio-invite:1:future' }), sharedRefusal('update-needed'));
+  await assert.rejects(shared.join({ ticket: 'claudio-invite:1:future' }), sharedRefusal('update-needed'));
 });
 
 test('the owner does not leave, and only the owner changes membership', async () => {

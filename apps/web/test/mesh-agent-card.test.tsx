@@ -14,7 +14,7 @@ import { meshEnvelope } from '../../../packages/core/src/coordination/envelope';
 import i18n, { setLanguage } from '../src/i18n';
 import { ApiRequestError } from '../src/api';
 import { ClaimChip, claimsOnChat, PartOfClaim, waitingNames, WaitingList, type ChatMesh } from '../src/pages/chat/MeshParts';
-import { wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
+import { budgetValue, memberLimit, SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, wakeBudgets, wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
 
 // The agent message card across devices and people, the claims a chat shows and the wake rule in words
 // (docs/mesh-agent-card.md). The round trips are e2e/specs/mesh-agent-messages.spec.mjs.
@@ -122,6 +122,36 @@ test('the wake rule reads in a few words', () => {
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c'], dailyCap: 5 }), names), 'Rubén · 5 al día');
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c', 'b'] }), names), 'Rubén y 1 más · 20 al día');
   assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['gone'] }), names), 'Nadie elegido · 20 al día');
+  // No daily cap, the default: the rule names who, and no limit
+  assert.equal(wakeSummary(t, policy({ mode: 'members', dailyCap: null }), names), 'Los miembros');
+  assert.equal(wakeSummary(t, policy({ mode: 'listed', people: ['c'], dailyCap: null }), names), 'Rubén');
+});
+
+test('a stored wake budget of null is off, and switching it on fills the suggestion; off saves null', () => {
+  const budgets = wakeBudgets({ dailyCap: null, minIntervalMs: null });
+  assert.deepEqual(budgets, { dailyCap: { on: false, value: SUGGESTED_DAILY_CAP }, minutes: { on: false, value: SUGGESTED_INTERVAL_MINUTES } });
+  assert.equal(budgetValue(budgets.dailyCap, SUGGESTED_DAILY_CAP), null, 'off saves null');
+  assert.equal(budgetValue({ ...budgets.dailyCap, on: true }, SUGGESTED_DAILY_CAP), 20, 'switched on, the suggested value');
+  assert.equal(budgetValue({ on: true, value: undefined }, SUGGESTED_INTERVAL_MINUTES), 10, 'an emptied field saves the suggestion');
+  assert.deepEqual(wakeBudgets({ dailyCap: 5, minIntervalMs: 120_000 }), { dailyCap: { on: true, value: 5 }, minutes: { on: true, value: 2 } });
+  for (const lang of ['en', 'es'] as const) assert.ok(i18n.getFixedT(lang, 'me')('wake.limitsNote').length > 10, `the rule in words, ${lang}`);
+});
+
+// The owner's ruling 1 (M6 of the security review): the limits on what other members may cause are on by
+// default; absent from a stored policy, the default (on) stands; the person's null is off
+test("the bell's limit and the claims cap per member are on when absent, off when the person said null", () => {
+  assert.deepEqual(memberLimit(undefined, SUGGESTED_BELL_RINGS), { on: true, value: 10 });
+  assert.deepEqual(memberLimit(null, SUGGESTED_CLAIMS_PER_PERSON), { on: false, value: 256 });
+  assert.equal(budgetValue(memberLimit(null, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), null, 'off saves null');
+  assert.equal(budgetValue(memberLimit(undefined, SUGGESTED_BELL_RINGS), SUGGESTED_BELL_RINGS), 10);
+  assert.deepEqual(memberLimit(4, SUGGESTED_BELL_RINGS), { on: true, value: 4 });
+  for (const lang of ['en', 'es'] as const) {
+    const t = i18n.getFixedT(lang, 'me');
+    for (const key of ['wake.othersTitle', 'wake.bellRings', 'wake.bellRingsHint', 'wake.bellRingsLabel', 'wake.claimsPerPerson', 'wake.claimsPerPersonHint'] as const) assert.notEqual(t(key), key, `${key}, ${lang}`);
+  }
+  // The card says whom these limits protect from, and that they start on
+  assert.match(i18n.getFixedT('en', 'me')('wake.limitsNote'), /other people's agents.*on by default/);
+  assert.match(i18n.getFixedT('es', 'me')('wake.limitsNote'), /agentes de otras personas.*activos de forma predeterminada/);
 });
 
 // ---------- long names, several holders and the waiting messages (the UI review's B6, B7, X2 B) ----------

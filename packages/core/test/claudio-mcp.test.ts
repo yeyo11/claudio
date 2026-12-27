@@ -8,6 +8,9 @@ import { claudioMcp, MCP_ENTRY_ENV, mcpCommand } from '../src/claudio-mcp.ts';
 import { Core } from '../src/index.ts';
 import { tempConfig } from './helpers.ts';
 
+/** The reads of the `claudio` toolset: every read but `own_read`, which comes only with an `own*` toolset */
+const CLAUDIO_READS = CLAUDIO_MCP_READ_TOOLS.filter((tool) => !tool.endsWith('__own_read'));
+
 // The helper writes a config holding only the `claudio` server and returns the confinement; a chat
 // started with it is given exactly those flags.
 
@@ -45,7 +48,7 @@ test('the config holds only the claudio server, with its URL and the chat variab
   assert.equal(server?.env.CLAUDIO_API_TOKEN, '${CLAUDIO_API_TOKEN}');
   assert.equal(statSync(launch.mcp.config).mode & 0o777, 0o600);
   assert.equal(statSync(join(dataDir, 'mcp')).mode & 0o777, 0o700);
-  assert.deepEqual(launch.allowedTools, [...CLAUDIO_MCP_READ_TOOLS]);
+  assert.deepEqual(launch.allowedTools, [...CLAUDIO_READS]);
   assert.deepEqual(launch.confine, { tools: [], settingSources: [] });
   assert.equal(launch.permissionMode, 'dontAsk');
 });
@@ -84,7 +87,7 @@ test('a chat started with the helper gets the strict config, no built-in tool, n
     assert.ok(argv.includes('--strict-mcp-config'));
     assert.ok(argv.includes('--tools='), 'an empty --tools');
     assert.ok(argv.includes('--setting-sources='));
-    assert.equal(flagged('--allowedTools='), `--allowedTools=${CLAUDIO_MCP_READ_TOOLS.join(',')}`);
+    assert.equal(flagged('--allowedTools='), `--allowedTools=${CLAUDIO_READS.join(',')}`);
     assert.equal(argv[argv.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.equal(argv.includes('--add-dir'), false);
   } finally {

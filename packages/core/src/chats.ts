@@ -17,7 +17,8 @@ import { activityKey } from './chat-activity.ts';
 import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
 import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
-import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER } from '@claudio/mcp';
+import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, type ClaudioMcpToolset } from '@claudio/mcp';
+import { coordinationToolsets, shellOf, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
 import { EnvironmentIndex } from './environments.ts';
 import type { AssistantChatOptions, ChatMcpLaunch, ClaudioMcpIdentity } from './claudio-mcp.ts';
 import { chatsFromRuns, LEGACY_PROVIDER, type LegacyRun, type StoredChat } from './chat-records.ts';
@@ -64,7 +65,7 @@ import { providerLimitOf } from './providers/limits.ts';
 import { noTotals, type SessionTotals } from './session-totals.ts';
 import { classOfChat, classOfStart, InteractiveHold, QUEUE_YIELD_PREFIX, type StartClass } from './admission-queue.ts';
 import type { WakeChatView } from './coordination/wake.ts';
-import type { WakeChatState } from './coordination/wake-policy.ts';
+import { WAKE_ROLE_TABLE, type WakeChatState, type WakeRole } from './coordination/wake-policy.ts';
 import { admissionLimitsFrom, readSystemLoad } from './system-load.ts';
 import { PROVIDER_MANIFESTS, ProviderRegistry } from './providers/registry.ts';
 import type { SessionStore } from './sessions.ts';
@@ -74,6 +75,29 @@ import { ChatStartRefusal, CLIENT_TOOLS_PERMISSION_MODE, CONFINED_PERMISSION_MOD
 import { CLIENT_TOOLS_SERVER } from './openai/client-tools.ts';
 
 // Every name `chats.ts` has ever exported stays importable from here
+/** What `meshToolsOf` is asked with: the chat as it is at a process's start */
+export interface MeshChatView {
+  cwd: string;
+  purpose: SpendPurpose | null;
+  orchestrationId: string | null;
+  orchestrationTaskId: string | null;
+  /** The provider the process starts on */
+  provider: string;
+  /** A flow run's row of the table, as its launch recorded it */
+  meshRun: MeshRunRef | null;
+  /** The person switched Claudio's server on for the chat: an interactive chat's way to the `own_*` tools */
+  claudioMcp: boolean;
+}
+
+/**
+ * What `meshToolsOf` answers: the run's access to the shared project's coordination (`mesh`) and to the
+ * private space between the person's own devices (`own`), both read from the one table.
+ */
+export interface CoordinationAccess {
+  mesh: MeshAccess;
+  own: MeshAccess;
+}
+
 export type { AdoptedChat, ChatConfinement, ChatPulse, ChatRuntime, ExecutionExtras, NewChat, PermissionHost, ResolvedTools, RunMeta, RunningCommand, RunResult } from './live-chat.ts';
 export { STRUCTURED_OUTPUT_TOOL } from './providers/claude-code/stream.ts';
 
@@ -383,7 +407,21 @@ export class ChatManager extends EventEmitter {
    * none: all of Claudio's tools when the person switched them on for the chat (`claudioMcp`). Core
    * sets it. `mcpConfig` is the file of the servers the chat chose.
    */
-  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean }) => ChatMcpLaunch | null) | null = null;
+  chatMcpLaunch: ((chat: { dir: string; permissionMode: PermissionMode; mcpConfig: string | null; claudioMcp: boolean; coordination: readonly ClaudioMcpToolset[] }) => ChatMcpLaunch | null) | null = null;
+  /**
+   * What a process gets of the coordination tools (a `mesh*` and an `own*` toolset of Claudio's
+   * server), by the one table (coordination/toolset.ts, docs/mesh-coordination.md#workers-and-flow-runs):
+   * an orchestration worker or a flow run whose project is shared, or whose repository has a scope in
+   * the private space, and whose person did not say no. Asked at every process, from the settings as
+   * they are then; nothing a request sends decides it. Core sets it; none gives them to nobody.
+   */
+  meshToolsOf: ((chat: MeshChatView) => CoordinationAccess) | null = null;
+  /**
+   * What a graph's chat is for waking (`WAKE_ROLE_TABLE`): its row, and for a worker whether its task
+   * still runs and whether the person switched its coordination off. Core sets it; without it, a graph's
+   * chat is never woken.
+   */
+  taskWakeRole: ((orchestrationId: string, taskId: string) => WakeRole) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
    * `claudio`, else null.
@@ -1675,6 +1713,10 @@ export class ChatManager extends EventEmitter {
     }
     if (options.keepAlive !== undefined) opts.keepAlive = options.keepAlive;
     if (options.purpose !== undefined) opts.purpose = options.purpose;
+    if (options.meshRun !== undefined) {
+      if (options.meshRun === null) delete opts.meshRun;
+      else opts.meshRun = options.meshRun;
+    }
     if (options.account !== undefined) opts.account = options.account;
     if (options.confine !== undefined) {
       if (options.confine === null) delete opts.confine;
@@ -1819,9 +1861,35 @@ export class ChatManager extends EventEmitter {
     return {
       state,
       permissionMode: chat.permissionMode,
+      role: this.wakeRole(chat),
+      anyCommand: shellOf({ permissionMode: chat.permissionMode, allowedTools: chat.opts.allowedTools }) === 'free',
       admission: state === 'no-process' ? this.roomForWorker() : { room: true },
       quota: { account, utilization: limits?.utilization ?? null, out: isOut(limits, Date.now()) },
     };
+  }
+
+  /**
+   * Whether a person drives the chat (one they opened: `interactive` for waking) rather than a run Claudio
+   * started by itself; null for a chat this device does not hold. What a message it sends says (M2)
+   */
+  drivenByPerson(id: string): boolean | null {
+    const chat = this.chats.get(id);
+    return chat ? this.wakeRole(chat) === 'interactive' : null;
+  }
+
+  /** What the chat is for waking: one a person opened, a graph's by its task, a flow stage, or another run Claudio started */
+  private wakeRole(chat: LiveChat): WakeRole {
+    const { opts } = chat;
+    if (opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal') return 'other';
+    if (opts.purpose === 'orchestration') {
+      const { orchestrationId, orchestrationTaskId } = chat.meta;
+      return orchestrationId && orchestrationTaskId ? (this.taskWakeRole?.(orchestrationId, orchestrationTaskId) ?? 'worker-finished') : 'other';
+    }
+    if (opts.purpose === 'flow') {
+      const role = opts.meshRun?.role;
+      return role && role.startsWith('flow-') && role in WAKE_ROLE_TABLE ? (role as WakeRole) : 'other';
+    }
+    return opts.purpose === 'person' || opts.purpose === undefined ? 'interactive' : 'other';
   }
 
   /**
@@ -2439,19 +2507,40 @@ export class ChatManager extends EventEmitter {
    * Call it before sending the turn, so nothing is missed in between. `signal` lets a caller that
    * stopped waiting (a race it lost) take its listener off the chat at once rather than leave it
    * until a result comes, which may be never: the promise then rejects with the signal's reason.
+   * `skipAgentTurns`: a turn another agent's message opened (`startedBy: 'agent'`), and the end of the
+   * process that ran it, are not the result waited for; the wait goes on to the next one. What waits
+   * for a task's or a step's own turn asks for it (H1 of the 2026-12-27 review): a wake that got in
+   * between two of its turns would otherwise hand it another agent's words as its work.
    */
-  nextResult(id: string, signal?: AbortSignal): Promise<RunResult> {
+  nextResult(id: string, signal?: AbortSignal, opts: { skipAgentTurns?: boolean } = {}): Promise<RunResult> {
     const chat = this.chats.get(id);
     if (!chat) return Promise.reject(new ChatNotFoundError());
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const before = chat.lastResult;
+    let before = chat.lastResult;
+    // The last result skipped was an agent's turn: the end of its process is that turn's, not the chat's
+    let afterAgentTurn = false;
     return new Promise((resolvePromise, rejectPromise) => {
+      const skipped = (): boolean => {
+        if (!opts.skipAgentTurns || !chat.lastResult || chat.lastResult === before || chat.lastResult.startedBy !== 'agent') return false;
+        before = chat.lastResult;
+        afterAgentTurn = true;
+        return true;
+      };
       const onEvent = (event: RunEvent) => {
-        if (event.kind === 'result' && chat.lastResult && chat.lastResult !== before) finish(chat.lastResult);
+        if (event.kind === 'result' && chat.lastResult && chat.lastResult !== before) {
+          if (skipped()) return;
+          afterAgentTurn = false;
+          finish(chat.lastResult);
+        }
         // A process stopped for a limit replay (`carrying`) is replaced at once: its end is not the
         // chat's, and the replayed turn's result is the next one (the flake of 2026-10: a worker whose
         // limited process was still exiting ended its task with the replay's stop)
         else if (event.kind === 'status' && ['completed', 'failed', 'stopped'].includes(event.status ?? '') && !chat.respawnQueued && !chat.carrying) {
+          if (skipped()) return;
+          if (afterAgentTurn && chat.lastResult === before) {
+            afterAgentTurn = false;
+            return;
+          }
           finish(
             chat.lastResult && chat.lastResult !== before ? chat.lastResult : ChatManager.ended(chat, event.status ?? 'ended'),
           );
@@ -2471,7 +2560,7 @@ export class ChatManager extends EventEmitter {
     });
   }
 
-  waitForResult(id: string): Promise<RunResult> {
+  waitForResult(id: string, opts: { skipAgentTurns?: boolean } = {}): Promise<RunResult> {
     const chat = this.chats.get(id);
     if (!chat) return Promise.reject(new ChatNotFoundError());
     // A chat that has already ended emits nothing further, so subscribing alone would wait for an
@@ -2479,8 +2568,11 @@ export class ChatManager extends EventEmitter {
     // would hang until the process dies.
     const ended = ChatManager.settled(chat);
     if (ended) return Promise.resolve(ended);
+    const before = chat.lastResult;
     return new Promise((resolvePromise) => {
       const onEvent = (event: RunEvent) => {
+        // Another agent's turn, and the end of its process, are not the one waited for (see `nextResult`)
+        if (opts.skipAgentTurns && chat.lastResult !== before && chat.lastResult?.startedBy === 'agent' && (event.kind === 'result' || event.kind === 'status')) return;
         if (event.kind === 'result' && chat.lastResult) finish(chat.lastResult);
         else if (event.kind === 'status' && ['completed', 'failed', 'stopped'].includes(event.status ?? '')) {
           finish(chat.lastResult ?? ChatManager.ended(chat, event.status ?? 'ended'));
@@ -2569,19 +2661,62 @@ export class ChatManager extends EventEmitter {
 
   /**
    * Claudio's own server for this process, or null: all of its tools when the person switched it on
-   * for the chat. The assistant has its own launch, and housekeeping and confined chats get none.
+   * for the chat, and the coordination of a shared project for a worker or a flow run that gets it
+   * (`meshToolsOf`). The assistant has its own launch, and housekeeping and confined chats get none.
    */
   private claudioMcpOf(chat: LiveChat): ChatMcpLaunch | null {
     const { opts } = chat;
-    if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
+    if (!this.chatMcpLaunch || ChatManager.noCoordination(chat)) return null;
     const claudioMcp = opts.toolConfig?.claudioMcp === true;
     try {
-      return this.chatMcpLaunch({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, mcpConfig: opts.mcp?.config ?? null, claudioMcp });
+      const access = this.meshToolsOf?.(ChatManager.meshView(chat)) ?? { mesh: 'none', own: 'none' };
+      return this.chatMcpLaunch({
+        dir: chat.workingDir ?? chat.cwd,
+        permissionMode: chat.permissionMode,
+        mcpConfig: opts.mcp?.config ?? null,
+        claudioMcp,
+        coordination: coordinationToolsets(access.mesh, access.own),
+      });
     } catch (err) {
       // The chat runs without them rather than not at all
       const why = errorMessage(err);
       chat.push({ kind: 'notice', text: `This process starts without Claudio's MCP server: ${why}` });
       return null;
+    }
+  }
+
+  /** The chats that never get Claudio's server, so no coordination: the assistant, housekeeping, confined and internal chats */
+  private static noCoordination(chat: LiveChat): boolean {
+    const { opts } = chat;
+    return !!(opts.claudioAssistant || opts.confine || opts.apiPolicy || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER);
+  }
+
+  private static meshView(chat: LiveChat): MeshChatView {
+    const { opts } = chat;
+    return {
+      cwd: chat.cwd,
+      purpose: opts.purpose ?? null,
+      orchestrationId: chat.meta.orchestrationId ?? null,
+      orchestrationTaskId: chat.meta.orchestrationTaskId ?? null,
+      provider: chat.provider ?? LEGACY_PROVIDER,
+      meshRun: opts.meshRun ?? null,
+      claudioMcp: opts.toolConfig?.claudioMcp === true,
+    };
+  }
+
+  /**
+   * What the chat may do in the coordination, read now from the same table its process's tools come
+   * from (`meshToolsOf`): what the routes a chat's own token reaches hold it to (M1 of the 2026-12-27
+   * review), so a person's no, or the table's `none`, holds against a direct call too. `none` for a chat
+   * this device does not hold.
+   */
+  coordinationAccess(id: string): CoordinationAccess {
+    const chat = this.chats.get(id);
+    if (!chat || ChatManager.noCoordination(chat) || !this.meshToolsOf) return { mesh: 'none', own: 'none' };
+    try {
+      return this.meshToolsOf(ChatManager.meshView(chat));
+    } catch {
+      return { mesh: 'none', own: 'none' };
     }
   }
 

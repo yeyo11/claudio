@@ -23,6 +23,8 @@ import { ServerScopeGate, ServerScopeProvider } from './lib/server-scope';
 import { activeServerId, routerBasename } from '@claudio/ui/lib/server-scope';
 import { registerServiceWorker } from './lib/pwa';
 import { watchChunkErrors } from './lib/reload';
+import { appChunkPolicy } from './components/ReloadOffer';
+import { setChunkPolicy } from '@claudio/ui/lib/chunks';
 import './lib/theme'; // applies the stored theme before the first paint
 import '@claudio/ui/lib/motion'; // stamps the motion level before anything has a chance to animate
 import { notifyPageReady } from './lib/desktop'; // marks the desktop app's window before the first paint, so the title bar never jumps
@@ -38,6 +40,7 @@ import { SERVER_META_KEY } from './lib/server-meta';
 watchEarlyErrors();
 // Before anything lazy is asked for: the first chunk a stale page misses may be the first it loads
 watchChunkErrors();
+setChunkPolicy(appChunkPolicy);
 // Before the first render, so a guarded wrapper opens on its sign-in screen and not on the shell
 void probeAuth();
 

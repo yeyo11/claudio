@@ -1,5 +1,5 @@
 import { ApiError, type ApiClient } from './client.ts';
-import type { ClaudioMcpToolset } from './names.ts';
+import { toolNamesOf, type ClaudioMcpToolset } from './names.ts';
 import { DEFAULT_HINT, render } from './render.ts';
 import { validate } from './schema.ts';
 import { TOOLS, type Tool } from './tools.ts';
@@ -49,7 +49,9 @@ export function internalError(line: string): string | undefined {
  * switched it on for, and needs not, since the API decides at every call which chat may (D12).
  */
 export function toolsFor(toolsets: readonly ClaudioMcpToolset[]): Tool[] {
-  return toolsets.includes('claudio') ? [...TOOLS, ...WRITE_TOOLS, ...OWNER_TOOLS] : [];
+  const all = [...TOOLS, ...WRITE_TOOLS, ...OWNER_TOOLS];
+  const offered = new Set(toolsets.flatMap((toolset) => toolNamesOf(toolset)));
+  return all.filter((tool) => offered.has(tool.name));
 }
 
 export function createServer(options: { api: ApiClient; version: string; tools?: readonly Tool[] }): Server {

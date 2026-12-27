@@ -45,6 +45,22 @@ describe('TrackersSettingsStore', () => {
     assert.equal(read.trackers['gitlab-issues'].enabled, false);
   });
 
+  // The owner's ruling 1 (M6 of the security review): what other members make this device spend of its
+  // tracker accounts is limited by default, 60 calls per member and 6 per item an hour; null is the
+  // person's choice of no limit, kept across a reopen; a file with no limit written reads the defaults
+  it("limits other members' tracker calls by default, keeps the person's null, and refuses a bad value", async () => {
+    const { dir, store: s } = store();
+    assert.deepEqual(s.get().meshCalls, { memberPerHour: 60, itemPerHour: 6 });
+    await writeFile(join(dir, 'trackers.json'), JSON.stringify({ trackers: {} }));
+    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: 60, itemPerHour: 6 }, 'a file of 0.26.1, with no field');
+    const saved = await s.set({ meshCalls: { memberPerHour: 30 } });
+    assert.deepEqual(saved.meshCalls, { memberPerHour: 30, itemPerHour: 6 });
+    const off = await s.set({ meshCalls: { memberPerHour: null, itemPerHour: null } });
+    assert.deepEqual(off.meshCalls, { memberPerHour: null, itemPerHour: null });
+    assert.deepEqual(new TrackersSettingsStore({ dataDir: dir }).get().meshCalls, { memberPerHour: null, itemPerHour: null });
+    for (const meshCalls of [[], { memberPerHour: 0 }, { itemPerHour: 2.5 }, { memberPerHour: 'lots' }]) await assert.rejects(s.set({ meshCalls }), Error, JSON.stringify(meshCalls));
+  });
+
   it('refuses what is not a settings document', async () => {
     const { store: s } = store();
     for (const input of [null, [], 'x', { trackers: [] }, { trackers: { nope: {} } }, { trackers: { jira: {} } }, { trackers: { youtrack: 'on' } }, { trackers: { youtrack: { enabled: 'yes' } } }, { trackers: { youtrack: { binaryPath: 'youtrack-app' } } }]) {

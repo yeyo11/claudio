@@ -1,7 +1,8 @@
 import type { MemoryProposal, MemoryProposalTarget } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, GitCommitVertical, Pencil, X } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, ApiRequestError, keys, useLessons, useMemoryProposals } from '../../../api';
@@ -20,7 +21,6 @@ import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { RoleAvatar, useRoleName } from '../../team/RoleAvatar';
 import { AddJournalDialog } from './JournalForm';
 
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 /** Paths a rule's line names before folding the rest into a count */
 const PATHS_SHOWN = 3;

@@ -13,7 +13,8 @@ import { StalePage } from '../src/components/ReloadOffer';
 test("a page whose code is gone names itself as the page's heading, in the person's language", () => {
   setLanguage('en');
   const en = renderToStaticMarkup(<StalePage />);
-  assert.match(en, /<h1 class="state-title">This page belongs to an older version of Claudio<\/h1>/);
+  // No reload offer is up, so it claims no update (M1 of the web-and-tests review): "did not load"
+  assert.match(en, /<h1 class="state-title">This page did not load<\/h1>/);
   setLanguage('es');
   try {
     assert.match(renderToStaticMarkup(<StalePage />), /<h1 class="state-title">[^<]+<\/h1>/);

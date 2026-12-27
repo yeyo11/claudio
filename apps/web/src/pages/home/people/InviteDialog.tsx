@@ -1,9 +1,9 @@
 import type { Project, SharedProjectGivenRole, SharedProjectInvite } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Share2 } from 'lucide-react';
+import { Share2, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Select } from '@claudio/ui/components/controls';
+import { Collapsible, Select } from '@claudio/ui/components/controls';
 import { Dialog } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { PersonMark } from '@claudio/ui/components/marks';
@@ -28,19 +28,30 @@ const TICKET_QR_VERSION = 40;
 
 const canShare = (): boolean => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-export function InviteDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+/**
+ * `ownPerson`, the owner's own person id: the ticket is for the owner's other devices, which join as the
+ * owner (docs/mesh-projects.md#invites), so nobody is named and no role is chosen
+ */
+export function InviteDialog({ project, ownPerson, onClose }: { project: Project; ownPerson?: string; onClose: () => void }) {
   const { t } = useTranslation('sharing');
   const [invite, setInvite] = useState<SharedProjectInvite | null>(null);
+  const title = invite
+    ? invite.role === 'owner'
+      ? t('invite.own.readyTitle')
+      : t('invite.readyTitle', { name: invite.name })
+    : ownPerson
+      ? t('invite.own.title', { name: project.name })
+      : t('invite.title', { name: project.name });
   return (
-    <Dialog title={invite ? t('invite.readyTitle', { name: invite.name }) : t('invite.title', { name: project.name })} onClose={onClose} width={520} footer={invite ? <Done onClose={onClose} /> : <InviteFooter onClose={onClose} />}>
-      {invite ? <TicketView project={project} invite={invite} /> : <InviteForm project={project} onInvited={setInvite} />}
+    <Dialog title={title} onClose={onClose} width={520} footer={invite ? <Done onClose={onClose} /> : <InviteFooter onClose={onClose} label={ownPerson ? t('invite.own.create') : t('invite.create')} />}>
+      {invite ? <TicketView project={project} invite={invite} /> : ownPerson ? <OwnDevicesForm project={project} person={ownPerson} onInvited={setInvite} /> : <InviteForm project={project} onInvited={setInvite} />}
     </Dialog>
   );
 }
 
 const FORM_ID = 'people-invite-form';
 
-function InviteFooter({ onClose }: { onClose: () => void }) {
+function InviteFooter({ onClose, label }: { onClose: () => void; label: string }) {
   const { t } = useTranslation(['sharing', 'common']);
   return (
     <>
@@ -48,7 +59,7 @@ function InviteFooter({ onClose }: { onClose: () => void }) {
         {t('common:actions.cancel')}
       </button>
       <button type="submit" form={FORM_ID} className="btn btn-primary people-invite-submit" data-testid="invite-submit">
-        {t('invite.create')}
+        {label}
       </button>
     </>
   );
@@ -176,15 +187,56 @@ function InviteForm({ project, onInvited }: { project: Project; onInvited: (invi
   );
 }
 
-/** The ticket, for that person only: as text or a QR, copied or shared from the phone */
-function TicketView({ project, invite }: { project: Project; invite: SharedProjectInvite }) {
+/** The owner's own ticket: what it does, then the same signature as any invite */
+export function OwnDevicesForm({ project, person, onInvited }: { project: Project; person: string; onInvited: (invite: SharedProjectInvite) => void }) {
+  const { t } = useTranslation('sharing');
+  const client = useQueryClient();
+  const make = useMutation({
+    mutationFn: () => sharingApi.invite(project.id, { person }),
+    onSuccess: (invite) => {
+      void client.invalidateQueries({ queryKey: sharingKeys.all });
+      onInvited(invite);
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!make.isPending) make.mutate();
+  };
+  const refusal = make.error ? sharingRefusal(t, make.error) : null;
+  return (
+    <form id={FORM_ID} className="people-invite" onSubmit={submit} noValidate data-testid="invite-own">
+      <p className="small muted">{t('invite.own.body')}</p>
+      {/* The limit the owner accepts by handing it out (docs/mesh-projects.md, Limits) */}
+      <div className="alert alert-warn" data-testid="invite-own-revoked">
+        <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="alert-icon" />
+        <div className="alert-body">{t('invite.own.revoked')}</div>
+      </div>
+      {/* Matters only when the other device is behind: its own refusal says so too */}
+      <Collapsible className="fold" title={t('invite.own.olderTitle')}>
+        <p className="small muted" data-testid="invite-own-older">
+          {t('invite.own.older')}
+        </p>
+      </Collapsible>
+      {make.isPending && <p className="small muted">{t('invite.signing')}</p>}
+      {refusal && (
+        <p className="people-problem tone-bad" role="alert" data-testid="invite-problem">
+          {refusal}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** The ticket, for that person only (or the owner's own devices): as text or a QR, copied or shared from the phone */
+export function TicketView({ project, invite }: { project: Project; invite: SharedProjectInvite }) {
   const { t } = useTranslation('sharing');
   const group = useTabGroup();
   const [hand, setHand] = useState<Hand>('text');
   const days = daysUntil(invite.expiresAt);
+  const own = invite.role === 'owner';
   return (
     <div className="people-ticket" data-testid="invite-ticket">
-      <p className="small muted people-ticket-note">{t('invite.onlyFor', { name: invite.name, count: days, n: formatNumber(days) })}</p>
+      <p className="small muted people-ticket-note">{own ? t('invite.own.onlyFor', { count: days, n: formatNumber(days) }) : t('invite.onlyFor', { name: invite.name, count: days, n: formatNumber(days) })}</p>
       <Tabs
         label={t('invite.handLabel')}
         group={group}
@@ -202,8 +254,8 @@ function TicketView({ project, invite }: { project: Project; invite: SharedProje
           </p>
         ) : (
           <div className="people-ticket-qr">
-            <QrCode text={invite.ticket} label={t('invite.qrLabel', { name: invite.name })} maxVersion={TICKET_QR_VERSION} />
-            <p className="small muted">{t('invite.qrHint', { name: invite.name })}</p>
+            <QrCode text={invite.ticket} label={own ? t('invite.own.qrLabel') : t('invite.qrLabel', { name: invite.name })} maxVersion={TICKET_QR_VERSION} />
+            <p className="small muted">{own ? t('invite.own.qrHint') : t('invite.qrHint', { name: invite.name })}</p>
           </div>
         )}
       </TabPanel>

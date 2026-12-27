@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { BUILD_VERSION, isChunkLoadError, noticeServerVersion, ReloadOffers, reloadApp, serverVersionChange, type WorkerContainer } from '../src/lib/reload.ts';
+import { BUILD_VERSION, isChunkLoadError, noticeChunkFailure, noticeServerVersion, ReloadOffers, reloadApp, serverVersionChange, type WorkerContainer } from '../src/lib/reload.ts';
 
 test('a server running another version is an update, whichever way the numbers moved', () => {
   assert.equal(serverVersionChange('0.17.1', '0.18.0'), '0.18.0');
@@ -134,6 +134,20 @@ test('a page that is itself the offer holds the banner back while it shows, and 
   assert.equal(told, 5);
 });
 
+test('the page that holds the banner back still reads the offer, to say the server was updated', () => {
+  const offers = new ReloadOffers('0.17.1');
+  assert.equal(offers.standing(), null, 'no offer, nothing to say');
+  offers.staleChunk();
+  // The stale page holds the banner on mount and then reads the offer: hidden from it too, its title
+  // fell back to "did not load" though the file had answered 404
+  const release = offers.holdBanner();
+  assert.equal(offers.current(), null, 'the banner steps aside');
+  assert.deepEqual(offers.standing(), { reason: 'stale' }, 'but the page that holds it still knows why');
+  release();
+  offers.dismiss();
+  assert.equal(offers.standing(), null, 'and a dismissed offer is gone for it too');
+});
+
 // ---------- the reload ----------
 
 class FakeWorkers implements WorkerContainer {
@@ -259,4 +273,52 @@ test("inside another server's pages its hello is not this page's version: no rel
   assert.equal(offers.current(), null);
   noticeServerVersion('0.16.0', false, offers);
   assert.deepEqual(offers.current(), { reason: 'updated', version: '0.16.0' });
+});
+
+// The false offer: Vite raises `vite:preloadError` for every failed import, even one its caller
+// handles, and a request that a navigation or a stopped worker aborted fails with the same words as a
+// file a deploy removed. Only the server saying the file is not there is a new build.
+const CHROME = new TypeError('Failed to fetch dynamically imported module: http://claudio.invalid/assets/pulse-Aa11.js');
+
+test('a chunk whose file answers 404 offers the reload', async () => {
+  const offers = new ReloadOffers('1.0.0');
+  const asked: string[] = [];
+  await noticeChunkFailure(CHROME, async (url) => (asked.push(url), 404), offers);
+  assert.deepEqual(asked, ['http://claudio.invalid/assets/pulse-Aa11.js']);
+  assert.deepEqual(offers.current(), { reason: 'stale' });
+});
+
+test('a chunk whose file is still there, or that got no answer, offers nothing', async () => {
+  for (const status of [200, 304, 500, 503, null]) {
+    const offers = new ReloadOffers('1.0.0');
+    await noticeChunkFailure(CHROME, async () => status, offers);
+    assert.equal(offers.current(), null, `answered ${status}`);
+  }
+});
+
+test('a failure that names no file of this origin is not asked about and offers nothing', async () => {
+  for (const error of [new TypeError('Importing a module script failed.'), new TypeError('Failed to fetch dynamically imported module: https://cdn.test/assets/x.js'), new Error('boom'), undefined]) {
+    const offers = new ReloadOffers('1.0.0');
+    await noticeChunkFailure(error, async () => assert.fail('nothing to ask'), offers);
+    assert.equal(offers.current(), null);
+  }
+});
+
+test('the probe asks the server with a HEAD past every cache, and reads a failed request as no answer', async (t) => {
+  const { probeFile } = await import('../src/lib/reload.ts');
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(null, { status: 404 });
+  });
+  assert.equal(await probeFile('http://claudio.invalid/assets/a.js'), 404);
+  assert.deepEqual(calls, [{ url: 'http://claudio.invalid/assets/a.js', init: { method: 'HEAD', cache: 'no-store' } }]);
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  assert.equal(await probeFile('http://claudio.invalid/assets/a.js'), null);
+  // L7 of the web-and-tests review: behind a login proxy (Cloudflare Access) the HEAD is redirected to
+  // a sign-in page that answers 200; that is no word from Claudio about the file
+  t.mock.method(globalThis, 'fetch', async () => Object.defineProperty(new Response(null, { status: 200 }), 'redirected', { value: true }));
+  assert.equal(await probeFile('http://claudio.invalid/assets/a.js'), null, 'a redirected answer is no answer');
 });

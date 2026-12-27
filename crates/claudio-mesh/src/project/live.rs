@@ -14,6 +14,10 @@
 //!   whose person is a current member of the project, except the one it came from. Every op is
 //!   checked where it lands ([`crate::daemon::Daemon::project_ingest`]), so a peer relays, never
 //!   vouches.
+//! - **Revocations.** A device its person revoked, by a record this project holds
+//!   ([`super::revocation`]), is admitted to no session for that project, and its frames there are
+//!   not heard. Records go only to a peer whose hello announced [`REVOCATIONS_VERSION`]: a daemon of
+//!   0.26.1 ends the session on a frame it cannot decode.
 //! - **Membership changes re-check admission.** Any new membership entry re-checks every session:
 //!   a person no longer a member of any project shared with them is closed (code `REVOKED`), and the
 //!   projects they left stop being sent to them at once.
@@ -36,11 +40,12 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
 use super::members::Entry;
 use super::op::{H, Op};
+use super::revocation::{REVOCATIONS_VERSION, Record};
 use super::sync::RosterEntry;
 use crate::daemon::{Daemon, endpoint_addr};
 use crate::keys::{DeviceCert, now_ms, pk_from_hex, pk_hex};
 use crate::state::KnownAddrs;
-use crate::wire::{MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max, write_frame};
+use crate::wire::{MAX_UNADMITTED_FRAME, close, read_frame, read_frame_max, trailing, write_frame};
 
 pub const PROJECT_ALPN: &[u8] = b"claudio-mesh/project/1";
 /// Frames queued towards one peer; a peer that does not read is closed, not buffered for
@@ -59,6 +64,11 @@ pub enum Frame {
     /// The dialler's certificate first; the acceptor's only once the dialler is admitted
     Hello {
         cert: DeviceCert,
+        /// The version of the revocation frames the sender reads ([`REVOCATIONS_VERSION`]), none
+        /// for a daemon of 0.26.1, which never sends it: postcard leaves what follows a value, so
+        /// such a daemon reads this hello as its own, and its hello reads here as `None`.
+        #[serde(default, deserialize_with = "trailing")]
+        revocations: Option<u8>,
     },
     /// What the sender holds of a project: the last seq of each device, and its membership chain
     Summary {
@@ -87,12 +97,19 @@ pub enum Frame {
         project: H,
         payload: String,
     },
+    /// Members' device revocations held for a project ([`super::revocation::Record`]): sent at the
+    /// start of a session and when new ones arrive, only to a peer that announced it reads them.
+    Revocations {
+        project: H,
+        records: Vec<Record>,
+    },
 }
 
 /// The largest signal payload: a claim message is a few hundred bytes
 pub const MAX_SIGNAL: usize = 16 * 1024;
-/// The signals one session may burst: a person's renewals all go at once, one per claim, and the
-/// core keeps at most 256 claims per person
+/// The signals one session may burst: a person's renewals all go at once, one per claim. The
+/// core's limit of 256 claims per person is on by default but the person may switch it off, so this
+/// bucket, not that limit, is what bounds a member's signals here
 pub const SIGNAL_BURST: f64 = 256.0;
 /// The signals one session may send per second past its burst: a renewal a minute per claim is far
 /// below it, and a member flooding signals costs this device and its core no more than this
@@ -134,6 +151,8 @@ struct Session {
     dialler: String,
     since_ms: u64,
     tx: mpsc::Sender<Out>,
+    /// The peer announced it reads revocation frames
+    revocations: bool,
 }
 
 impl Session {
@@ -160,8 +179,8 @@ pub struct Live {
     strikes: Mutex<HashMap<String, Strikes>>,
 }
 
-/// The projects held here that both this device's person and `person` are current members of;
-/// none for a revoked device of this person.
+/// The projects held here that both this device's person and `person` are current members of,
+/// and where `person` did not revoke `device`; none for a revoked device of this person.
 fn shared(d: &Daemon, device: &str, person: &str) -> Vec<String> {
     let Some(me) = d.my_person() else { return Vec::new() };
     if person == me && d.is_revoked(device) {
@@ -172,7 +191,9 @@ fn shared(d: &Daemon, device: &str, person: &str) -> Vec<String> {
             .into_iter()
             .filter(|id| {
                 ps.get(id).is_some_and(|p| {
-                    p.chain().role_now(person).is_some() && p.chain().role_now(&me).is_some()
+                    p.chain().role_now(person).is_some()
+                        && p.chain().role_now(&me).is_some()
+                        && !p.revoked_device(person, device)
                 })
             })
             .collect()
@@ -181,6 +202,19 @@ fn shared(d: &Daemon, device: &str, person: &str) -> Vec<String> {
 
 fn is_member(d: &Daemon, project: &str, person: &str) -> bool {
     d.with_projects(|ps| ps.get(project).is_some_and(|p| p.chain().role_now(person).is_some()))
+}
+
+/// A current member's device that its person did not revoke, by the records of this project.
+fn heard(d: &Daemon, project: &str, person: &str, device: &str) -> bool {
+    d.with_projects(|ps| {
+        ps.get(project)
+            .is_some_and(|p| p.chain().role_now(person).is_some() && !p.revoked_device(person, device))
+    })
+}
+
+/// What this daemon announces in its hello.
+fn announce(d: &Daemon) -> Option<u8> {
+    d.revocations_on().then_some(REVOCATIONS_VERSION)
 }
 
 fn writes(d: &Daemon, project: &str, person: &str) -> bool {
@@ -195,14 +229,21 @@ fn admit(d: &Daemon, remote: &str, cert: &DeviceCert) -> Result<(String, String)
     if d.my_cert().is_none() {
         bail!("this device is not enrolled");
     }
-    if cert.device != remote {
-        bail!("the certificate is for another key");
-    }
-    cert.verify()?;
+    certified(remote, cert)?;
     if shared(d, remote, &cert.person).is_empty() {
         bail!("not a member of a project held here");
     }
     Ok((cert.person.clone(), cert.device_name.clone()))
+}
+
+/// The person a peer claims is the one whose key signed the certificate of the key the handshake
+/// proved: the boundary that keeps a device of someone else out of the owner's place, whatever its
+/// own daemon checks or skips (an attacker runs a daemon of their own).
+fn certified(remote: &str, cert: &DeviceCert) -> Result<()> {
+    if cert.device != remote {
+        bail!("the certificate is for another key");
+    }
+    cert.verify()
 }
 
 /// Ops cut into frames of about [`CHUNK_BYTES`].
@@ -255,7 +296,9 @@ impl Live {
             let Some(p) = ps.get(project) else { return Vec::new() };
             targets
                 .iter()
-                .filter(|(_, person)| p.chain().role_now(person).is_some())
+                .filter(|(dev, person)| {
+                    p.chain().role_now(person).is_some() && !p.revoked_device(person, dev)
+                })
                 .map(|(dev, _)| dev.clone())
                 .collect()
         });
@@ -270,6 +313,26 @@ impl Live {
                 frames.push(Frame::Ops { project: pid.clone(), ops: c.clone() });
             }
             self.send_to(&dev, frames);
+        }
+    }
+
+    /// Revocation records of a project to every session of a member that reads them, but `except`.
+    pub fn send_revocations(&self, d: &Daemon, project: &str, records: &[Record], except: Option<&str>) {
+        if records.is_empty() {
+            return;
+        }
+        let targets: Vec<(String, String)> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(dev, s)| s.revocations && Some(dev.as_str()) != except)
+            .map(|(dev, s)| (dev.clone(), s.person.clone()))
+            .collect();
+        for (dev, person) in targets {
+            if heard(d, project, &person, &dev) {
+                self.send_to(&dev, revocation_frames(project, records.to_vec()));
+            }
         }
     }
 
@@ -288,7 +351,9 @@ impl Live {
             let Some(p) = ps.get(project) else { return Vec::new() };
             targets
                 .into_iter()
-                .filter(|(_, person)| p.chain().role_now(person).is_some())
+                .filter(|(dev, person)| {
+                    p.chain().role_now(person).is_some() && !p.revoked_device(person, dev)
+                })
                 .map(|(dev, _)| dev)
                 .collect()
         });
@@ -404,13 +469,13 @@ pub async fn accept(d: Arc<Daemon>, conn: Connection, permit: OwnedSemaphorePerm
         let hello: Frame =
             tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
                 .await??;
-        let Frame::Hello { cert } = hello else { bail!("expected a hello") };
+        let Frame::Hello { cert, revocations } = hello else { bail!("expected a hello") };
         let (person, name) = admit(&d, &remote, &cert)?;
-        Ok::<_, anyhow::Error>((send, recv, person, name))
+        Ok::<_, anyhow::Error>((send, recv, person, name, revocations.is_some_and(|v| v >= 1)))
     }
     .await;
     drop(permit);
-    let (mut send, recv, person, name) = match r {
+    let (mut send, recv, person, name, reads) = match r {
         Ok(x) => x,
         Err(e) => {
             // Nothing was sent: a refused dialler gets a close and no application byte
@@ -420,10 +485,11 @@ pub async fn accept(d: Arc<Daemon>, conn: Connection, permit: OwnedSemaphorePerm
         }
     };
     let Some(mine) = d.my_cert() else { return };
-    if write_frame(&mut send, &Frame::Hello { cert: mine }).await.is_err() {
+    if write_frame(&mut send, &Frame::Hello { cert: mine, revocations: announce(&d) }).await.is_err() {
         return;
     }
-    session(d, conn, send, recv, remote.clone(), person, name, remote).await;
+    let peer = Peer { device: remote.clone(), person, name, dialler: remote, revocations: reads };
+    session(d, conn, send, recv, peer).await;
 }
 
 async fn dial(d: &Arc<Daemon>, device: &str, hints: KnownAddrs) -> Result<()> {
@@ -436,14 +502,14 @@ async fn dial(d: &Arc<Daemon>, device: &str, hints: KnownAddrs) -> Result<()> {
             .await
             .map_err(|_| anyhow!("connect timed out"))??;
     let (mut send, mut recv) = conn.open_bi().await?;
-    write_frame(&mut send, &Frame::Hello { cert: mine }).await?;
+    write_frame(&mut send, &Frame::Hello { cert: mine, revocations: announce(d) }).await?;
     let reply = tokio::time::timeout(
         Duration::from_secs(5),
         read_frame_max::<Frame, _>(&mut recv, MAX_UNADMITTED_FRAME),
     )
     .await;
-    let cert = match reply {
-        Ok(Ok(Frame::Hello { cert })) => cert,
+    let (cert, reads) = match reply {
+        Ok(Ok(Frame::Hello { cert, revocations })) => (cert, revocations.is_some_and(|v| v >= 1)),
         Ok(Ok(_)) => bail!("expected a hello"),
         Ok(Err(e)) => bail!("refused: {e:#} ({:?})", conn.close_reason()),
         Err(_) => bail!("no hello"),
@@ -456,8 +522,8 @@ async fn dial(d: &Arc<Daemon>, device: &str, hints: KnownAddrs) -> Result<()> {
         }
     };
     let d = d.clone();
-    let device = device.to_string();
-    tokio::spawn(async move { session(d, conn, send, recv, device, person, name, me).await });
+    let peer = Peer { device: device.to_string(), person, name, dialler: me, revocations: reads };
+    tokio::spawn(async move { session(d, conn, send, recv, peer).await });
     Ok(())
 }
 
@@ -469,6 +535,8 @@ pub async fn dial_loop(d: Arc<Daemon>) {
     loop {
         tick.tick().await;
         let (Some(me), Some(_)) = (d.device_id(), d.my_cert()) else { continue };
+        // A revocation into a project joined since, or not published before a restart
+        d.publish_revocations();
         let Some(my_person) = d.my_person() else { continue };
         let mut targets: BTreeMap<String, KnownAddrs> = BTreeMap::new();
         for project in d.with_projects(|ps| ps.ids()) {
@@ -481,7 +549,9 @@ pub async fn dial_loop(d: Arc<Daemon>) {
                 }
                 let mut out: Vec<(String, KnownAddrs)> = known
                     .iter()
-                    .filter(|(_, k)| chain.role_now(&k.person).is_some())
+                    .filter(|(dev, k)| {
+                        chain.role_now(&k.person).is_some() && !p.revoked_device(&k.person, dev)
+                    })
                     .map(|(dev, k)| {
                         (
                             dev.clone(),
@@ -489,7 +559,9 @@ pub async fn dial_loop(d: Arc<Daemon>) {
                         )
                     })
                     .collect();
-                for peer in &p.meta.peers {
+                for peer in
+                    p.meta.peers.iter().filter(|peer| !p.revoked_device(chain.owner(), &peer.device.0))
+                {
                     out.push((
                         peer.device.0.clone(),
                         KnownAddrs {
@@ -546,8 +618,9 @@ fn try_dial(d: &Arc<Daemon>, dev: String, hints: KnownAddrs) {
     });
 }
 
-/// The frames that open a session for one project: a summary and a roster.
-fn opening(d: &Daemon, project: &str) -> Vec<Frame> {
+/// The frames that open a session for one project: a summary, a roster, and the revocations held
+/// when the peer reads them.
+fn opening(d: &Daemon, project: &str, reads_revocations: bool) -> Vec<Frame> {
     let summary = d.with_projects(|ps| {
         let p = ps.get(project)?;
         Some(Frame::Summary {
@@ -561,20 +634,32 @@ fn opening(d: &Daemon, project: &str) -> Vec<Frame> {
     if let Some(aud) = d.sync.audience(d, project) {
         out.push(Frame::Roster { project: H::new(project), devices: aud.roster });
     }
+    if reads_revocations && d.revocations_on() {
+        let records = d.with_projects(|ps| ps.get(project).map(|p| p.revocations().records()));
+        if let Some(records) = records {
+            out.extend(revocation_frames(project, records));
+        }
+    }
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn session(
-    d: Arc<Daemon>,
-    conn: Connection,
-    mut send: SendStream,
-    mut recv: RecvStream,
+/// One frame per record: a record carries a whole device list, up to about a mebibyte, and a frame
+/// holds at most four.
+fn revocation_frames(project: &str, records: Vec<Record>) -> Vec<Frame> {
+    records.into_iter().map(|r| Frame::Revocations { project: H::new(project), records: vec![r] }).collect()
+}
+
+/// The other end of a session, as its hello and the handshake established it.
+struct Peer {
     device: String,
     person: String,
     name: String,
     dialler: String,
-) {
+    revocations: bool,
+}
+
+async fn session(d: Arc<Daemon>, conn: Connection, mut send: SendStream, mut recv: RecvStream, peer: Peer) {
+    let Peer { device, person, name, dialler, revocations } = peer;
     let (tx, mut rx) = mpsc::channel::<Out>(QUEUE);
     let s = Session {
         person: person.clone(),
@@ -583,6 +668,7 @@ async fn session(
         dialler,
         since_ms: now_ms(),
         tx: tx.clone(),
+        revocations,
     };
     if !d.sync.live.register(&device, s) {
         return;
@@ -590,7 +676,7 @@ async fn session(
     eprintln!("claudio-mesh: project peer {} ({name}) connected", &device[..8]);
     d.project_peer(&device, &person, &name, true);
     for project in shared(&d, &device, &person) {
-        for f in opening(&d, &project) {
+        for f in opening(&d, &project, revocations) {
             let _ = tx.try_send(Out::Frame(f));
         }
     }
@@ -658,10 +744,12 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
         | Frame::Entries { project, .. }
         | Frame::Ops { project, .. }
         | Frame::Roster { project, .. }
-        | Frame::Signal { project, .. } => project.0.clone(),
+        | Frame::Signal { project, .. }
+        | Frame::Revocations { project, .. } => project.0.clone(),
     };
-    // Only a current member's frames, and only for a project held here
-    if !is_member(d, &project, person) {
+    // Only a current member's frames, only for a project held here, and none from a device its
+    // person revoked there
+    if !heard(d, &project, person, device) {
         return;
     }
     match f {
@@ -669,7 +757,10 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
         Frame::Summary { members, entries, heads, .. } => {
             let theirs: BTreeMap<String, u64> = heads.into_iter().map(|(dev, seq)| (dev.0, seq)).collect();
             let answer = d.with_projects(|ps| {
-                let p = ps.get(&project)?;
+                let p = ps.get_mut(&project)?;
+                // Whether this device holds what the peer does: until it has caught up with one peer
+                // it gives no head of its own for a revoked device (`Project::my_revocation`)
+                p.peer_heads(device, &theirs);
                 let ops = p.missing_for(&theirs);
                 let all = if p.chain().head() != members.0 || p.chain().len() != entries as usize {
                     p.entries()
@@ -699,6 +790,23 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
             }
             let Some(name) = d.sync.live.name_of(device) else { return };
             d.project_signal_in(&project, person, device, &name, payload);
+        }
+        Frame::Revocations { records, .. } => {
+            if !d.revocations_on() {
+                return;
+            }
+            // A record that does not check out cost a whole list's signatures: a strike, as for
+            // a run that fails
+            let refused = d
+                .project_revocations_in(&project, records, Some(device))
+                .is_some_and(|(_, _, forged)| forged > 0);
+            if refused && d.sync.live.strike(device) {
+                eprintln!(
+                    "claudio-mesh: project peer {} rate-limited: its revocations keep failing",
+                    &device[..8]
+                );
+                d.sync.live.close(device, close::RATE_LIMITED, b"rate limited");
+            }
         }
     }
 }
@@ -733,6 +841,57 @@ mod tests {
             SIGNAL_BURST as usize,
             "never more than the burst"
         );
+    }
+
+    /// The frames as 0.26.1 wrote them, before the hello announced revocations
+    #[derive(Serialize, Deserialize, Debug)]
+    enum OldFrame {
+        Hello { cert: DeviceCert },
+    }
+
+    /// L5 of the 2026-12-27 review: what keeps a forged device out of the owner's place is the
+    /// issuing peer's admission, not the joiner's own daemon. A device whose certificate names the
+    /// owner's person but was signed by another key is refused there; so is one that shows the
+    /// owner's genuine certificate of another device; the owner's own device is admitted.
+    #[test]
+    fn admission_refuses_a_device_that_claims_the_owners_person_with_another_key() {
+        let (owner, eve) = (iroh::SecretKey::generate(), iroh::SecretKey::generate());
+        let device = iroh::SecretKey::generate();
+        let remote = crate::keys::pk_hex(&device.public());
+        let genuine = DeviceCert::issue(&owner, &device.public(), "Jose's laptop");
+        assert!(certified(&remote, &genuine).is_ok());
+        // Eve's key signs a certificate that names the owner's person
+        let mut claim = DeviceCert::issue(&eve, &device.public(), "Jose's laptop");
+        claim.person = genuine.person.clone();
+        assert!(certified(&remote, &claim).is_err(), "a foreign signature under the owner's person id");
+        // The owner's genuine certificate, shown by a key it does not certify
+        let other = crate::keys::pk_hex(&iroh::SecretKey::generate().public());
+        assert!(certified(&other, &genuine).is_err(), "another device's certificate");
+    }
+
+    #[test]
+    fn a_hello_announces_revocations_and_old_and_new_daemons_read_each_others() {
+        let person = iroh::SecretKey::generate();
+        let cert = DeviceCert::issue(&person, &iroh::SecretKey::generate().public(), "A");
+        let new = postcard::to_allocvec(&Frame::Hello {
+            cert: cert.clone(),
+            revocations: Some(REVOCATIONS_VERSION),
+        })
+        .unwrap();
+        // A daemon of 0.26.1 reads it as its own hello
+        match postcard::from_bytes::<OldFrame>(&new).unwrap() {
+            OldFrame::Hello { cert: c } => assert_eq!(c, cert),
+        }
+        // Its hello reads here as one that announces nothing: it is sent no revocation frame
+        let old = postcard::to_allocvec(&OldFrame::Hello { cert: cert.clone() }).unwrap();
+        match postcard::from_bytes::<Frame>(&old).unwrap() {
+            Frame::Hello { cert: c, revocations } => assert_eq!((c, revocations), (cert.clone(), None)),
+            f => panic!("{f:?}"),
+        }
+        match postcard::from_bytes::<Frame>(&new).unwrap() {
+            Frame::Hello { revocations, .. } => assert_eq!(revocations, Some(REVOCATIONS_VERSION)),
+            f => panic!("{f:?}"),
+        }
     }
 
     #[test]

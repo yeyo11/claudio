@@ -4,7 +4,8 @@
     "noId": "(sin id)",
     "id": "Id",
     "name": "Nombre",
-    "model": "Modelo"
+    "model": "Modelo",
+    "meshTools": "Herramientas de coordinación"
   },
   "defaultPlaceholder": "predeterminado",
   "attemptsPerTask": "Intentos por tarea",
@@ -66,6 +67,9 @@
     "cannotStart_other": "No puede empezar hasta que {{names}} se reintenten o se descarten.",
     "givenUp": "Descartada: el grafo termina sin esta rama.",
     "previousFailed": "El intento anterior falló:",
+    "attentionCommitRefused": "Los hooks del repositorio rechazaron el commit de Claudio, así que el trabajo sigue sin commit en el worktree.",
+    "attentionMergeConflict": "Su rama no se ha fusionado, así que el grafo no está completo.",
+    "attentionUncommitted": "Claudio no pudo hacer commit de trabajo de su worktree, así que ese trabajo no está en su rama.",
     "prompt": "Prompt",
     "result": "Resultado",
     "chat": "Chat",
@@ -108,7 +112,10 @@
       "pending": "Aún no ha empezado",
       "stopped": "Detenida antes de terminar",
       "interrupted": "Interrumpida por un reinicio"
-    }
+    },
+    "badgeNotMerged": "Sin fusionar",
+    "attentionPaths_one": "Conflicto en",
+    "attentionPaths_other": "Conflictos en"
   },
   "list": {
     "templates": "Plantillas",

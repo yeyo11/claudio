@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T20:00:00Z
-updated_at: 2026-12-19T23:30:00Z
+updated_at: 2026-12-25T18:00:00Z
 tags:
     - mesh
     - orchestration
@@ -129,8 +129,11 @@ entry: prepare the worktree (dependencies merged) ── push HEAD → origin re
    (compared as host and path through `normalizeRemote`, whatever the scheme or credentials), fetches
    the base into it and checks it is the commit named. It then runs the task as an orchestration of
    its own (`Orchestrator.createPlaced`): one task, a worktree from that base, the entry graph's
-   model, effort, permission mode, allowed tools and attempts, the task's limits, and a prompt made
-   of the dependencies' results and the task's own. The request is held to a launch's own checks:
+   model, effort, permission mode, allowed tools and attempts, the task's limits, its choice of
+   coordination tools (`meshTools`, the task's else the graph's, under the target's own project no),
+   and a prompt made of the dependencies' results and the task's own. `PLACED_TASK_FIELDS` names
+   every field of a task as carried or kept on the entry device (`dependsOn`, `cwd`, `workItemId`,
+   `device`), typed so a new field fails the type check until someone decides. The request is held to a launch's own checks:
    limits are finite numbers above zero (`normalizeLimits`), the task goes through `cleanTask`, and
    the daily spend cap refuses it as it would a launch (`409 spend-cap`). The graph's guard override
    travels, but the target keeps only what tightens its own settings (`tighteningOnly`: a rule or

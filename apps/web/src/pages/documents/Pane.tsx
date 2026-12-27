@@ -1,7 +1,8 @@
 import type { DocumentFile, DocumentTie, Project } from '@claudio/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, Copy, FileText, Pencil, Trash2 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ApiRequestError, api, keys, useDocumentFile } from '../../api';
@@ -22,7 +23,6 @@ import { mainTie } from './model';
 import { RoleAvatar, useRoleName } from '../team/RoleAvatar';
 import { copyText } from '@claudio/ui/lib/clipboard';
 
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 export type PaneMode = 'view' | 'edit';
 

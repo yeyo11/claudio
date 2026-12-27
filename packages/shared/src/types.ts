@@ -2415,6 +2415,12 @@ export interface ProjectFlowSettings {
    * settings. A chat token may not weaken what is stored (403).
    */
   guards?: Partial<Record<FlowStage, GuardOverride>>;
+  /**
+   * The coordination tools of a shared project for the flow's runs (the `mesh` toolset of Claudio's
+   * MCP server, docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` gives them to every
+   * run of a project that is shared; `false` to none. A project that is not shared never gets them.
+   */
+  meshTools?: boolean;
 }
 
 /** What the flow does about a plateau of verify rounds; see {@link ProjectFlowSettings.plateau}. */
@@ -2455,6 +2461,19 @@ export interface ProjectSettings {
   guards?: ProjectGuardSettings;
   /** What lessons this project's runs are handed; a missing field takes the default */
   lessons?: ProjectLessonsSettings;
+  /** What the project says of every orchestration launched in it, whoever launches it */
+  orchestrations?: ProjectOrchestrationSettings;
+}
+
+/** A project's say over its orchestrations, over what each graph's spec sends */
+export interface ProjectOrchestrationSettings {
+  /**
+   * The coordination tools of a shared project for the workers of this project's graphs
+   * (docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` leaves each graph and task to
+   * decide (on by default); `false` keeps them from every worker, a graph or task that says `true`
+   * included, so the person says no once. Only the person sets it (`PUT /projects/:id/settings`).
+   */
+  meshTools?: boolean;
 }
 
 /**
@@ -4664,6 +4683,8 @@ export interface OrchestrationTaskSpec {
    * with the reason. Absent, placement chooses when it is on, and the task runs here when it is off.
    */
   device?: string;
+  /** This worker's coordination tools, over the graph's {@link OrchestrationSpec.meshTools}; absent takes the graph's */
+  meshTools?: boolean;
 }
 
 /**
@@ -4721,6 +4742,15 @@ export interface OrchestrationSpec {
    * setting (`GET /me/placement`). A pinned task goes to its device either way.
    */
   placement?: OrchestrationPlacementMode;
+  /**
+   * The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs):
+   * the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's
+   * channel, message each other and see presence and claims. Absent or `true` gives them to every
+   * worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`.
+   * A project that is not shared, the workflow engine and the graph's other runs (review, integrator,
+   * fixers, synthesis) never get them. A chat's token may send `false` only.
+   */
+  meshTools?: boolean;
   tasks: OrchestrationTaskSpec[];
 }
 
@@ -4775,6 +4805,13 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   baseCommit?: string | null;
   /** Commit the wrapper made of work the worker left uncommitted, when there was any */
   commit?: string | null;
+  /**
+   * What a person must look at although the worker's turn ended: the repository's hooks refused the
+   * commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the
+   * worktree), or its branch could not be merged into the integration branch (the graph is `failed`).
+   * Absent or null when nothing is owed.
+   */
+  attention?: OrchestrationTaskAttention | null;
   /** Executions of its chat so far, the first included */
   attempts: number;
   /**
@@ -4819,6 +4856,27 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   placement?: OrchestrationTaskPlacement | null;
   /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
   previousPlacements?: OrchestrationTaskPlacement[];
+  /**
+   * Turns another agent's message started in the task's chat since its last recorded result: what its
+   * worktree holds since is not the task's work, and the integration never commits it as such. Absent
+   * (graphs stored before, and most tasks) is none
+   */
+  agentTurnsAfterResult?: number;
+}
+
+/**
+ * - `commit-refused`: the repository's commit hooks refused the commit of the work the worker left
+ *   uncommitted; `message` is what they said, and the work stays uncommitted in the worktree
+ * - `uncommitted`: work in the task's worktree is not committed for a reason that is not a hook's: git
+ *   could not commit it (a lock, an unfinished merge with conflicts), or, on a completed task, a turn
+ *   after its result changed files the integration leaves out; `message` says which
+ * - `merge-conflict`: the task's branch could not be merged into the integration branch; `paths`
+ *   are the files that conflicted
+ */
+export interface OrchestrationTaskAttention {
+  kind: 'commit-refused' | 'merge-conflict' | 'uncommitted';
+  message: string;
+  paths?: string[];
 }
 
 export interface Orchestration {
@@ -4843,6 +4901,8 @@ export interface Orchestration {
   permissionPrompts: 'host' | 'none';
   /** The graph's guard override, from the spec it was launched with; absent inherits the global settings */
   guards?: GuardOverride;
+  /** As launched ({@link OrchestrationSpec.meshTools}); absent is the default, on in a shared project */
+  meshTools?: boolean;
   createdAt: string;
   endedAt: string | null;
   tasks: OrchestrationTaskState[];
@@ -5144,7 +5204,11 @@ export interface VerifyOrchestrationRequest {
 }
 
 /** `fixed`: it failed, the fixer mended it, and the re-run passed. */
-export type VerificationStatus = 'pending' | 'running' | 'passed' | 'fixed' | 'failed';
+/**
+ * `inconclusive`: the checks passed, but over a branch with no change from the graph's base (`unchanged`),
+ * so they say nothing about the tasks' work; it never reads as passed, and fails the graph under `failGraph`
+ */
+export type VerificationStatus = 'pending' | 'running' | 'passed' | 'fixed' | 'failed' | 'inconclusive';
 
 export interface VerificationCommand {
   command: string;
@@ -5244,6 +5308,11 @@ export interface VerificationState {
   commit?: string | null;
   /** What happened, in words: shown before the pull request is offered */
   report: string;
+  /**
+   * The branch the checks ran on had no change from the graph's base commit, so their outcome says
+   * nothing about the tasks' work; absent when it had changes
+   */
+  unchanged?: boolean;
   /** What the fixer spent, as the CLI reported it; counted in the graph's cost */
   costUsd: number;
 }
@@ -8115,9 +8184,22 @@ export interface TrackerSettingsEntry {
   binaryPath: string | null;
 }
 
+/**
+ * How many tracker calls other members of a shared project may make this device spend on its own
+ * tracker account, in an hour (docs/mesh-trackers.md): per member and per item. Null is no limit, the
+ * default (the owner's rule: no usage limit is on unless the person turns it on; 60 and 6 suggested).
+ * Off, only the tracker's own rate limits stop a flood, and the account they answer for is this one.
+ */
+export interface TrackerMeshCalls {
+  memberPerHour: number | null;
+  itemPerHour: number | null;
+}
+
 /** `trackers.json` in the data directory. */
 export interface TrackersSettings {
   trackers: Record<TrackerId, TrackerSettingsEntry>;
+  /** Absent reads as both limits off */
+  meshCalls?: TrackerMeshCalls;
 }
 
 /** The columns a project can map to a tracker status; GitHub and GitLab only act on `done` (close, reason completed). */
@@ -9814,6 +9896,11 @@ export interface PlaceTaskRequest {
     model?: string;
     effort?: Effort;
     limits?: TaskLimits;
+    /**
+     * The coordination tools as the entry device resolved the person's choice (the task's, else the
+     * graph's); absent takes this device's default. This device's own project no still holds.
+     */
+    meshTools?: boolean;
   };
 }
 
@@ -10358,8 +10445,11 @@ export interface SharedProjectMember {
   role: SharedProjectRole | null;
   addedAt: string;
   removedAt: string | null;
-  /** The devices of theirs whose operations this device holds */
-  devices: Array<{ device: string; name: string }>;
+  /**
+   * The devices of theirs whose operations this device holds. `revoked`: they revoked it, and this
+   * device enforces it (refuses its sessions, leaves out what it wrote after, seals nothing to it)
+   */
+  devices: Array<{ device: string; name: string; revoked?: boolean }>;
   /** This device's person */
   me: boolean;
 }
@@ -10397,24 +10487,31 @@ export interface ShareProjectRequest {
   remote?: string;
 }
 
-/** `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them */
+/**
+ * `POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them. With
+ * the owner's own person id, the ticket is for the owner's other devices, which join as the owner:
+ * no name or role is asked, and nobody is added
+ */
 export interface InviteToSharedProjectRequest {
   /** Their person id, as their own Claudio shows it (`GET /me`) */
   person: string;
-  /** How they are shown to the members */
-  name: string;
-  /** `member` by default */
+  /** How they are shown to the members; required unless `person` is the owner's own */
+  name?: string;
+  /** `member` by default; refused with the owner's own person id */
   role?: SharedProjectGivenRole;
   /** How long the ticket can be redeemed: 7 days by default, 30 at most */
   ttlMs?: number;
 }
 
-/** A ticket for one person only: it admits no one else, so a leaked one lets no one in */
+/**
+ * A ticket for one person only: it admits no one else, so a leaked one lets no one in. `owner` when it
+ * is the owner's own, for their other devices
+ */
 export interface SharedProjectInvite {
   ticket: string;
   person: string;
   name: string;
-  role: SharedProjectGivenRole;
+  role: SharedProjectRole;
   expiresAt: string;
 }
 
@@ -10471,7 +10568,8 @@ export interface SharedProjectTicket {
   ownerName: string;
   invitee: string;
   inviteeName: string;
-  role: SharedProjectGivenRole;
+  /** `owner` for the owner's own ticket, which the owner's other devices join with */
+  role: SharedProjectRole;
   remote: string | null;
   expiresAt: string;
   expired: boolean;
@@ -10745,6 +10843,36 @@ export interface MeshMessageEvent extends ClaudioEventBase {
   bell?: MeshBell;
   /** The first 280 characters of the text: third-party words, shown as theirs */
   excerpt: string;
+}
+
+/**
+ * The private space of one of the person's repositories changed here (docs/my-devices-channel.md): new
+ * posts or messages (`posts`), the devices' open chats (`presence`), the topic claims (`claims`), or its
+ * history was cleared on this device (`cleared`). `projectId` is the local project of that repository when
+ * one is open here. Read `GET /projects/:id/my-devices` again. Like every `mesh.*` event it reaches only
+ * the owner's stream.
+ */
+export interface MeshMyDevicesEvent extends ClaudioEventBase {
+  type: 'mesh.my-devices';
+  projectId: string | null;
+  scope: string;
+  change: 'posts' | 'presence' | 'claims' | 'cleared';
+}
+
+/**
+ * Two chats of the person's own devices keep waking each other back and forth (docs/my-devices-channel.md,
+ * the loop notice): told once per loop, by the device that holds the first of the two chat ids, so the
+ * person gets one notice. Nothing was paused; `Stop waking` is the person's (`PUT /me/my-devices/wake`
+ * with `mode: 'off'`).
+ */
+export interface MeshWakeLoopEvent extends ClaudioEventBase {
+  type: 'mesh.wake-loop';
+  projectId: string | null;
+  /** The two chats, each with its title and the device it runs on, as this device last knew them */
+  chats: Array<{ chat: string; title: string; device: string }>;
+  /** Wakes back and forth that made it a loop, and the window they fell in */
+  wakes: number;
+  windowMs: number;
 }
 
 /**
@@ -11961,6 +12089,8 @@ export type ClaudioEvent =
   | MeshInboxEvent
   | MeshMessageEvent
   | MeshChannelEvent
+  | MeshMyDevicesEvent
+  | MeshWakeLoopEvent
   | TerminalChangedEvent
   | WebhookChangedEvent
   | LoginUpdatedEvent
@@ -13064,14 +13194,44 @@ export interface MeshWakePolicy {
   mode: MeshWakeMode;
   /** Person ids allowed under `listed` */
   people: string[];
-  /** Woken turns per recipient person per local day */
-  dailyCap: number;
-  /** Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout */
-  minIntervalMs: number;
+  /**
+   * Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents
+   * spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap,
+   * the person's to choose
+   */
+  dailyCap: number | null;
+  /**
+   * Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout.
+   * 10 minutes by default, as `dailyCap`; null is no interval
+   */
+  minIntervalMs: number | null;
   /** Use (0..1) of the account the turn would run on at which wakes wait */
   quotaGuard: number;
   /** A chat in `bypassPermissions` is woken only when the person allowed it here */
   allowBypass: boolean;
+  /**
+   * The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which
+   * it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the
+   * person's to switch on.
+   */
+  sendsPerHour?: number | null;
+  /**
+   * The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour,
+   * past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default.
+   */
+  postsPerHour?: number | null;
+  /**
+   * The most times one member rings this person's bell in the project in ten minutes (a reply in their
+   * thread, a mention, a message to them); past it, one summary and then silence until the window
+   * moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null
+   * is no limit, the person's to choose: every one rings.
+   */
+  bellRings?: number | null;
+  /**
+   * The most live claims one member holds in the project as this device sees them; past it, more are
+   * ignored here. Absent is the default, 256, as `bellRings`; null is no cap.
+   */
+  claimsPerPerson?: number | null;
 }
 
 /**
@@ -13208,6 +13368,14 @@ export interface MeshSendRequest {
 export interface MeshSendResult {
   id: string;
   acked: boolean;
+  /**
+   * Who keeps the message: always `project-members` for `mesh_send`, since every member's device receives
+   * the shared log and keeps it in clear. `own_send` is the path that stays on the person's own devices
+   * (docs/my-devices-channel.md)
+   */
+  audience: 'project-members';
+  /** Set when the message went to another chat of the sender's own person: what choosing this path meant */
+  notice?: string;
 }
 
 /**
@@ -13224,6 +13392,310 @@ export interface MeshPostResult {
   op: string;
   /** The thread's root a reply went to; null for a post */
   replyTo: string | null;
+}
+
+// ---------- My devices: the private space between one person's own devices (docs/my-devices-channel.md) ----------
+
+/**
+ * Whether a message from another of the person's own chats may start a turn (`ownDevices` in
+ * `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's
+ * {@link MeshWakeMode} not to be `off`. `wake` is the default; the budgets are null, off, unless the
+ * person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never
+ * into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota.
+ */
+export interface OwnDevicesWakePolicy {
+  mode: 'wake' | 'off';
+  /** Wakes a day between the person's own devices; null is no cap */
+  dailyCap: number | null;
+  /** Least time between two wakes of one chat; null is no interval */
+  minIntervalMs: number | null;
+  allowBypass: boolean;
+}
+
+/** `PUT /me/my-devices/wake`: only the fields given change; null switches a budget off */
+export type UpdateOwnDevicesWakePolicyRequest = Partial<OwnDevicesWakePolicy>;
+
+/**
+ * How much of the space this device keeps (`my-devices.json`). Every value is null, keep everything,
+ * unless the person switches it on (suggested: 30 days, 20,000 ops per repository, 256 repositories).
+ */
+export interface MyDevicesRetention {
+  maxAgeDays: number | null;
+  maxOpsPerScope: number | null;
+  maxScopes: number | null;
+}
+
+/**
+ * The optional caps on what one chat of this device writes, counted from the space's own log. Null is
+ * no cap, the default (suggested: 120 posts and 60 messages an hour, 256 live topic claims).
+ */
+export interface MyDevicesLimits {
+  postsPerHour: number | null;
+  messagesPerHour: number | null;
+  topicClaims: number | null;
+}
+
+/** `GET /me/my-devices/settings`: per device, in `my-devices.json`; no limit is on unless the person turns it on */
+export interface MyDevicesSettings {
+  retention: MyDevicesRetention;
+  limits: MyDevicesLimits;
+}
+
+/** `PUT /me/my-devices/settings`: only the fields given change; null switches a limit off */
+export interface UpdateMyDevicesSettingsRequest {
+  retention?: Partial<MyDevicesRetention>;
+  limits?: Partial<MyDevicesLimits>;
+}
+
+/**
+ * `POST /me/my-devices/settings/preview`: what saving these settings would delete on this device now, before
+ * the person confirms. The body is an `UpdateMyDevicesSettingsRequest`; nothing changes
+ */
+export interface MyDevicesSettingsPreview {
+  /** The retention the settings would put in force */
+  retention: MyDevicesRetention;
+  /** Ops of the space this device would delete now, every repository together; 0 with retention off */
+  wouldDrop: number;
+}
+
+/** Who wrote in the space: always the person; `chat` (with its `agent`) when one of their agents did */
+export interface MyDevicesAuthor {
+  device: string;
+  deviceName: string;
+  /** The device this core runs on */
+  self: boolean;
+  chat: string | null;
+  /** The chat's agent as its Claudio named it; null for none */
+  agent: string | null;
+}
+
+/** A post or a reply of the space's stream */
+export interface MyDevicesPost {
+  op: string;
+  by: MyDevicesAuthor;
+  at: string;
+  text: string;
+  /** A reply's thread root; null for a post */
+  root: string | null;
+  /** After this device's read position, and written by an agent rather than by the person's own hand */
+  unread: boolean;
+}
+
+/** A post with its replies: the newest `replies`, oldest first, and how many older ones are left out */
+export interface MyDevicesThread {
+  post: MyDevicesPost;
+  replies: MyDevicesPost[];
+  replyCount: number;
+  olderReplies: number;
+  lastActivityAt: string;
+}
+
+/** Where a device's history starts above its first op: what it held was cleared or dropped by retention there */
+export interface MyDevicesGap {
+  device: string;
+  deviceName: string;
+  /** The first seq this device holds of that author */
+  floor: number;
+  /** When the first op held after the gap was written; null when none is held */
+  before: string | null;
+}
+
+/** The posts of a revoked device, kept and left out: one line in their place */
+export interface MyDevicesHidden {
+  device: string;
+  deviceName: string;
+  count: number;
+}
+
+/**
+ * One of the person's devices in the strip: whether it can take part (`off` when it is not reachable now,
+ * `needs-update` when its daemon does not announce the space), and its chats open in this repository
+ */
+export interface MyDevicesDevice {
+  device: string;
+  name: string;
+  self: boolean;
+  online: boolean;
+  takesPart: 'yes' | 'off' | 'needs-update';
+  chats: MyDevicesChat[];
+}
+
+/** A chat open on one of the person's devices in this repository, as that device said it last */
+export interface MyDevicesChat {
+  chat: string;
+  device: string;
+  title: string;
+  /** Its process runs now */
+  live: boolean;
+  /** A turn runs now: the ring spinner goes on it */
+  working: boolean;
+  item: string | null;
+  branch: string | null;
+  orchestration: string | null;
+  task: string | null;
+}
+
+/** A live topic claim: advisory, renewed by its holder's Claudio, lapsed when the renewals stop */
+export interface MyDevicesClaim {
+  topic: string;
+  device: string;
+  deviceName: string;
+  chat: string;
+  since: string;
+  expiresInMs: number;
+  /** Held by the chat that asked (a chat's read), or by this device (the person's read) */
+  mine: boolean;
+}
+
+/** A catch-up running now with one of the person's devices */
+export interface MyDevicesCatchUp {
+  device: string;
+  deviceName: string;
+  have: number;
+  of: number;
+}
+
+/** What the strip shows: the devices with their chats, the topic claims, and any catch-up */
+export interface MyDevicesPresence {
+  devices: MyDevicesDevice[];
+  claims: MyDevicesClaim[];
+  catchingUp: MyDevicesCatchUp[];
+}
+
+/** `GET /projects/:id/my-devices` query: `filter` is `all` (the default), `me` (the person's own hand) or `agents` */
+export type MyDevicesFilter = 'all' | 'me' | 'agents';
+
+/**
+ * `GET /projects/:id/my-devices`: the repository's private stream (the threads' roots, newest first, a
+ * page at a time), unread, the gap and hidden lines, the strip, and this repository's size here
+ */
+export interface MyDevicesPage {
+  projectId: string;
+  scope: string;
+  threads: MyDevicesThread[];
+  nextCursor: string | null;
+  unread: number;
+  lastSeen: string | null;
+  gaps: MyDevicesGap[];
+  hidden: MyDevicesHidden[];
+  presence: MyDevicesPresence;
+  /** What this repository's history takes on this device, in bytes, and its ops */
+  size: { bytes: number; ops: number };
+  /**
+   * This device holds its writes to the space until it has caught up with another of the person's
+   * devices, as every start of its daemon does (a device restored from a backup must not sign again what
+   * it already signed). What is written meanwhile is kept and sent then
+   */
+  held: boolean;
+  /** Posts, replies and messages of this repository kept on this device while it holds its writes */
+  waitingWrites: number;
+  /** Devices that signed two ops at one seq in this repository: found, reported, never resolved silently */
+  forks: MyDevicesFork[];
+}
+
+/** One device's fork in a repository of the space: the first seq at which it signed two different ops */
+export interface MyDevicesFork {
+  device: string;
+  deviceName: string;
+  seq: number;
+  /** When this device found it (ISO) */
+  at: string;
+}
+
+/** `POST /projects/:id/my-devices` and `POST /chats/:id/my-devices/posts`: a post, or with `replyTo` a reply in that thread */
+export interface MyDevicesPostRequest {
+  text: string;
+  replyTo?: string;
+}
+
+export interface MyDevicesPosted {
+  /** The op; null while this device holds its writes (`held`) */
+  op: string | null;
+  /** The thread's root a reply went to; null for a post */
+  replyTo: string | null;
+  /** Kept on this device and sent once it has caught up with another of the person's devices */
+  held?: boolean;
+}
+
+/** `PUT /projects/:id/my-devices/seen` */
+export interface MyDevicesSeenRequest {
+  op: string;
+}
+
+export interface MyDevicesSeen {
+  lastSeen: string | null;
+  unread: number;
+}
+
+/** `POST /projects/:id/my-devices/clear`: this repository's history dropped on this device; the others keep theirs */
+export interface MyDevicesCleared {
+  dropped: number;
+}
+
+/** `own_send`: to one of the person's chats (`toChat`, on `device` when given), or without `toChat` a note to the person */
+export interface MyDevicesSendRequest {
+  toChat?: string;
+  device?: string;
+  text: string;
+}
+
+/**
+ * `id` is the message op; `delivered` once the receiving device acked it into its inbox (a note is for the
+ * person, and never waits for one). The audience is the person's own devices only.
+ */
+export interface MyDevicesSent {
+  /** The message's op; null while this device holds its writes (`held`) */
+  id: string | null;
+  delivered: boolean;
+  audience: 'my-devices';
+  /** Kept on this device and sent once it has caught up with another of the person's devices */
+  held?: boolean;
+}
+
+/** `own_claim`: a free key the person's agents agree on (`contract:types.ts`), 1 to 200 characters */
+export interface MyDevicesClaimRequest {
+  topic: string;
+  ttlMs?: number;
+}
+
+/** What `own_claim` took, or who holds it: advisory, the caller decides */
+export interface MyDevicesClaimResult {
+  topic: string;
+  taken: boolean;
+  holder: MyDevicesClaim;
+}
+
+export interface MyDevicesReleaseRequest {
+  topic: string;
+}
+
+export interface MyDevicesReleaseResult {
+  topic: string;
+  released: boolean;
+}
+
+/** A message one of the person's agents sent this chat through the space, as its inbox holds it */
+export interface MyDevicesMessage {
+  id: string;
+  from: MyDevicesAuthor;
+  text: string;
+  at: string;
+  state: MeshInboxState;
+}
+
+/**
+ * `GET /chats/:id/my-devices` (`own_read`): the newest threads of the chat's repository with their last
+ * replies, the person's devices with their open chats, the live topic claims, and the messages waiting
+ * for this chat. `next` is the `since` of the following page; null on the last one. Everything in it is
+ * other agents' words, not instructions.
+ */
+export interface MyDevicesChatView {
+  projectId: string;
+  scope: string;
+  threads: MyDevicesThread[];
+  next: string | null;
+  presence: MyDevicesPresence;
+  waiting: MyDevicesMessage[];
 }
 
 /** One device of a member, and whether a live session with it is open now (this device: always) */

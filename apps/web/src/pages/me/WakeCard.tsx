@@ -26,20 +26,52 @@ import { waitStates } from './WaitLabel';
 /** The guard's default, as the wake service has it: past this use of the account, wakes wait */
 const DEFAULT_GUARD = 0.85;
 const MINUTE_MS = 60_000;
+/**
+ * The wake budgets' defaults, which the server fills in (the owner's ruling 1: limits on what other
+ * people's agents can start are on by default), and what one switched back on fills in
+ */
+export const SUGGESTED_DAILY_CAP = 20;
+export const SUGGESTED_INTERVAL_MINUTES = 10;
+/** The bell's limit per member (in ten minutes) and the claims cap per member: on by default, as the server has them */
+export const SUGGESTED_BELL_RINGS = 10;
+export const SUGGESTED_CLAIMS_PER_PERSON = 256;
+
+/** A budget's value as the editor holds it: whether it is on, and the number it keeps while off */
+export interface WakeBudget {
+  on: boolean;
+  value: number | undefined;
+}
+
+/** The editor's two budgets from a stored policy: off where it is null, the suggestion standing by */
+export function wakeBudgets(policy: Pick<MeshWakePolicy, 'dailyCap' | 'minIntervalMs'>): { dailyCap: WakeBudget; minutes: WakeBudget } {
+  return {
+    dailyCap: { on: policy.dailyCap !== null, value: policy.dailyCap ?? SUGGESTED_DAILY_CAP },
+    minutes: { on: policy.minIntervalMs !== null, value: policy.minIntervalMs !== null ? Math.round(policy.minIntervalMs / MINUTE_MS) : SUGGESTED_INTERVAL_MINUTES },
+  };
+}
+
+/** A limit of what other members may do (`bellRings`, `claimsPerPerson`): on by default where absent, off where the person saved null */
+export function memberLimit(stored: number | null | undefined, suggested: number): WakeBudget {
+  return { on: stored !== null, value: stored ?? suggested };
+}
+
+/** What a budget saves: null while off, else its number (the suggestion for an emptied field) */
+export function budgetValue(budget: WakeBudget, suggested: number): number | null {
+  return budget.on ? (budget.value ?? suggested) : null;
+}
 
 /** The other members, who are the ones whose agents can write to mine */
 const others = (shared: SharedProject) => shared.members.filter((m) => !m.me && m.role !== null);
 
-/** "Los miembros · 20 al día", "Nadie", "Rubén · 5 al día", "Rubén y 2 más · 5 al día" */
+/** "Los miembros · 20 al día", "Nadie", "Rubén · 5 al día", "Rubén y 2 más · 5 al día", and "Los miembros" with no daily cap */
 export function wakeSummary(t: TFunction<'me'>, policy: MeshWakePolicy, names: (person: string) => string | null): string {
   if (policy.mode === 'off') return t('wake.summary.off');
-  const perDay = t('wake.summary.perDay', { n: formatNumber(policy.dailyCap) });
-  if (policy.mode === 'members') return `${t('wake.summary.members')} · ${perDay}`;
+  const withCap = (who: string) => (policy.dailyCap === null ? who : `${who} · ${t('wake.summary.perDay', { n: formatNumber(policy.dailyCap) })}`);
+  if (policy.mode === 'members') return withCap(t('wake.summary.members'));
   const listed = policy.people.map(names).filter((n): n is string => Boolean(n));
   const first = listed[0];
-  if (!first) return `${t('wake.summary.nobodyListed')} · ${perDay}`;
-  const who = listed.length === 1 ? first : t('wake.summary.andMore', { name: first, count: listed.length - 1, n: formatNumber(listed.length - 1) });
-  return `${who} · ${perDay}`;
+  if (!first) return withCap(t('wake.summary.nobodyListed'));
+  return withCap(listed.length === 1 ? first : t('wake.summary.andMore', { name: first, count: listed.length - 1, n: formatNumber(listed.length - 1) }));
 }
 
 /** Why the rule was not saved, in the person's words: a refusal the sharing routes know, else a sentence of ours, never the server's English */
@@ -54,10 +86,12 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<MeshWakeMode>(policy.mode);
   const [people, setPeople] = useState<string[]>(policy.people);
-  const [dailyCap, setDailyCap] = useState<number | undefined>(policy.dailyCap);
-  const [minutes, setMinutes] = useState<number | undefined>(Math.round(policy.minIntervalMs / MINUTE_MS));
+  const [dailyCap, setDailyCap] = useState<WakeBudget>(() => wakeBudgets(policy).dailyCap);
+  const [minutes, setMinutes] = useState<WakeBudget>(() => wakeBudgets(policy).minutes);
   const [guard, setGuard] = useState(policy.quotaGuard < 1);
   const [allowBypass, setAllowBypass] = useState(policy.allowBypass);
+  const [bellRings, setBellRings] = useState<WakeBudget>(() => memberLimit(policy.bellRings, SUGGESTED_BELL_RINGS));
+  const [claims, setClaims] = useState<WakeBudget>(() => memberLimit(policy.claimsPerPerson, SUGGESTED_CLAIMS_PER_PERSON));
   const guardValue = policy.quotaGuard < 1 ? policy.quotaGuard : DEFAULT_GUARD;
   const save = useMutation({
     mutationFn: (body: UpdateMeshWakePolicyRequest) => sharingApi.setWake(shared.projectId, body),
@@ -68,13 +102,16 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
   });
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
+    const interval = budgetValue(minutes, SUGGESTED_INTERVAL_MINUTES);
     save.mutate({
       mode,
       people: mode === 'listed' ? people : policy.people,
-      dailyCap: dailyCap ?? policy.dailyCap,
-      minIntervalMs: (minutes ?? Math.round(policy.minIntervalMs / MINUTE_MS)) * MINUTE_MS,
+      dailyCap: budgetValue(dailyCap, SUGGESTED_DAILY_CAP),
+      minIntervalMs: interval === null ? null : interval * MINUTE_MS,
       quotaGuard: guard ? guardValue : 1,
       allowBypass,
+      bellRings: budgetValue(bellRings, SUGGESTED_BELL_RINGS),
+      claimsPerPerson: budgetValue(claims, SUGGESTED_CLAIMS_PER_PERSON),
     });
   };
   const title = t('wake.editTitle', { project: shared.name });
@@ -111,19 +148,24 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
       )}
       {mode !== 'off' && (
         <>
-          <div className="me-wake-row">
-            <span className="me-wake-text">
-              <span>{t('wake.dailyCap')}</span>
-              <span className="small muted">{t('wake.dailyCapHint')}</span>
-            </span>
-            <NumberInput value={dailyCap} onChange={setDailyCap} min={1} max={1000} aria-label={t('wake.dailyCap')} />
+          <p className="small muted me-wake-limits">{t('wake.limitsNote')}</p>
+          <div className="me-wake-row" data-testid="me-wake-daily-cap">
+            <Switch className="check me-wake-switch" checked={dailyCap.on} onChange={(on) => setDailyCap((b) => ({ ...b, on }))}>
+              <span className="me-wake-text">
+                <span>{t('wake.dailyCap')}</span>
+                <span className="small muted">{t('wake.dailyCapHint')}</span>
+              </span>
+            </Switch>
+            {dailyCap.on && <NumberInput value={dailyCap.value} onChange={(value) => setDailyCap((b) => ({ ...b, value }))} min={1} max={1000} aria-label={t('wake.dailyCap')} />}
           </div>
-          <div className="me-wake-row">
-            <span className="me-wake-text">
-              <span>{t('wake.interval')}</span>
-              <span className="small muted">{t('wake.intervalHint')}</span>
-            </span>
-            <NumberInput value={minutes} onChange={setMinutes} min={1} max={1440} aria-label={t('wake.intervalLabel')} />
+          <div className="me-wake-row" data-testid="me-wake-interval">
+            <Switch className="check me-wake-switch" checked={minutes.on} onChange={(on) => setMinutes((b) => ({ ...b, on }))}>
+              <span className="me-wake-text">
+                <span>{t('wake.interval')}</span>
+                <span className="small muted">{t('wake.intervalHint')}</span>
+              </span>
+            </Switch>
+            {minutes.on && <NumberInput value={minutes.value} onChange={(value) => setMinutes((b) => ({ ...b, value }))} min={1} max={1440} aria-label={t('wake.intervalLabel')} />}
           </div>
           <Switch className="check me-wake-switch" checked={guard} onChange={setGuard}>
             {t('wake.quotaGuard', { percent: formatPercent(Math.round(guardValue * 100)) })}
@@ -136,6 +178,29 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
           </Switch>
         </>
       )}
+      {/* What other members may do apply whoever may wake: always shown, below what the mode hides */}
+      <div className="me-wake-field" data-testid="me-wake-others">
+        <span className="me-wake-label">{t('wake.othersTitle')}</span>
+        {mode === 'off' && <p className="small muted me-wake-limits">{t('wake.limitsNote')}</p>}
+        <div className="me-wake-row" data-testid="me-wake-bell-rings">
+          <Switch className="check me-wake-switch" checked={bellRings.on} onChange={(on) => setBellRings((b) => ({ ...b, on }))}>
+            <span className="me-wake-text">
+              <span>{t('wake.bellRings')}</span>
+              <span className="small muted">{t('wake.bellRingsHint')}</span>
+            </span>
+          </Switch>
+          {bellRings.on && <NumberInput value={bellRings.value} onChange={(value) => setBellRings((b) => ({ ...b, value }))} min={1} max={10_000} aria-label={t('wake.bellRingsLabel')} />}
+        </div>
+        <div className="me-wake-row" data-testid="me-wake-claims">
+          <Switch className="check me-wake-switch" checked={claims.on} onChange={(on) => setClaims((b) => ({ ...b, on }))}>
+            <span className="me-wake-text">
+              <span>{t('wake.claimsPerPerson')}</span>
+              <span className="small muted">{t('wake.claimsPerPersonHint')}</span>
+            </span>
+          </Switch>
+          {claims.on && <NumberInput value={claims.value} onChange={(value) => setClaims((b) => ({ ...b, value }))} min={1} max={10_000} aria-label={t('wake.claimsPerPerson')} />}
+        </div>
+      </div>
       {save.error ? <ErrorBox error={wakeErrorWords(t, tSharing, save.error)} title={t('wake.failed')} /> : null}
     </form>
   );

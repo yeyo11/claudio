@@ -656,6 +656,17 @@
   gap: 12px;
 }
 
+/* A budget's switch carries its words and takes the row; the number appears beside it once it is on */
+.me-wake-row .me-wake-switch {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.me-wake-limits {
+  margin: 0;
+}
+
 /* The value keeps its four digits whatever its label needs */
 .me-wake-row .number-input {
   flex: none;
@@ -691,7 +702,8 @@
 
 @media (pointer: coarse) {
   .select-trigger.me-wake-trigger,
-  .me-wake-person .check {
+  .me-wake-person .check,
+  .me-wake-row .me-wake-switch {
     min-height: 44px;
   }
 }
@@ -711,5 +723,100 @@
   .me-wake-row {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+/* ---------- My devices: the private space's settings on this device (docs/my-devices-channel.md) ---------- */
+/* The rule is a plain sentence in --fg: it is what the card is about, not a warning */
+.me-md-rule {
+  margin: 0;
+  color: var(--fg);
+}
+
+.me-md-groups {
+  gap: 16px;
+  container-type: inline-size;
+}
+
+/* Three groups, each a legend and its rows, with the wake card's rows (.me-wake-row) */
+.me-md-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.me-md-group + .me-md-group {
+  margin-top: 8px;
+}
+
+.me-md-legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+}
+
+/* The number's column is kept on every row, on or off, so switching one on never rewraps its words
+   nor moves the rows below; the fields line up on its right edge */
+.me-md-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+}
+
+.me-md-number .number-input {
+  width: 100%;
+}
+
+/* Off, the field keeps its room and leaves the page: not seen, not focusable, not read */
+.me-md-number.is-off {
+  visibility: hidden;
+}
+
+/* A narrow card (a phone): the number takes a line of its own under the words, at the same width, on or off */
+@container (max-width: 480px) {
+  .me-md-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .me-md-number {
+    justify-self: end;
+    width: 168px;
+  }
+}
+
+/* The waking budgets: switched off on the card they keep their room, hidden and out of reach, so the
+   card does not shrink under the pointer (wakeRows in MyDevicesCard.tsx) */
+.me-md-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.me-md-rows.is-off {
+  visibility: hidden;
+}
+
+.me-md-everything {
+  display: grid;
+  margin: 0 0 4px;
+}
+
+.me-md-everything > span {
+  grid-area: 1 / 1;
+}
+
+.me-md-everything > .is-off {
+  visibility: hidden;
+}
+
+@media (max-width: 900px) {
+  .me-md-group .me-wake-switch {
+    min-height: var(--touch);
   }
 }

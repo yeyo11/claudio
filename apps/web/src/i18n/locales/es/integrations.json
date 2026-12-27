@@ -66,6 +66,14 @@
     "link": "Cómo iniciar sesión en otro host"
   },
   "tracker": {
+    "calls": {
+      "title": "Proyectos compartidos",
+      "body": "Cuántas llamadas al gestor pueden hacer otros miembros con tu cuenta cuando este dispositivo sincroniza el gestor de un proyecto compartido. Estos límites protegen tu cuenta de otras personas, así que están activos de forma predeterminada; si los desactivas, solo los límites del propio gestor frenan un exceso, y cuentan contra tu cuenta.",
+      "memberPerHour": "Llamadas por miembro, cada hora",
+      "memberPerHourHint": "Después, sus peticiones esperan a la hora siguiente",
+      "itemPerHour": "Llamadas por elemento, cada hora",
+      "itemPerHourHint": "Después, una columna que no deja de moverse no se sincroniza hasta que pase la hora"
+    },
     "title": "Gestores de incidencias",
     "total_one": "{{count}} gestor",
     "total_other": "{{count}} gestores",

@@ -20,6 +20,16 @@ const shows = (m) => `return document.querySelector('.transcript')?.innerText.in
 const settle = (page) => page.eval(`await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,120))));return true`);
 const reads = (page, since) =>
   page.eval(`return performance.getEntriesByType('resource').filter(e=>e.startTime>${since}&&e.name.split('?')[0].endsWith('/chats/${SESSION}')).map(e=>e.name.split('?')[1]||'')`);
+/**
+ * Where a window of reads starts. The browser keeps 250 resource entries by default and drops every
+ * one after; reading 4,600 entries back with their chunks came near that on main and went past it on
+ * the own-devices branch, so the reads a window checks were never recorded. The buffer is made large
+ * enough at the start instead of cleared, so every window keeps the history before it. Which requests
+ * the branch added to a chat page was not measured (the web-and-tests review's L1 asks for a run on
+ * both branches, logging the entries at the first window).
+ */
+const ROOMY_BUFFER = 10_000;
+const startReads = (page) => page.eval('return performance.now()');
 /** Out through the list of chats and back in, after the page has gone stale, so coming back reads its end again. */
 async function leaveAndReturn(page) {
   await page.waitFor(`const a=document.querySelector('a[href="/chats"]');if(!a)return false;a.click();return true`, { label: 'the chats list' });
@@ -33,6 +43,7 @@ export default async ({ page, api, check, dirs }) => {
   const file = seedTranscript(dirs.configDir, PROJECT, SESSION, TOTAL);
   try {
     await page.goto(`/chats/${SESSION}`, 300);
+    await page.eval(`performance.setResourceTimingBufferSize(${ROOMY_BUFFER});return true`);
     await page.waitFor(shows(mark(TOTAL - 1)), { label: 'the newest message is rendered' });
     // Letting go of the end takes the reader's own input: a wheel up, as a person would. Every scroll
     // up below starts with one too, since one made by nobody is taken back to the end
@@ -44,7 +55,7 @@ export default async ({ page, api, check, dirs }) => {
     await page.waitFor(shows(mark(0)), { label: 'the first message' });
 
     // ---- Leaving keeps what is held, cut to the cap; coming back reads the end alone ----
-    let since = await page.eval('return performance.now()');
+    let since = await startReads(page);
     await leaveAndReturn(page);
     check((await page.eval(aboveCount)) === TOTAL - PAGE - MAX_HELD, `what was held comes back, the oldest pages beyond the cap let go (${await page.eval(aboveCount)} above)`);
     let read = await reads(page, since);
@@ -62,7 +73,7 @@ export default async ({ page, api, check, dirs }) => {
     // ---- The chat grew past what is held while nobody looked: the next pages are not thrown away ----
     growTranscript(file, SESSION, TOTAL, TOTAL + GROWTH);
     check((await api.get(`/chats/${SESSION}?limit=1`)).body.total === TOTAL + GROWTH, 'the API sees the chat grow');
-    since = await page.eval('return performance.now()');
+    since = await startReads(page);
     await leaveAndReturn(page);
     // Coming back shows the page held from before at its end until the reads land: being at the end
     // means nothing until the newest message is there too. A wait that still fails says where the

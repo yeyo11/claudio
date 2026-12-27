@@ -4,7 +4,8 @@
     "noId": "(no id)",
     "id": "Id",
     "name": "Name",
-    "model": "Model"
+    "model": "Model",
+    "meshTools": "Coordination tools"
   },
   "defaultPlaceholder": "default",
   "attemptsPerTask": "Attempts per task",
@@ -66,6 +67,9 @@
     "cannotStart_other": "It cannot start until {{names}} are retried or given up.",
     "givenUp": "Given up: the graph finishes without this branch.",
     "previousFailed": "Previous attempt failed:",
+    "attentionCommitRefused": "The repository's hooks refused Claudio's commit, so the work is still uncommitted in the worktree.",
+    "attentionMergeConflict": "Its branch was not merged, so the graph is not complete.",
+    "attentionUncommitted": "Claudio could not commit work in its worktree, so that work is not in its branch.",
     "prompt": "Prompt",
     "result": "Result",
     "chat": "Chat",
@@ -108,7 +112,10 @@
       "pending": "Not started yet",
       "stopped": "Stopped before it finished",
       "interrupted": "Interrupted by a restart"
-    }
+    },
+    "badgeNotMerged": "Not merged",
+    "attentionPaths_one": "Conflict in",
+    "attentionPaths_other": "Conflicts in"
   },
   "list": {
     "templates": "Templates",

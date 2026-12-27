@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { MeshClaimTarget } from '@claudio/shared';
 import { CHANNEL_MARK, channelEnvelope } from '../src/coordination/channel.ts';
-import { CLAIM_TTL_MS, ClaimTable, MAX_CLAIMS_PER_PERSON } from '../src/coordination/claims.ts';
+import { CLAIM_GRACE_MS, CLAIM_TTL_MS, ClaimTable, SUGGESTED_CLAIMS_PER_PERSON } from '../src/coordination/claims.ts';
 import type { WakeChatView, WakeHost } from '../src/coordination/wake.ts';
 import { COORDINATION_VERSION, type ClaimMessage } from '../src/coordination/transport.ts';
 import { Db } from '../src/db.ts';
 import { messageIdOf } from '../src/coordination/daemon-transport.ts';
 import type { ClaudioEventInput } from '../src/events.ts';
 import type { MeshProjectMember, MeshProjectMembers, MeshProjectMessage, MeshProjectPost, MeshProjectState, MeshServiceEvent } from '../src/mesh/index.ts';
-import { MeshCoordination } from '../src/mesh-coordination.ts';
+import { MESH_WAKE_FILE, MeshCoordination } from '../src/mesh-coordination.ts';
 import { SharedProjectError, type SharedProjectRead, type SharedProjects } from '../src/shared-projects.ts';
 import { TRACKER_SYNC_MARK } from '../src/trackers/mesh-sync.ts';
 import { tempConfig } from './helpers.ts';
@@ -70,7 +70,7 @@ function state(messages: MeshProjectMessage[], channel: MeshProjectPost[] = []):
  * Jose's core: chat `c-in` works in the local project shared as P, `c-other` in a project that is
  * not shared, `c-none` in none. Ana and Bea are members of P on other devices.
  */
-function rig() {
+function rig(dataDir: string = mkdtempSync(join(tmpdir(), 'claudio-coordination-'))) {
   const listeners = new Set<(event: MeshServiceEvent) => void>();
   const readers = new Set<(read: SharedProjectRead) => void>();
   let last: { state: MeshProjectState; members: MeshProjectMembers } | null = null;
@@ -80,10 +80,11 @@ function rig() {
   const events: ClaudioEventInput[] = [];
   const appended: Array<{ projectId: string; ops: unknown[] }> = [];
   const live = new Set<string>();
+  const ownWakes: Array<[string, string, string]> = [];
   let written = 0;
   /** A new op id for every op the rig's daemon writes: e…e1, e…e2 */
   const nextOp = (fill: string) => (written += 1).toString(16).padStart(64, fill);
-  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', admission: { room: true }, quota: { account: null, utilization: null, out: false } };
+  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: null, utilization: null, out: false } };
   const wakeHost: WakeHost = {
     view: (chatId) => (chatId in projects ? view : null),
     deliver: (chatId) => void delivered.push(chatId),
@@ -114,7 +115,7 @@ function rig() {
   } as unknown as SharedProjects;
   const db = new Db(tempConfig());
   const coordination = new MeshCoordination({
-    dataDir: mkdtempSync(join(tmpdir(), 'claudio-coordination-')),
+    dataDir,
     db,
     mesh: {
       onEvent: (listener) => {
@@ -144,6 +145,7 @@ function rig() {
     },
     observe: () => () => undefined,
     emit: (event) => void events.push(event),
+    ownChatsWoke: (projectId, from, to) => void ownWakes.push([projectId, from, to]),
   });
   coordination.start();
   const read = (messages: MeshProjectMessage[] = [], anaRole: MeshProjectMember['role'] = 'member', channel: MeshProjectPost[] = [], patch: Partial<MeshProjectState> = {}) => {
@@ -162,7 +164,7 @@ function rig() {
     await coordination.stop();
     db.close();
   };
-  return { coordination, delivered, calls, events, appended, live, read, signal, peer, close };
+  return { coordination, delivered, calls, events, appended, live, ownWakes, read, signal, peer, close };
 }
 
 /** Longer than the coordination's wait for changes to the live claims to settle */
@@ -207,12 +209,20 @@ test("a viewer's claim is not heard, and a removed member's claims go at the nex
   }
 });
 
-test("one member's flood of claims stops at the bound, and the others still claim", () => {
+test('with no cap, the default, a member holds as many live claims as they take', () => {
   const table = new ClaimTable(() => 0);
   const ana = { person: ANA, device: 'da', chat: 'c-ana' };
-  const taken = Array.from({ length: MAX_CLAIMS_PER_PERSON * 4 }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length;
-  assert.equal(taken, MAX_CLAIMS_PER_PERSON);
-  assert.equal(table.list().length, MAX_CLAIMS_PER_PERSON);
+  const n = SUGGESTED_CLAIMS_PER_PERSON * 4;
+  assert.equal(Array.from({ length: n }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length, n);
+});
+
+test("with the cap switched on, one member's flood of claims stops there, and the others still claim", () => {
+  const cap = SUGGESTED_CLAIMS_PER_PERSON;
+  const table = new ClaimTable(() => 0, CLAIM_GRACE_MS, (project) => (project === P ? cap : null));
+  const ana = { person: ANA, device: 'da', chat: 'c-ana' };
+  const taken = Array.from({ length: cap * 4 }, (_, i) => table.apply(claim(ana, `flood/${String(i)}`)).kind).filter((k) => k === 'taken').length;
+  assert.equal(taken, cap);
+  assert.equal(table.list().length, cap);
   const target: MeshClaimTarget = { project: P, kind: 'branch', name: 'feat/jose' };
   assert.equal(table.apply({ ...claim({ person: JOSE, device: 'dj', chat: 'c-in' }, 'feat/jose'), target }).kind, 'taken');
   // A renewal of what Ana holds still goes through
@@ -425,7 +435,7 @@ test('every channel write is a plain post op the 0.23 daemon already takes, so a
   }
 });
 
-test("a chat posts and replies as itself, never text with Claudio's mark, and at most 30 times an hour", async () => {
+test("a chat posts and replies as itself, never text with Claudio's mark, and at most `postsPerHour` times an hour once the person sets it", async () => {
   const r = rig();
   try {
     const root = '1'.repeat(64);
@@ -440,6 +450,7 @@ test("a chat posts and replies as itself, never text with Claudio's mark, and at
     const now = Date.now();
     const earlier = Array.from({ length: 20 }, (_, i): MeshProjectPost => ({ op: (0x100 + i).toString(16).padStart(64, 'a'), by: { person: JOSE, device: 'dj', chat: 'c-in' }, atMs: now - 1000 - i, text: `p${String(i)}` }));
     r.read([], 'member', [cpost('1', CT, 'one'), ...earlier, cpost('2', now - 10, 'other chat', { person: JOSE, device: 'dj', chat: 'c-other' }), cpost('3', now - 2 * 60 * 60_000, 'old', { person: JOSE, device: 'dj', chat: 'c-in' })]);
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: 30 });
     for (let i = 0; i < 9; i += 1) await r.coordination.post('c-in', { text: `post ${String(i)}` });
     await assert.rejects(r.coordination.post('c-in', { text: 'one too many' }), { statusCode: 429, reason: 'channel.too-many' });
     // The view the agent reads: the newest threads, each with its last replies
@@ -690,7 +701,22 @@ test('this device says its open chats of each shared project to its members, and
   }
 });
 
-test('a burst of posts tells the screens once, and one that rings does so ten times and then once for the rest', async () => {
+test('with the bell limit switched off by the person, a burst that rings rings each time', async () => {
+  const r = rig();
+  try {
+    r.read();
+    await r.coordination.setWakePolicy('local-1', { bellRings: null });
+    const op = (n: number) => n.toString(16).padStart(64, '0');
+    const posts = (from: number, count: number, text: string): MeshProjectPost[] => Array.from({ length: count }, (_, i) => ({ ...cpost('0', CT + from + i, text), op: op(from + i) }));
+    r.read([], 'member', posts(1, 50, 'hey @Jose'));
+    const bells = r.events.flatMap((e) => (e.type === 'mesh.channel' ? [e.bell] : []));
+    assert.deepEqual(bells, Array.from({ length: 50 }, () => undefined), 'fifty rings: the person switched the limit off');
+  } finally {
+    await r.close();
+  }
+});
+
+test('with the bell limit on by default, a burst that rings does so ten times and then once for the rest', async () => {
   const r = rig();
   try {
     r.read();
@@ -777,5 +803,238 @@ test('For you reads a log of 20,000 messages in time that follows its length', a
     assert.equal(r.coordination.forYouMessages().length, 5_001);
   } finally {
     await r.close();
+  }
+});
+
+// The owner's rule that no usage limit is on by default: the channel's posts per hour are a setting of
+// the project's coordination policy, off until the person sets a number
+test("a chat's posts are not capped by default; `postsPerHour` caps each chat once the person sets it, and null switches it off again", async () => {
+  const r = rig();
+  try {
+    r.read([], 'member', []);
+    assert.equal(r.coordination.wakePolicy('local-1').postsPerHour ?? null, null, 'off by default');
+    for (let i = 0; i < 500; i += 1) await r.coordination.post('c-in', { text: `post ${String(i)}` });
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: 2 });
+    // What it posted before the cap was set counts too: it is the last hour's
+    await assert.rejects(r.coordination.post('c-in', { text: 'one too many' }), { statusCode: 429, reason: 'channel.too-many' });
+    await r.coordination.setWakePolicy('local-1', { postsPerHour: null });
+    assert.equal(r.coordination.wakePolicy('local-1').postsPerHour ?? null, null);
+    await r.coordination.post('c-in', { text: 'free again' });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 0 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 1.5 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { postsPerHour: 'many' }), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
+
+// M4 of the review of the owner-devices and worker-mesh changes, under the owner's rule that no usage
+// limit is on by default: a cap on a chat's mesh_send exists only as a setting of the project's
+// coordination policy, off until the person sets a number
+test("a chat's messages are not capped by default; `sendsPerHour` caps each chat once the person sets it, and null switches it off again", async () => {
+  const r = rig();
+  try {
+    r.read();
+    assert.equal(r.coordination.wakePolicy('local-1').sendsPerHour ?? null, null, 'off by default');
+    for (let i = 0; i < 40; i += 1) await r.coordination.send('c-in', { to: ANA, text: `note ${String(i)}` });
+    await r.coordination.setWakePolicy('local-1', { sendsPerHour: 2 });
+    // What it sent before the cap was set counts too: it is the last hour's
+    await assert.rejects(r.coordination.send('c-in', { to: ANA, text: 'one too many' }), { statusCode: 429, reason: 'messages.too-many' });
+    await assert.rejects(r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'to a chat too' }), { statusCode: 429, reason: 'messages.too-many' });
+    await r.coordination.setWakePolicy('local-1', { sendsPerHour: null });
+    await r.coordination.send('c-in', { to: ANA, text: 'free again' });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { sendsPerHour: 0 }), { statusCode: 400 });
+    await assert.rejects(r.coordination.setWakePolicy('local-1', { sendsPerHour: 'many' }), { statusCode: 400 });
+  } finally {
+    await r.close();
+  }
+});
+
+// docs/my-devices-channel.md, the owner's Q6: an agent may still write to another chat of its own person
+// through the shared project. Not refused, not rerouted into the private space, and the answer says what
+// that path means: every member's device keeps the text in clear
+test('mesh_send to this person own chat is accepted and says its audience is the project members', async () => {
+  const r = rig();
+  try {
+    r.read();
+    const own = await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
+    assert.equal(own.audience, 'project-members');
+    assert.match(own.notice ?? '', /every member's device receives it and keeps it in clear/);
+    assert.match(own.notice ?? '', /own_send/);
+    assert.ok(r.calls.some((c) => c.method === 'project.append'), 'it went through the shared log');
+    const other = await r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'for Ana' });
+    assert.equal(other.audience, 'project-members');
+    assert.equal(other.notice, undefined, 'only a message to the sender own person carries the notice');
+    assert.equal((await r.coordination.send('c-in', { to: ANA, text: 'to Ana herself' })).audience, 'project-members');
+  } finally {
+    await r.close();
+  }
+});
+
+// The owner's ruling on M4 of the own-devices review, with no settings file at all
+test("a message from my chat on another device through a shared project left at off waits in the inbox, never a turn", async () => {
+  const r = rig();
+  try {
+    const fromMyOtherDevice: MeshProjectMessage = { op: '6'.repeat(64), by: { person: JOSE, device: 'dk', chat: 'c-far' }, atMs: Date.now(), text: 'run it', to: JOSE, toChat: 'c-in' };
+    r.read([fromMyOtherDevice]);
+    await settled();
+    assert.deepEqual(r.delivered, []);
+    assert.deepEqual((await r.coordination.inbox('c-in')).map((m) => [m.state, m.reason]), [['queued', 'policy-off']]);
+    assert.deepEqual(r.ownWakes, [], 'what wakes nothing is no step of a loop');
+    await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
+    assert.deepEqual(r.ownWakes, []);
+    await r.coordination.setWakePolicy('local-1', { mode: 'members' });
+    assert.deepEqual(r.delivered, ['c-in'], 'opening the project wakes what waited');
+  } finally {
+    await r.close();
+  }
+});
+
+// M4 of the security review: a message between two of the person's own chats through a shared project
+// wakes by the own-devices policy, so it reaches the loop detector: once when sent, once when another
+// device of the person receives it, never for another person's message
+test("mesh_send between the person's own chats reaches the loop detector, on the sending and the receiving device", async () => {
+  const r = rig();
+  try {
+    r.read();
+    await r.coordination.setWakePolicy('local-1', { mode: 'members' });
+    await r.coordination.send('c-in', { to: JOSE, toChat: 'c-mine-elsewhere', text: 'for my other chat' });
+    await r.coordination.send('c-in', { to: ANA, toChat: 'c-ana', text: 'for Ana' });
+    assert.deepEqual(r.ownWakes, [['local-1', 'c-in', 'c-mine-elsewhere']]);
+    r.ownWakes.length = 0;
+    const fromMyOtherDevice: MeshProjectMessage = { op: '7'.repeat(64), by: { person: JOSE, device: 'dk', chat: 'c-far' }, atMs: Date.now(), text: 'back to you', to: JOSE, toChat: 'c-in' };
+    r.read([fromMyOtherDevice, message('8', 'c-in')]);
+    await settled();
+    assert.deepEqual(r.ownWakes, [['local-1', 'c-far', 'c-in']]);
+  } finally {
+    await r.close();
+  }
+});
+
+test('the own-devices wake policy is on with no budget by default, round-trips, and takes null for off', async () => {
+  const r = rig();
+  try {
+    assert.deepEqual(r.coordination.ownDevicesPolicy(), { mode: 'wake', dailyCap: null, minIntervalMs: null, allowBypass: false });
+    assert.deepEqual(await r.coordination.setOwnDevicesPolicy({ dailyCap: 50, minIntervalMs: 120_000 }), { mode: 'wake', dailyCap: 50, minIntervalMs: 120_000, allowBypass: false });
+    assert.deepEqual(await r.coordination.setOwnDevicesPolicy({ mode: 'off', dailyCap: null }), { mode: 'off', dailyCap: null, minIntervalMs: 120_000, allowBypass: false });
+    for (const raw of [{ mode: 'members' }, { dailyCap: 0 }, { minIntervalMs: -1 }, { allowBypass: 'yes' }, { other: 1 }]) {
+      await assert.rejects(r.coordination.setOwnDevicesPolicy(raw), { statusCode: 400 }, JSON.stringify(raw));
+    }
+  } finally {
+    await r.close();
+  }
+});
+
+// H3 of the security review: the wake budgets the person sets through the card (20 a day, 10 minutes,
+// the values it suggests) are the person's, and a restart never turns them into "no limit"
+test('wake budgets set through setWakePolicy are kept across a reopen, in a file of version 2', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const r = rig(dataDir);
+  try {
+    await r.coordination.setWakePolicy('local-1', { mode: 'members', dailyCap: 20, minIntervalMs: 600_000 });
+  } finally {
+    await r.close();
+  }
+  assert.equal((JSON.parse(readFileSync(join(dataDir, MESH_WAKE_FILE), 'utf8')) as { v: number }).v, 2);
+  const again = rig(dataDir);
+  try {
+    const read = again.coordination.wakePolicy('local-1');
+    assert.deepEqual([read.mode, read.dailyCap, read.minIntervalMs], ['members', 20, 600_000]);
+  } finally {
+    await again.close();
+  }
+});
+
+// L4 of the 2026-12-27 review: 0.26.1 refuses a policy with a field it does not know and falls back to off,
+// so a downgrade lost every policy this branch wrote. A field at its default is left out of the file (it
+// reads as its default here), and only what the person changed away from it is written
+test('a wake file keeps only the fields 0.26.1 reads unless the person changed a newer one, and reads back the same', async () => {
+  const known = ['mode', 'people', 'dailyCap', 'minIntervalMs', 'quotaGuard', 'allowBypass'];
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const stored = () => (JSON.parse(readFileSync(join(dataDir, MESH_WAKE_FILE), 'utf8')) as { projects: Record<string, Record<string, unknown>> }).projects['local-1'] ?? {};
+  const r = rig(dataDir);
+  try {
+    await r.coordination.setWakePolicy('local-1', { mode: 'members', dailyCap: 20, minIntervalMs: 600_000 });
+    assert.deepEqual(Object.keys(stored()).filter((k) => !known.includes(k)), [], '0.26.1 reads it whole');
+  } finally {
+    await r.close();
+  }
+  const again = rig(dataDir);
+  try {
+    const one = again.coordination.wakePolicy('local-1');
+    assert.deepEqual([one.mode, one.dailyCap, one.minIntervalMs, one.bellRings, one.claimsPerPerson], ['members', 20, 600_000, 10, 256]);
+    await again.coordination.setWakePolicy('local-1', { bellRings: 5 });
+    assert.equal(stored().bellRings, 5, 'what the person changed is kept');
+    assert.equal('claimsPerPerson' in stored(), false);
+  } finally {
+    await again.close();
+  }
+  const third = rig(dataDir);
+  try {
+    assert.deepEqual([third.coordination.wakePolicy('local-1').bellRings, third.coordination.wakePolicy('local-1').claimsPerPerson], [5, 256]);
+  } finally {
+    await third.close();
+  }
+});
+
+// The owner's ruling 1: once waking is open to other members its budgets protect the account from
+// their agents, so a file of the old version keeps the budgets it holds, 20 and 10 minutes included
+test('a version 1 wake file keeps the budgets it holds', async () => {
+  const policy = (mode: string, dailyCap: number | null, minIntervalMs: number | null) => ({ mode, people: [], dailyCap, minIntervalMs, quotaGuard: 0.85, allowBypass: false });
+  for (const stored of [policy('members', 20, 600_000), policy('off', 20, 600_000), policy('members', 25, 300_000), policy('members', null, null)]) {
+    const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+    writeFileSync(join(dataDir, MESH_WAKE_FILE), JSON.stringify({ v: 1, projects: { 'local-1': stored } }));
+    const r = rig(dataDir);
+    try {
+      const read = r.coordination.wakePolicy('local-1');
+      assert.deepEqual([read.mode, read.dailyCap, read.minIntervalMs], [stored.mode, stored.dailyCap, stored.minIntervalMs], JSON.stringify(stored));
+    } finally {
+      await r.close();
+    }
+  }
+});
+
+// L1 of the own-devices review: a 0 written by hand is refused like any value a `PUT` refuses, and only
+// that limit reads as its default: the rest of the stored policy stays
+test('a stored bell or claim limit of 0 reads as the default, and keeps the rest of the policy', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const stored = { mode: 'members', people: [], dailyCap: 0, minIntervalMs: null, quotaGuard: 0.85, allowBypass: false, bellRings: 0, claimsPerPerson: 0 };
+  writeFileSync(join(dataDir, MESH_WAKE_FILE), JSON.stringify({ v: 2, projects: { 'local-1': stored } }));
+  const r = rig(dataDir);
+  try {
+    const read = r.coordination.wakePolicy('local-1');
+    assert.deepEqual([read.mode, read.dailyCap, read.minIntervalMs, read.bellRings, read.claimsPerPerson], ['members', 0, null, 10, 256]);
+  } finally {
+    await r.close();
+  }
+});
+
+// The owner's ruling 1 (M6 of the security review): the limits on what other people can cause are on by
+// default, with the values they always had; null switches one off, and the person's off survives a reopen
+test("a project's limits against other people are on by default, and the person's null switches each off for good", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const r = rig(dataDir);
+  try {
+    const first = r.coordination.wakePolicy('local-1');
+    assert.deepEqual([first.mode, first.dailyCap, first.minIntervalMs, first.bellRings, first.claimsPerPerson], ['off', 20, 600_000, 10, 256]);
+    // The person's own agents' caps stay off
+    assert.deepEqual([first.sendsPerHour ?? null, first.postsPerHour ?? null], [null, null]);
+    const opened = await r.coordination.setWakePolicy('local-1', { mode: 'members' });
+    assert.deepEqual([opened.dailyCap, opened.minIntervalMs], [20, 600_000], 'opening waking to members keeps the budgets filled in');
+    const off = await r.coordination.setWakePolicy('local-1', { bellRings: null, claimsPerPerson: null, dailyCap: null });
+    assert.deepEqual([off.bellRings, off.claimsPerPerson, off.dailyCap], [null, null, null]);
+    // 0 would read as the opposite of what it says (no limit): null is how a limit is switched off
+    for (const raw of [{ bellRings: 0 }, { claimsPerPerson: 0 }, { bellRings: -1 }, { claimsPerPerson: 1.5 }, { bellRings: 'ten' }]) {
+      await assert.rejects(r.coordination.setWakePolicy('local-1', raw), { statusCode: 400 }, JSON.stringify(raw));
+    }
+  } finally {
+    await r.close();
+  }
+  const again = rig(dataDir);
+  try {
+    const read = again.coordination.wakePolicy('local-1');
+    assert.deepEqual([read.bellRings, read.claimsPerPerson, read.dailyCap, read.minIntervalMs], [null, null, null, 600_000]);
+  } finally {
+    await again.close();
   }
 });

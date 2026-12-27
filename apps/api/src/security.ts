@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { DESKTOP_ACTOR, MAX_AUDIT_PATH, TYPED_COMPACT, chatActor, deviceForbidden, isDeviceActor, sensitiveRead, type Core, type RuntimeHosts } from '@claudio/core';
-import type { AuthMode, ChatOrigin, HostRefusal } from '@claudio/shared';
+import type { AuthMode, ChatOrigin, HostRefusal, OrchestrationSpec, Schedule } from '@claudio/shared';
 import { allowedOrigin } from './origins.ts';
 import { ROUTE_DOCS, accessOf } from './openapi/routes.ts';
 
@@ -1007,6 +1007,14 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
     };
     const field = Object.keys(body).find((name) => !fields.includes(name));
     if (field !== undefined) return refuse(field, fields, '');
+    // The workers' coordination tools are on by default in a shared project: an agent may take them
+    // away, never give them where the person said no (docs/mesh-coordination.md#workers-and-flow-runs)
+    const given = route ? meshToolsGiven(route, body) : null;
+    if (given !== null) return refuseMeshTools(reply, given);
+    // A relaunch replaces the task list whole: a task the person set to `false`, resent without it,
+    // would fall back to the default, on. Kept or refused, never dropped (M3)
+    const dropped = route === 'POST /orchestrations/:id/relaunch' ? relaunchDropsNo(core, (req.params as { id?: unknown }).id, body) : null;
+    if (dropped !== null) return refuseDroppedNo(reply, dropped);
     // A schedule's target is what a chat or an orchestration is started from later, so it is held to
     // the fields the same agent could send to start one now: never a permission mode or a tool list
     const target: unknown = route && ROUTE_DOCS[route]?.workTarget ? (body as { target?: unknown }).target : undefined;
@@ -1027,6 +1035,11 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
         const bad = Object.keys(part).find((name) => !allowed.includes(name));
         if (bad !== undefined) return refuse(bad, allowed, where);
       }
+      const scheduled = ownsSpec ? null : meshToolsIn(spec, 'target.spec.');
+      if (scheduled !== null) return refuseMeshTools(reply, scheduled);
+      // An edit replaces the target whole: the graph's or a task's `false` left out would become on
+      const droppedHere = ownsSpec || route !== 'PATCH /schedules/:id' ? null : scheduleDropsNo(core, (req.params as { id?: unknown }).id, spec);
+      if (droppedHere !== null) return refuseDroppedNo(reply, droppedHere);
     }
   });
 
@@ -1058,6 +1071,95 @@ export function registerSecurity(app: FastifyInstance, core: Core, claims?: InPr
   });
 
   return { backoff, backoffKey: (req) => backoffKey(req, runtimeHosts) };
+}
+
+/**
+ * Where a graph a chat's token sends gives its workers the coordination tools (`meshTools: true`, on
+ * the graph or on a task), or null. They are on by default in a shared project, so `false` only takes
+ * them away and is the agent's to send; `true` could undo the person's no, and is the person's. This
+ * reads only the body: leaving a `false` out of what replaces a graph is {@link droppedNo}'s, and the
+ * project's `orchestrations.meshTools: false`, which no graph undoes, is the core's (`Orchestrator.meshAccessFor`).
+ */
+function meshToolsIn(spec: unknown, where: string): string | null {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return null;
+  const { meshTools, tasks } = spec as { meshTools?: unknown; tasks?: unknown };
+  if (meshTools === true) return `${where}meshTools`;
+  if (!Array.isArray(tasks)) return null;
+  const index = tasks.findIndex((task: unknown) => task !== null && typeof task === 'object' && (task as { meshTools?: unknown }).meshTools === true);
+  return index === -1 ? null : `${where}tasks[${index}].meshTools`;
+}
+
+/**
+ * Where a new graph leaves out a `meshTools: false` the old one held: the graph's own, or a task's, by
+ * its id or under a new one (a task the old graph did not have on). `true` is refused before (`meshToolsIn`); what is not sent is the default, on, so leaving
+ * the field out would undo the person's no. Null when nothing is dropped.
+ */
+function droppedNo(old: { meshTools?: boolean; tasks?: ReadonlyArray<{ id: string; meshTools?: boolean }> }, sent: unknown, where: string, graphToo: boolean): string | null {
+  if (sent === null || typeof sent !== 'object' || Array.isArray(sent)) return null;
+  const { meshTools, tasks } = sent as { meshTools?: unknown; tasks?: unknown };
+  if (graphToo && old.meshTools === false && meshTools !== false) return `${where}meshTools`;
+  if (!Array.isArray(tasks)) return null;
+  const oldTasks = old.tasks ?? [];
+  if (!oldTasks.some((task) => task.meshTools === false)) return null;
+  // A task is the person's no unless it is one the old graph had on: renaming the task that said no
+  // (a new id) and leaving the field out is the same drop as keeping its id (M8 of the security review)
+  const on = new Set(oldTasks.filter((task) => task.meshTools !== false).map((task) => task.id));
+  const index = tasks.findIndex((task: unknown) => {
+    if (task === null || typeof task !== 'object') return false;
+    const { id, meshTools: own } = task as { id?: unknown; meshTools?: unknown };
+    return !(typeof id === 'string' && on.has(id)) && own !== false;
+  });
+  return index === -1 ? null : `${where}tasks[${index}].meshTools`;
+}
+
+/** A relaunch's tasks against the graph it starts from; an unknown graph is the route's 404 */
+function relaunchDropsNo(core: Core, id: unknown, body: object): string | null {
+  if (typeof id !== 'string') return null;
+  let old: OrchestrationSpec;
+  try {
+    old = core.orchestrator.specOf(id);
+  } catch {
+    return null;
+  }
+  // A chat's token sends only `tasks` here: the graph's own setting is kept from the original
+  return droppedNo(old, { tasks: (body as { tasks?: unknown }).tasks }, '', false);
+}
+
+/** A schedule edit's graph against the one it replaces; an unknown schedule is the route's 404 */
+function scheduleDropsNo(core: Core, id: unknown, spec: unknown): string | null {
+  if (typeof id !== 'string' || spec === undefined) return null;
+  let target: Schedule['target'];
+  try {
+    target = core.schedules.get(id).target;
+  } catch {
+    return null;
+  }
+  return target.kind === 'orchestration' ? droppedNo(target.spec, spec, 'target.spec.', true) : null;
+}
+
+function refuseDroppedNo(reply: FastifyReply, field: string): FastifyReply {
+  void reply.status(403).send({
+    error: `a chat's token cannot leave \`${field}\` out: the person set it to false, and left out it would become the default, on. Send \`false\` to keep it; changing it is the person's`,
+    code: 'chat-forbidden-field',
+    field,
+  });
+  return reply;
+}
+
+/** The graph a route's body launches, for `meshToolsIn`: a launch's body, a relaunch's tasks */
+function meshToolsGiven(route: string, body: object): string | null {
+  if (route === 'POST /orchestrations') return meshToolsIn(body, '');
+  if (route === 'POST /orchestrations/:id/relaunch') return meshToolsIn({ tasks: (body as { tasks?: unknown }).tasks }, '');
+  return null;
+}
+
+function refuseMeshTools(reply: FastifyReply, field: string): FastifyReply {
+  void reply.status(403).send({
+    error: `a chat's token cannot set \`${field}\` to true: giving the workers the coordination tools where the person said no is the person's. An agent may send \`false\`, or leave it out for the default`,
+    code: 'chat-forbidden-field',
+    field,
+  });
+  return reply;
 }
 
 /**

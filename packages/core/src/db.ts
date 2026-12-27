@@ -2143,6 +2143,57 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      fingerprint TEXT NOT NULL
    );
    CREATE INDEX telemetry_admitted_at ON telemetry_admitted (at);`,
+  // The private space between one person's own devices (docs/my-devices-channel.md). The daemon keeps the
+  // log, sealed; the core keeps the ops it read as rows, folded from a cursor per author so it never
+  // loads a whole log. `ref` is what an op points at: a reply's root, an ack's message, a claim's topic.
+  // `my_devices_authors` is each author's cursor (the highest seq read, kept when the rows are cleared so
+  // nothing is read twice) and floor (the lowest seq the daemon still holds); `my_devices_reads` is where
+  // the person read each scope up to, on this device, as the channel's read position. A message that
+  // came through the space carries its scope in the inbox.
+  `CREATE TABLE my_devices_ops (
+     scope   TEXT NOT NULL,
+     device  TEXT NOT NULL,
+     seq     INTEGER NOT NULL,
+     op      TEXT NOT NULL,
+     at_ms   REAL NOT NULL,
+     counter INTEGER NOT NULL,
+     chat    TEXT,
+     kind    TEXT NOT NULL,
+     ref     TEXT,
+     body    TEXT NOT NULL,
+     PRIMARY KEY (scope, device, seq)
+   );
+   CREATE UNIQUE INDEX my_devices_ops_op ON my_devices_ops (scope, op);
+   CREATE INDEX my_devices_ops_kind ON my_devices_ops (scope, kind, at_ms);
+   CREATE INDEX my_devices_ops_ref ON my_devices_ops (scope, ref) WHERE ref IS NOT NULL;
+   CREATE INDEX my_devices_ops_chat ON my_devices_ops (chat, at_ms) WHERE chat IS NOT NULL;
+   CREATE TABLE my_devices_authors (
+     scope  TEXT NOT NULL,
+     device TEXT NOT NULL,
+     seq    INTEGER NOT NULL,
+     floor  INTEGER NOT NULL DEFAULT 1,
+     PRIMARY KEY (scope, device)
+   );
+   CREATE TABLE my_devices_reads (
+     scope   TEXT PRIMARY KEY,
+     op      TEXT,
+     at_ms   REAL NOT NULL,
+     seen_at TEXT NOT NULL
+   );
+   ALTER TABLE mesh_inbox ADD COLUMN scope TEXT;`,
+  // Writes to the private space the daemon held: a device restored from a backup, or a copied data
+  // directory, holds them until it caught up with another of the person's devices (the owner's ruling 4).
+  // Kept here in order, and sent when the daemon lets them go, so nothing a chat or the person wrote is lost
+  `CREATE TABLE my_devices_held (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     scope      TEXT NOT NULL,
+     chat       TEXT,
+     payload    TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );`,
+  // Who drives the chat that sent a message, when its channel says (M2 of the 2026-12-27 review): a run
+  // Claudio started never wakes an interactive chat. Rows from before have none, and read as before
+  `ALTER TABLE mesh_inbox ADD COLUMN sender_run TEXT;`,
 ];
 
 /**
@@ -2235,6 +2286,9 @@ export const TELEMETRY_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m ===
 export const EVALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE eval_runs')) + 1;
 /** The migration that dropped the tables of the removed Collaborators: a test starts a database from just before it */
 export const COLLAB_REMOVED_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('DROP TABLE IF EXISTS collab_records')) + 1;
+
+/** The migration that recorded who drives a message's sending chat: a test starts a database from just before it */
+export const MESH_SENDER_RUN_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('ADD COLUMN sender_run')) + 1;
 
 /** The migration that added the mesh inbox and outbox: a test starts a database from just before it */
 export const MESH_INBOX_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE mesh_inbox')) + 1;

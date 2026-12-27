@@ -311,6 +311,27 @@ test("the mesh tools reach their routes for the chat the server runs in, and onl
   }
 });
 
+test("the own_* tools reach their routes for the chat the server runs in, and only that chat's", async () => {
+  // A server started for a chat this wrapper does not hold: each route is reached and refuses it
+  const m = await seed({ chatId: 'chat-own' });
+  try {
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ['own_post', { text: 'hi' }],
+      ['own_send', { text: 'hi' }],
+      ['own_claim', { topic: 'area:auth' }],
+      ['own_release', { topic: 'area:auth' }],
+    ];
+    for (const [name, args] of calls) {
+      const out = await write(name, args, false, m);
+      assert.equal(out.isError, true, name);
+      assert.match(out.text, /failed: 4\d\d/, name);
+      assert.ok(m.seen.at(-1)?.url.includes('/chats/chat-own/my-devices/'), name);
+    }
+  } finally {
+    await m.close();
+  }
+});
+
 test('every write tool was driven against the real API', () => {
   assert.deepEqual([...covered].sort(), [...CLAUDIO_MCP_WRITE_TOOL_NAMES, ...CLAUDIO_MCP_OWNER_TOOL_NAMES].sort());
 });

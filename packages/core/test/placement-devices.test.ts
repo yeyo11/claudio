@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import type { Orchestration, OrchestrationSpec } from '@claudio/shared';
 import { Core, PlacementError } from '../src/index.ts';
+import { parsePlaceTask, PLACED_TASK_FIELDS } from '../src/placement/target.ts';
 import type { ForwardInboundHandler } from '../src/mesh/index.ts';
 import { fakeMesh, type FakeDevice } from './mesh-fake-pair.ts';
 import { bareRemote, cloneOf, deviceConfig, git, until } from './placement-rig.ts';
@@ -199,6 +200,39 @@ test('a task pinned to a device that does not exist fails with the reason, and a
   assert.throws(() => a.orchestrator.create({ ...graph('shared', [{ id: 't', name: 't', prompt: 'p', device: 'B' }]), worktree: false }), /needs the graph engine with a worktree per task/);
 });
 
+// M6 of the review of the owner-devices and worker-mesh changes: the person's `meshTools: false` was
+// dropped from a task placed on another device, which then applied its own default (on)
+test("the person's no to the coordination tools travels with a placed task, the graph's and the task's own", async () => {
+  for (const [what, spec] of [
+    ["the graph's", { ...graph('mesh-graph', [{ id: 'm', name: 'M', prompt: 'FAKE-WRITE m.txt quiet', device: 'B' }]), meshTools: false }],
+    ["the task's", graph('mesh-task', [{ id: 'm', name: 'M', prompt: 'FAKE-WRITE m.txt quiet', device: 'B', meshTools: false }])],
+  ] as const) {
+    const started = a.orchestrator.create(spec);
+    const placed = await until(`${what} task placed on B`, () => a.orchestrator.get(started.id)?.tasks[0]?.placement?.remoteOrchestrationId);
+    assert.equal(b.orchestrator.get(placed)?.tasks[0]?.meshTools, false, what);
+    await settled(a, started.id);
+  }
+});
+
+// Every field of a task that changes how its worker runs either travels with a placed task or is
+// named here as one that stays on the entry device, with why: a new field fails the type check of
+// `PLACED_TASK_FIELDS` until someone decides, and this test until the decision holds
+test('every behavioural field of a task is carried to the device that runs it, or explicitly kept here', () => {
+  const carried = Object.entries(PLACED_TASK_FIELDS).filter(([, how]) => how === 'carried').map(([field]) => field).sort();
+  assert.deepEqual(carried, ['effort', 'id', 'limits', 'meshTools', 'model', 'name', 'prompt']);
+  const request = {
+    placementId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    remote: 'git@example.com:shop.git',
+    baseCommit: 'a'.repeat(40),
+    fromName: 'A',
+    orchestration: { id: 'o', name: 'g', objective: null, model: null, effort: null, permissionMode: 'acceptEdits', allowedTools: [], permissionPrompts: 'none', maxAttempts: 1 },
+    task: { id: 't', name: 'T', prompt: 'p', model: 'sonnet', effort: 'high', limits: { maxCostUsd: 2 }, meshTools: false },
+  };
+  const parsed = parsePlaceTask(request);
+  for (const field of carried) assert.deepEqual((parsed.task as Record<string, unknown>)[field], (request.task as Record<string, unknown>)[field], field);
+  assert.throws(() => parsePlaceTask({ ...request, task: { ...request.task, meshTools: 'no' } }), /meshTools/);
+});
+
 // Last: B goes away for good
 test('a device that goes off mid-task leaves the task interrupted, naming it, and a retry runs it here', async () => {
   const gate = join(scratch, 'gate-off');
@@ -222,3 +256,4 @@ test('a device that goes off mid-task leaves the task interrupted, naming it, an
   assert.ok(existsSync(done.tasks[0]?.worktree ?? ''), 'in its worktree on this device');
   assert.equal(git(cloneA, 'show', `${done.integration?.branch ?? ''}:cut.txt`), 'done');
 });
+

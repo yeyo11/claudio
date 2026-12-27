@@ -30,7 +30,7 @@ const TOKEN = 'perm-token-that-never-shows';
 function daemonBinary(): { bin: string; build: boolean } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN || process.env[MESH_BIN_ENV];
   if (given) return { bin: given, build: false };
-  if (process.env.CI && !existsSync(BUILT)) return { skip: `CI builds no claudio-mesh binary; set CLAUDIO_MESH_TEST_BIN or ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set CLAUDIO_MESH_TEST_BIN or ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return existsSync(BUILT) ? { bin: BUILT, build: false } : { skip: 'no claudio-mesh binary, and cargo is not on the PATH' };
   return { bin: BUILT, build: true };

@@ -28,6 +28,10 @@ interface InboxRow {
   reason: string | null;
   delivered_at: string | null;
   woke: number;
+  /** The private space's scope a message came through; null for a shared project's */
+  scope: string | null;
+  /** Who drives the sending chat (`person`, `claudio`), when the channel said; null otherwise and on rows from before */
+  sender_run: string | null;
 }
 
 const STATES: readonly MeshInboxState[] = ['queued', 'delivered', 'rejected', 'undelivered'];
@@ -65,13 +69,13 @@ export class MeshInbox {
    * Keeps a message that arrived. `duplicate` when its id is already here: delivery is at least once,
    * and a resend after a lost ack must not reach the agent twice.
    */
-  receive(message: WakeMessage, signer: MeshSigner, at: string): { duplicate: boolean; message: MeshInboxMessage } {
+  receive(message: WakeMessage, signer: MeshSigner, at: string, scope: string | null = null): { duplicate: boolean; message: MeshInboxMessage } {
     const known = this.get(message.id);
     if (known) return { duplicate: true, message: known };
     prepared(
       this.sql,
-      `INSERT INTO mesh_inbox (id, chat_id, project, recipient, sender_person, sender_person_name, sender_device, sender_device_name, sender_chat, sender_agent, text, sent_hlc, sent_at, received_at, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')`,
+      `INSERT INTO mesh_inbox (id, chat_id, project, recipient, sender_person, sender_person_name, sender_device, sender_device_name, sender_chat, sender_agent, text, sent_hlc, sent_at, received_at, state, scope, sender_run)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
     ).run(
       message.id,
       message.to.chat,
@@ -87,6 +91,8 @@ export class MeshInbox {
       JSON.stringify(message.hlc),
       hlcIso(message.hlc),
       at,
+      scope,
+      message.from.run ?? null,
     );
     const stored = this.get(message.id);
     if (!stored) throw new Error(`the inbox lost message ${message.id}`);
@@ -105,6 +111,12 @@ export class MeshInbox {
   sender(id: string): RemoteAgentEnd | null {
     const row = prepared(this.sql, 'SELECT * FROM mesh_inbox WHERE id = ?').get(id) as InboxRow | undefined;
     return row ? remoteOf(row) : null;
+  }
+
+  /** Who drives the chat that sent the message, as its channel said; undefined when it did not */
+  senderRun(id: string): 'person' | 'claudio' | undefined {
+    const row = prepared(this.sql, 'SELECT sender_run FROM mesh_inbox WHERE id = ?').get(id) as { sender_run: string | null } | undefined;
+    return row?.sender_run === 'person' || row?.sender_run === 'claudio' ? row.sender_run : undefined;
   }
 
   /** A chat's waiting messages, in the order they arrived */
@@ -167,6 +179,20 @@ export class MeshInbox {
   wokenSince(recipient: string, since: string): number {
     const row = prepared(this.sql, 'SELECT COUNT(*) AS n FROM mesh_inbox WHERE recipient = ? AND woke = 1 AND delivered_at >= ?').get(recipient, since) as { n: number } | undefined;
     return row?.n ?? 0;
+  }
+
+  /** Turns woken since `since` by the person's own chats on their other devices: what `ownDevices.dailyCap` counts */
+  wokenFromOwnSince(recipient: string, since: string): number {
+    const row = prepared(this.sql, 'SELECT COUNT(*) AS n FROM mesh_inbox WHERE recipient = ? AND sender_person = ? AND woke = 1 AND delivered_at >= ?').get(recipient, recipient, since) as
+      | { n: number }
+      | undefined;
+    return row?.n ?? 0;
+  }
+
+  /** A chat's messages from the private space of one repository (docs/my-devices-channel.md), newest last */
+  ofScope(chatId: string, scope: string, limit = 50): MeshInboxMessage[] {
+    const rows = prepared(this.sql, 'SELECT * FROM (SELECT rowid AS r, * FROM mesh_inbox WHERE chat_id = ? AND scope = ? ORDER BY rowid DESC LIMIT ?) ORDER BY r').all(chatId, scope, limit) as unknown as InboxRow[];
+    return rows.map(messageOf);
   }
 
   /** When a chat was last woken, ISO, or null */

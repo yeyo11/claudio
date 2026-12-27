@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-21T12:00:00Z
-updated_at: 2026-12-21T21:00:00Z
+updated_at: 2026-12-26T18:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -83,8 +83,11 @@ tagged with its chat. Both:
 - refuse a reply whose envelope would pass 64 KiB (`400`), which a 32 KiB text of three-byte
   characters can.
 
-A chat posts at most **30 times an hour** (`429 channel.too-many`): every post is an op for ever. The
-count is the chat's posts in the last read of the projection (by this device and chat, within the
+A chat's posts are **not capped unless the person sets a cap**: `postsPerHour` in the project's
+coordination policy (`PUT /projects/:id/sharing/wake`; 30 suggested, null switches it off), past
+which a post is answered `429 channel.too-many`. Every post is an op for ever, so the cap is one switch
+away, but the owner's rule is that no usage limit is on by default. Every post is counted, capped or
+not, so a cap set now holds against what the chat just posted. The count is the chat's posts in the last read of the projection (by this device and chat, within the
 hour by their clock) plus those it wrote since that read; a place is taken before the daemon is
 asked, so two posts at once cannot both take the last one. Posting wakes no agent.
 
@@ -144,10 +147,13 @@ an `excerpt` of 280 characters and two flags for the bell:
   *For you* (`mentionNames` and `mentionPattern` in `packages/core/src/for-you.ts`: their name or its
   first word, as a whole word, in any case).
 
-Both are false for what this person wrote by hand. One author (a person, their agents included) rings at
-most **10 times in 10 minutes** in each project (`packages/core/src/coordination/ring-limit.ts`): the
-next one is a single summary (`bell: 'summary'`), and until the ten minutes pass the rest only refresh
-the screens (`bell: 'none'`, one event per read). `mesh.message` has the same limit, counted apart. New reactions are told once per read (`kind`
+Both are false for what this person wrote by hand. **Every one rings by default**: the owner's rule is
+that no usage limit is on unless the person turns it on. The person can switch a limit on per project
+(`bellRings` in the project's coordination policy, "Limit how often one member rings me" in the wake
+editor, 10 suggested): one author (a person, their agents included) then rings at most that many times in
+10 minutes in the project (`packages/core/src/coordination/ring-limit.ts`), the next one is a single
+summary (`bell: 'summary'`), and until the ten minutes pass the rest only refresh the screens (`bell:
+'none'`, one event per read). `mesh.message` has the same limit, counted apart. New reactions are told once per read (`kind`
 `reaction`, empty excerpt) so a screen can refresh; they never ring. As with `mesh.message`, the
 first read of each project after Claudio starts only learns what is there. Like every `mesh.*` event
 it reaches only the owner's stream.
@@ -170,6 +176,10 @@ the chat's own shared project: the newest threads first, each root with its last
 and reactions. It moves no read position. The text is other members' words; the MCP tool frames it
 as such ([claudio-mcp-server.md](claudio-mcp-server.md)).
 
+Orchestration workers and flow runs of a shared project are given `mesh_channel` and `mesh_post`
+too, with the rest of the coordination tools, and told to read the channel before they start and
+before they commit ([mesh-coordination.md](mesh-coordination.md#workers-and-flow-runs)).
+
 ## Size
 
 The whole projection is folded on each read; paging happens after. The fold sorts once and is
@@ -191,7 +201,7 @@ reads to these limits, so one member cannot take the channel from the others:
 | --- | --- |
 | stop the channel from loading | an entry that does not hold together, is too long or has an impossible clock is left out alone; a time that reaches a view is always written, never thrown |
 | freeze the core or a screen | the fold, the search for who wrote in a thread and the links in a text take time in proportion to their size; a thread gives its newest 200 replies |
-| ring without end | 10 rings per author and project in 10 minutes, then one summary |
+| ring without end, once the person switched the bell's limit on | that many rings per author and project in 10 minutes, then one summary; off by default, when a busy member rings for each mention |
 | hide others' posts from the unread count | the read position stops at this device's clock |
 | crowd out others' reactions | 20 distinct emoji per message, this person's own first and then the most used |
 | write as someone else | the author is the signed op's, never the text's |

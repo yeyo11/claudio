@@ -8,6 +8,7 @@ import {
   type GuardOverride,
   type Orchestration,
   type OrchestrationSpec,
+  type OrchestrationTaskSpec,
   type PermissionMode,
   type PlacedTaskDelivery,
   type PlacedTaskStatus,
@@ -95,6 +96,31 @@ export function tighteningOnly(override: GuardOverride | null | undefined): Guar
   return out.enabled === undefined && !out.rules ? undefined : out;
 }
 
+/**
+ * What becomes of each field of a task when it is placed on another device: `carried` travels in the
+ * request and the target's spec holds it; `stays` is the entry device's, with why. Typed over every
+ * field, so a new one fails the type check until someone decides; a test holds the carried ones to
+ * `parsePlaceTask` and the target's spec.
+ */
+export const PLACED_TASK_FIELDS: Readonly<Record<keyof OrchestrationTaskSpec, 'carried' | 'stays'>> = {
+  id: 'carried',
+  name: 'carried',
+  // With its dependencies' results already written into it
+  prompt: 'carried',
+  model: 'carried',
+  effort: 'carried',
+  limits: 'carried',
+  meshTools: 'carried',
+  // The target runs the one task alone: what it depends on reaches it in the prompt
+  dependsOn: 'stays',
+  // Only a task with a worktree of its own is placed: one with a folder runs here
+  cwd: 'stays',
+  // The item is on the entry device's board, which follows the task through its placement
+  workItemId: 'stays',
+  // The choice of device itself, made here
+  device: 'stays',
+};
+
 /** `POST /placement/tasks`, checked field by field: what a device sends is held to what this device would take from its own form */
 export function parsePlaceTask(raw: unknown): PlaceTaskRequest {
   if (!isRecord(raw)) bad('the body must be a JSON object');
@@ -120,6 +146,8 @@ export function parsePlaceTask(raw: unknown): PlaceTaskRequest {
   }
   const model = optionalText(task.model, 'task.model', 200);
   const effort = effortOf(task.effort, 'task.effort');
+  if (task.meshTools !== undefined && task.meshTools !== null && typeof task.meshTools !== 'boolean') bad('task.meshTools must be true or false');
+  const meshTools = typeof task.meshTools === 'boolean' ? task.meshTools : undefined;
   const cleaned = cleanTask({
     id: text(task.id, 'task.id', 40),
     name: text(task.name, 'task.name', MAX_NAME),
@@ -152,6 +180,7 @@ export function parsePlaceTask(raw: unknown): PlaceTaskRequest {
       ...(cleaned.model ? { model: cleaned.model } : {}),
       ...(cleaned.effort ? { effort: cleaned.effort } : {}),
       ...(cleaned.limits ? { limits: cleaned.limits } : {}),
+      ...(meshTools !== undefined ? { meshTools } : {}),
     },
   };
 }
@@ -302,7 +331,17 @@ export class PlacementTarget {
         allowedTools: o.allowedTools,
         permissionPrompts: o.permissionPrompts,
         ...(o.guards ? { guards: o.guards } : {}),
-        tasks: [{ id: task.id, name: task.name, prompt: task.prompt, ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(task.limits ? { limits: task.limits } : {}) }],
+        tasks: [
+          {
+            id: task.id,
+            name: task.name,
+            prompt: task.prompt,
+            ...(task.model ? { model: task.model } : {}),
+            ...(task.effort ? { effort: task.effort } : {}),
+            ...(task.limits ? { limits: task.limits } : {}),
+            ...(task.meshTools !== undefined ? { meshTools: task.meshTools } : {}),
+          },
+        ],
       };
       // The name this device's own list gives the caller: what a request says of itself is not shown
       const name = (await this.opts.deviceName?.(device).catch(() => null)) ?? device.slice(0, 12);

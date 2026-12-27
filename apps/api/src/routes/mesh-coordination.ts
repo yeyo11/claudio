@@ -21,7 +21,7 @@ import type {
   SharedProjectMessage,
   SharedProjectMessagesPage,
 } from '@claudio/shared';
-import { meshErrors } from './me.ts';
+import { chatMayCoordinate, meshErrors } from './me.ts';
 
 /*
  * Coordination in a shared project (docs/mesh-coordination.md, plan §5.2): what Claudio's MCP tools
@@ -46,32 +46,38 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
 
   app.get<{ Params: { id: string } }>('/chats/:id/mesh/claims', (req): Promise<MeshClaimsView> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'read');
     return mesh.claims(req.params.id);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/mesh/claims', (req): Promise<MeshClaimResult> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'write');
     return mesh.claim(req.params.id, req.body);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/mesh/claims/release', (req): Promise<MeshReleaseResult> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'write');
     return mesh.release(req.params.id, req.body);
   });
 
   app.get<{ Params: { id: string } }>('/chats/:id/mesh/presence', (req): Promise<MeshPresenceView> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'read');
     return mesh.presence(req.params.id);
   });
 
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/chats/:id/mesh/inbox', (req): Promise<MeshInboxMessage[]> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'read');
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
     return mesh.inbox(req.params.id, limit !== undefined && Number.isFinite(limit) ? limit : undefined);
   });
 
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/chats/:id/mesh/outbox', (req): Promise<MeshOutboxMessage[]> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'read');
     const limit = req.query.limit === undefined ? undefined : Number(req.query.limit);
     return mesh.outbox(req.params.id, limit !== undefined && Number.isFinite(limit) ? limit : undefined);
   });
@@ -81,12 +87,14 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/mesh/messages', async (req, reply) => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'write');
     const sent: MeshSendResult = await mesh.send(req.params.id, req.body);
     return reply.status(201).send(sent);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/mesh/posts', async (req, reply) => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'write');
     const posted: MeshPostResult = await mesh.post(req.params.id, req.body);
     return reply.status(201).send(posted);
   });
@@ -94,6 +102,7 @@ export const meshCoordinationRoutes: FastifyPluginAsync<{ core: Core }> = async 
   // The channel of the chat's own shared project, for its agent (docs/mesh-channel.md)
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/chats/:id/mesh/channel', (req): Promise<MeshChannelView> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'mesh', 'read');
     return mesh.chatChannel(req.params.id, req.query);
   });
 

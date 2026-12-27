@@ -48,6 +48,7 @@ import {
   type MeshProjectMilestone,
   type MeshProjectPolicy,
   type MeshProjectState,
+  type MeshProjectTicket,
   type MeshService,
   type MeshServiceEvent,
 } from './mesh/index.ts';
@@ -154,6 +155,19 @@ export class SharedProjectError extends Error {
 interface SharedLink {
   meshProject: string;
   since: string;
+  /** An owner's device that joined, until the owner's board has arrived here and its rows were paired once */
+  pairing?: Pairing;
+}
+
+/**
+ * What an owner's device that joined holds back until the owner's board arrives (`pair`): the rows and
+ * milestones whose writes waited, by local id. A write of a row or a milestone this device had before
+ * it joined, or of an item that names one, cannot be sent before the shared twin it may have is known:
+ * sent as a new item, it would be a second one on every member's board once the twin arrives.
+ */
+interface Pairing {
+  held: string[];
+  milestones: string[];
 }
 
 interface SharedFile {
@@ -177,7 +191,7 @@ export interface SharedProjectsPlace {
 export interface SharedProjectsMesh {
   onEvent(listener: (event: MeshServiceEvent) => void): () => void;
   projectService(): Pick<MeshService, 'project'>;
-  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null } | null };
+  readonly status: { availability: string; identity: { state: string; person: string | null; deviceId?: string | null; holdsPersonKey?: boolean } | null };
 }
 
 export interface SharedProjectsOptions {
@@ -508,10 +522,26 @@ export class SharedProjects {
     return this.view(projectId);
   }
 
+  /**
+   * The daemon's reading of a ticket. An answer this core cannot read is a ticket from a newer Claudio
+   * (0.26.1 could not read the owner's own ticket, whose role it did not know): `409 update-needed`
+   * says to update this device rather than that something failed.
+   */
+  private async readTicket(ticket: string): Promise<MeshProjectTicket> {
+    try {
+      return await this.opts.mesh.projectService().project('project.ticket', { ticket });
+    } catch (error) {
+      if (error instanceof MeshError && error.reason === 'bad-answer') {
+        throw new SharedProjectError('this invite was made by a newer version of Claudio than the one on this device: update Claudio here, then open the invite again', 409, 'update-needed');
+      }
+      throw error;
+    }
+  }
+
   /** What a ticket holds, and the local checkouts of its repository, without joining */
   async inspect(raw: unknown): Promise<SharedProjectTicket> {
     const ticket = ticketOf(raw);
-    const read = await this.opts.mesh.projectService().project('project.ticket', { ticket });
+    const read = await this.readTicket(ticket);
     const checkouts = read.remote ? await this.checkouts(read.remote) : [];
     return {
       meshProject: read.project,
@@ -532,8 +562,10 @@ export class SharedProjects {
 
   /**
    * Joins from a ticket, mapping the shared project onto the local project that is a checkout of the
-   * same repository; refuses when none is, or when several are and none was named. The local
-   * project's own items are sent to the shared board too.
+   * same repository; refuses when none is, or when several are and none was named. With a member's
+   * ticket the local project's own items are sent to the shared board too. With the owner's own
+   * ticket nothing is sent: the owner's board is on its way from the device that shared it, and this
+   * device's rows are paired with it once it has arrived (`pair`).
    */
   async join(raw: unknown): Promise<JoinSharedProjectResult> {
     const request = obj(raw);
@@ -541,7 +573,7 @@ export class SharedProjects {
     const ticket = ticketOf(request);
     const asked = request.projectId === undefined ? null : oneLine(request.projectId, 'projectId', 200);
     const service = this.opts.mesh.projectService();
-    const read = await service.project('project.ticket', { ticket });
+    const read = await this.readTicket(ticket);
     if (read.forMe === false) throw new SharedProjectError(`this invite is for ${read.inviteeName || 'another person'}, not for you`, 409, 'not-invitee');
     if (read.expired) throw new SharedProjectError('this invite has expired: ask the owner for a new one', 409, 'ticket-expired');
     const joined = this.projectOf(read.project);
@@ -563,13 +595,19 @@ export class SharedProjects {
     if (target.shared) throw new SharedProjectError(`${target.name} is shared already, with another shared project`, 409, 'already-shared');
     const summary = await service.project('project.join', { ticket, remote: target.url });
     const projectId = target.projectId;
+    const own = read.role === 'owner';
     let sent = 0;
     this.linking.add(projectId);
     try {
-      await this.link(projectId, summary.project);
-      await this.queue(projectId, async () => {
-        sent = await this.sendAll(projectId);
-      });
+      // The owner's other device: the owner's board went out from the device that shared it, and this
+      // replica holds none of it yet, so sending this board would double every item the two share. Its
+      // rows are paired with the shared items once they have arrived instead (`pair`)
+      await this.link(projectId, summary.project, own ? { pairing: { held: [], milestones: [] } } : {});
+      if (!own) {
+        await this.queue(projectId, async () => {
+          sent = await this.sendAll(projectId);
+        });
+      }
       await this.readNow(projectId);
     } finally {
       this.linking.delete(projectId);
@@ -580,13 +618,18 @@ export class SharedProjects {
 
   /**
    * This device leaves the shared project: the daemon forgets its replica, and the local project
-   * keeps its items as they are, now its own. The owner does not leave.
+   * keeps its items as they are, now its own. The membership is untouched. An owner's device leaves
+   * only when it does not hold the person key and another live device of the owner holds the project,
+   * which the daemon checks (`409 owner` otherwise): the project keeps a device that changes it.
    */
   async leave(projectId: string): Promise<SharedProjectView> {
     this.place(projectId);
     const link = this.mustLink(projectId);
     const known = this.known.get(projectId);
-    if (known?.state.owner && known.state.owner === this.me()) throw new SharedProjectError('the owner does not leave the shared project: there is one owner', 409, 'owner');
+    const owner = known?.state.owner !== undefined && known.state.owner === this.me();
+    if (owner && this.opts.mesh.status.identity?.holdsPersonKey !== false) {
+      throw new SharedProjectError("this device holds the owner's person key: the owner's devices that hold it do not leave the shared project", 409, 'owner');
+    }
     try {
       await this.opts.beforeLeave?.(projectId, link.meshProject);
     } catch (error) {
@@ -596,6 +639,8 @@ export class SharedProjects {
       try {
         await this.opts.mesh.projectService().project('project.leave', { project: link.meshProject });
       } catch (error) {
+        // The daemon's word on the owner's devices: this one is the last that holds the project
+        if (owner && error instanceof MeshError && error.reason === 'forbidden') throw new SharedProjectError(error.message, 409, 'owner');
         // Gone from the daemon already (its data was lost): the core lets go of it all the same
         if (!(error instanceof MeshError && error.reason === 'no-such-project')) throw error;
       }
@@ -606,22 +651,29 @@ export class SharedProjects {
     return { projectId, shared: null };
   }
 
-  /** The owner adds a person and gets the ticket to hand them */
+  /**
+   * The owner adds a person and gets the ticket to hand them. Named with their own person id, the
+   * owner gets a ticket for their other devices instead: it asks no name or role, adds no member, and
+   * is no pending invite, since only a device of the owner's person redeems it.
+   */
   async invite(projectId: string, raw: unknown): Promise<SharedProjectInvite> {
     const link = this.mustLink(projectId);
     const request = obj(raw) as Partial<Record<keyof InviteToSharedProjectRequest, unknown>>;
     for (const key of Object.keys(request)) if (!['person', 'name', 'role', 'ttlMs'].includes(key)) bad(`unknown field '${key}'`);
     const person = personId(request.person, 'person');
-    const name = oneLine(request.name, 'name', MAX_NAME);
-    const role = request.role === undefined ? 'member' : givenRole(request.role);
+    const own = person === this.me();
+    if (own && request.role !== undefined) bad("role is not asked for your own devices: they join as the owner");
+    const name = own ? ((await this.knownOf(projectId)).members.members.find((m) => m.role === 'owner')?.name ?? '').slice(0, MAX_NAME) || 'Owner' : oneLine(request.name, 'name', MAX_NAME);
+    const role = own ? undefined : request.role === undefined ? 'member' : givenRole(request.role);
     const ttl = request.ttlMs;
     if (ttl !== undefined && (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 60_000 || ttl > 30 * DAY_MS)) {
       bad(`ttlMs must be a whole number of milliseconds from 60000 to ${String(30 * DAY_MS)}`);
     }
     const answer = await this.opts.mesh
       .projectService()
-      .project('project.invite', { project: link.meshProject, person, name, role, ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
+      .project('project.invite', { project: link.meshProject, person, name, ...(role ? { role } : {}), ...(typeof ttl === 'number' ? { ttlMs: ttl } : {}) });
     const expiresAt = isoTime(answer.expiresMs);
+    if (!role) return { ticket: answer.ticket, person, name, role: 'owner', expiresAt };
     // The owner's record of it: the ticket itself is the invitee's, and is not kept. Invited again,
     // the person keeps one row with the latest dates; a revoked one starts afresh
     this.sql
@@ -806,6 +858,7 @@ export class SharedProjects {
   private async sendCreated(projectId: string, itemId: string, chat: string | undefined): Promise<void> {
     const link = this.links[projectId];
     if (!link || this.meshItemOf(link.meshProject, itemId)) return;
+    if (await this.holds(projectId, itemId)) return;
     const item = this.opts.items.find(itemId);
     if (!item) return;
     if (item.milestoneId) await this.sendMilestone(projectId, item.milestoneId);
@@ -830,6 +883,13 @@ export class SharedProjects {
     if (milestone.projectId !== projectId) return;
     const fields = { name: milestone.name, description: milestone.description, state: milestone.state };
     const mapped = this.meshMilestoneOf(link.meshProject, milestoneId);
+    if (!mapped && link.pairing && milestone.createdAt < link.since) {
+      if (!link.pairing.milestones.includes(milestoneId)) {
+        link.pairing.milestones.push(milestoneId);
+        await this.save();
+      }
+      return;
+    }
     if (!mapped) {
       const answer = await this.append(link.meshProject, [{ type: 'milestone.create', fields }], undefined);
       const meshMilestone = answer[0]?.milestone;
@@ -846,6 +906,7 @@ export class SharedProjects {
   private async sendSet(projectId: string, itemId: string, values: Fields, comments: boolean, chat: string | undefined): Promise<void> {
     const link = this.links[projectId];
     if (!link) return;
+    if (await this.holds(projectId, itemId, values)) return;
     const meshItem = this.meshItemOf(link.meshProject, itemId);
     if (!meshItem) {
       await this.sendCreated(projectId, itemId, chat);
@@ -865,6 +926,7 @@ export class SharedProjects {
   private async sendMove(projectId: string, itemId: string, status: WorkItemStatus, before: string[], chat: string | undefined): Promise<void> {
     const link = this.links[projectId];
     if (!link) return;
+    if (await this.holds(projectId, itemId)) return;
     const meshItem = this.meshItemOf(link.meshProject, itemId);
     if (!meshItem) {
       await this.sendCreated(projectId, itemId, chat);
@@ -872,6 +934,145 @@ export class SharedProjects {
     }
     const after = before.map((id) => this.meshItemOf(link.meshProject, id)).find((id) => id !== null) ?? null;
     await this.append(link.meshProject, [{ type: 'item.move', item: meshItem, after, status }], chat);
+  }
+
+  /**
+   * Whether a write of an item waits for pairing (`Pairing`), and keeps it then: while an owner's
+   * device that joined has not paired its rows, a write of a row it had before joining, or of an item
+   * that names one (its epic, what it blocks, its milestone, `values` included), is not sent.
+   */
+  private async holds(projectId: string, itemId: string, values: Fields = {}): Promise<boolean> {
+    const link = this.links[projectId];
+    if (!link?.pairing) return false;
+    const item = this.opts.items.find(itemId);
+    if (!item) return false;
+    const old = (id: string | null): boolean => {
+      if (!id || this.meshItemOf(link.meshProject, id)) return false;
+      const row = id === item.id ? item : this.opts.items.find(id);
+      return row !== null && row !== undefined && row.createdAt < link.since;
+    };
+    const oldMilestone = (id: unknown): boolean => {
+      if (typeof id !== 'string' || this.meshMilestoneOf(link.meshProject, id)) return false;
+      try {
+        return this.opts.items.milestone(id).createdAt < link.since;
+      } catch {
+        return false;
+      }
+    };
+    const waits = old(item.id) || old(item.epicId) || blockedBy(item).some((id) => old(id)) || oldMilestone(item.milestoneId) || oldMilestone(values.milestone);
+    if (!waits) return false;
+    if (!link.pairing.held.includes(itemId)) {
+      link.pairing.held.push(itemId);
+      await this.save();
+    }
+    return true;
+  }
+
+  /**
+   * Whether the owner's board has arrived on an owner's device that joined: the replica holds ops of
+   * another device of the owner's, and none waits for an op it follows. Until then a pairing would
+   * see a part of the board, or none.
+   */
+  private arrived(state: MeshProjectState, members: MeshProjectMembers): boolean {
+    const me = this.me();
+    const here = this.device();
+    const mine = members.members.find((m) => m.person === me)?.devices ?? [];
+    return state.counts.waiting === 0 && mine.some((d) => d.device !== here && state.heads[d.device] !== undefined);
+  }
+
+  /**
+   * Pairs an owner's device's rows with the owner's board, once, on the first read that holds it
+   * (docs/mesh-shared-projects.md, "The owner's other devices"). Only shared items the owner's person
+   * created before this device joined are candidates, and only rows and milestones this device had
+   * before it joined: an item another member writes later never takes a row. A row is paired with the
+   * one shared item of the same type, title and description; when several rows or items share those,
+   * only the ones whose status, priority, labels and criteria tell them apart are paired, and the rest
+   * stay apart rather than swap the chats and orchestrations their rows name.
+   *
+   * Where a paired row and its shared item differ, the copy changed last wins, as the log's own
+   * last-writer-wins does: a newer row sends its values, and an older one takes the shared values, with
+   * its own kept in the item's history. The row's comments the shared item lacks are sent; the ones of
+   * the same text are the same comment. Then every write held back is sent, and the pairing ends.
+   */
+  private async pair(projectId: string, link: SharedLink, state: MeshProjectState): Promise<void> {
+    const me = this.me();
+    const pairing = link.pairing;
+    if (!pairing || me === null) return;
+    const since = Date.parse(link.since);
+    // Milestones first, so the items' values name the paired ones
+    const oldMilestones = this.opts.items.milestones(projectId).filter((m) => !this.meshMilestoneOf(link.meshProject, m.id) && m.createdAt < link.since);
+    const theirMilestones = state.milestones.filter((m) => m.createdBy.person === me && m.createdMs < since && !this.localMilestoneOf(link.meshProject, m.id));
+    const newerMilestones: string[] = [];
+    for (const m of theirMilestones) {
+      const name = milestoneSnapshot(m).name;
+      const rows = oldMilestones.filter((r) => r.name === name);
+      const row = rows[0];
+      if (!row || rows.length > 1 || theirMilestones.filter((x) => milestoneSnapshot(x).name === name).length > 1) continue;
+      this.mapMilestone(link.meshProject, m.id, row.id);
+      if (Date.parse(row.updatedAt) > m.updatedMs) newerMilestones.push(row.id);
+    }
+    const mapped = new Set((this.sql.prepare('SELECT item_id FROM shared_items WHERE mesh_project = ?').all(link.meshProject) as Array<{ item_id: string }>).map((r) => r.item_id));
+    const rows = this.opts.items.list({ projectId }).filter((i) => !mapped.has(i.id) && i.createdAt < link.since);
+    const theirs = state.items.filter((i) => i.createdBy.person === me && i.createdMs < since && !this.localItemOf(link.meshProject, i.id));
+    const key = (type: unknown, title: unknown, description: unknown): string => JSON.stringify([type, title, description ?? '']);
+    const rest = (status: unknown, priority: unknown, labels: unknown, criteria: unknown): string => JSON.stringify([status, priority, labels ?? [], criteria ?? []]);
+    const rowKey = (r: WorkItem): string => key(r.type, r.title, r.description);
+    const rowRest = (r: WorkItem): string => rest(r.status, r.priority, r.labels, r.acceptanceCriteria.map((c) => ({ text: c.text, checked: c.checked })));
+    const itemKey = (i: MeshProjectItem): string => key(i.fields.type ?? 'task', i.fields.title, i.fields.description);
+    const itemRest = (i: MeshProjectItem): string => {
+      const snap = this.snapshot(link.meshProject, i);
+      return rest(snap.status, snap.priority, snap.labels, snap.criteria);
+    };
+    const pairs: Array<{ row: WorkItem; item: MeshProjectItem }> = [];
+    for (const item of theirs) {
+      const same = rows.filter((r) => rowKey(r) === itemKey(item));
+      const twins = theirs.filter((i) => itemKey(i) === itemKey(item));
+      let row: WorkItem | undefined;
+      if (same.length === 1 && twins.length === 1) row = same[0];
+      else if (same.length > 1 || twins.length > 1) {
+        // Told apart by the rest of what they hold, or not paired at all
+        const exact = same.filter((r) => rowRest(r) === itemRest(item));
+        if (exact.length === 1 && twins.filter((i) => itemRest(i) === itemRest(item)).length === 1) row = exact[0];
+      }
+      if (!row) continue;
+      pairs.push({ row, item });
+      this.mapItem(link.meshProject, item.id, row.id);
+      const local = this.opts.items.comments(row.id);
+      for (const comment of item.comments) {
+        const at = local.findIndex((c) => c.body === comment.text);
+        const taken = local[at];
+        if (!taken) continue;
+        local.splice(at, 1);
+        this.sql.prepare('INSERT OR IGNORE INTO shared_comments (mesh_project, op, comment_id) VALUES (?, ?, ?)').run(link.meshProject, comment.op, taken.id);
+      }
+    }
+    const { pairing: _done, ...unpaired } = link;
+    this.links = { ...this.links, [projectId]: unpaired };
+    await this.save();
+    const paired = new Set(pairs.map((p) => p.row.id));
+    // A newer row's values go out; an older one takes the shared values when the board is read next
+    for (const { row, item } of pairs) {
+      if (Date.parse(row.updatedAt) <= item.updatedMs) continue;
+      const fields = pick(fieldsOf(row, me), ['priority', 'labels', 'assignees', 'criteria']);
+      const ops: MeshProjectAppend[] = Object.entries(fields)
+        .filter(([field, value]) => !sameValue(item.fields[field], value))
+        .map(([field, value]) => ({ type: 'item.set', item: item.id, field, value }));
+      if (item.fields.status !== row.status) ops.push({ type: 'item.move', item: item.id, after: null, status: row.status });
+      if (ops.length) await this.append(link.meshProject, ops, undefined);
+    }
+    for (const { row } of pairs) await this.sendComments(link.meshProject, row.id);
+    for (const milestoneId of new Set([...newerMilestones, ...pairing.milestones])) await this.sendMilestone(projectId, milestoneId);
+    for (const itemId of pairing.held) {
+      if (paired.has(itemId)) continue;
+      const item = this.opts.items.find(itemId);
+      if (!item) continue;
+      if (!this.meshItemOf(link.meshProject, itemId)) {
+        await this.sendCreated(projectId, itemId, undefined);
+        continue;
+      }
+      // Sent before it named a row that was waiting: what it names now
+      await this.sendSet(projectId, itemId, pick(fieldsOf(item, me), ['epic', 'blocks', 'milestone']), false, undefined);
+    }
   }
 
   /** The item's comments the log does not hold yet, each tagged with the chat it came from */
@@ -968,6 +1169,12 @@ export class SharedProjects {
     if (this.links[projectId] !== link) return;
     const before = this.known.get(projectId);
     this.known.set(projectId, { state, members });
+    if (link.pairing && this.arrived(state, members)) {
+      await this.pair(projectId, link, state);
+      // What the pairing sent is in the log now: the board is read again, with no pairing left
+      await this.reconcile(projectId);
+      return;
+    }
     for (const reader of this.readers) {
       try {
         reader({ projectId, meshProject: link.meshProject, state, members });
@@ -1163,7 +1370,7 @@ export class SharedProjects {
       role: m.role,
       addedAt: isoTime(m.addedMs),
       removedAt: m.removedMs === null ? null : isoTime(m.removedMs),
-      devices: m.devices.map((d) => ({ device: d.device, name: d.name })),
+      devices: m.devices.map((d) => ({ device: d.device, name: d.name, ...(d.revoked ? { revoked: true } : {}) })),
       me: m.person === me,
     }));
     return {
@@ -1296,8 +1503,8 @@ export class SharedProjects {
     return out;
   }
 
-  private async link(projectId: string, meshProject: string): Promise<void> {
-    this.links = { ...this.links, [projectId]: { meshProject, since: new Date().toISOString() } };
+  private async link(projectId: string, meshProject: string, extra: Pick<SharedLink, 'pairing'> = {}): Promise<void> {
+    this.links = { ...this.links, [projectId]: { meshProject, since: new Date().toISOString(), ...extra } };
     await this.save();
   }
 
@@ -1335,7 +1542,8 @@ export class SharedProjects {
       const out: Record<string, SharedLink> = {};
       for (const [projectId, link] of Object.entries(raw.projects)) {
         if (isRecord(link) && typeof link.meshProject === 'string' && PERSON.test(link.meshProject) && typeof link.since === 'string') {
-          out[projectId] = { meshProject: link.meshProject, since: link.since };
+          const pairing = isRecord(link.pairing) ? { held: strings(link.pairing.held), milestones: strings(link.pairing.milestones) } : undefined;
+          out[projectId] = { meshProject: link.meshProject, since: link.since, ...(pairing ? { pairing } : {}) };
         }
       }
       return out;
@@ -1385,6 +1593,10 @@ function ticketOf(raw: unknown): string {
   if (typeof ticket !== 'string' || !ticket.trim()) bad('ticket must be the invite someone handed you');
   if (ticket.length > MAX_TICKET) bad('ticket is too long to be an invite');
   return ticket.trim();
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
 
 function oneOfOr<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {

@@ -1,9 +1,10 @@
 import type { ChatChildren, ChatScheduleEvent, ContentBlock, EditStep, SentToAgent, TranscriptEntry } from '@claudio/shared';
 import { AlarmClock, AlarmClockOff, ArrowRight, ArrowRightLeft, ArrowUpRight, Brain, CircleAlert, CircleX, CircleStop, Check, Coins, Copy, Hourglass, Info, PanelRightOpen, Radio, ShieldAlert, SquareCheck, Terminal, User, Zap, type LucideIcon } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
+import { memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { LazyMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { useChatUi } from '../lib/context';
 import { upperFirst, useAgentName, useRiskContext } from '../lib/agent';
 import { lensOf, toolHint, type ToolHint } from '../lib/tool-lens';
@@ -41,10 +42,8 @@ import { useChatView, type ChatView } from '../lib/chat-view';
 import { isFolded, stepRows, visibleRows, type StepRow, type StepsModel, type StepsRow, type Turn } from '../lib/turn-steps';
 import { firstHidden, focusRow, joinedRows, liveStep, NarrationRow, openForFocus, openTurns, shownRows, StepRowView, stepWords, TurnFold } from './StepsView';
 
-const loadMarkdown = () => import('@claudio/ui/components/Markdown');
-const Markdown = lazy(loadMarkdown);
-/** Starts loading the renderer, so the first answer on the page is never drawn as raw text first. */
-export const preloadMarkdown = (): void => void loadMarkdown();
+// Its preload is the renderer's own, re-exported for the chat pages that start it
+export { preloadMarkdown } from '@claudio/ui/components/LazyMarkdown';
 
 /**
  * Markdown the way chat apps show it: GFM tables and task lists, highlighted code, safe links. The
@@ -55,7 +54,7 @@ export const RichText = memo(function RichText({ text, className = '', streaming
   return (
     <div className={`rich md ${className}`}>
       <Suspense fallback={<div className="prose">{text}</div>}>
-        <Markdown text={text} streaming={streaming} />
+        <LazyMarkdown text={text} streaming={streaming} />
       </Suspense>
     </div>
   );

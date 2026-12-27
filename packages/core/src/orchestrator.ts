@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type {
   ChatActivity,
@@ -40,7 +40,7 @@ import type {
   VerifyOrchestrationRequest,
   WorkflowDefinition,
 } from '@claudio/shared';
-import { NOTE_PREFIX, relayToSubagent, type RelayTarget, SUPERVISOR_HINT_PREFIX, ORCHESTRATION_HINT_PREFIX, EFFORT_LEVELS, errorMessage, isEffort, MODEL_RE, NotFoundError, PERMISSION_MODES, specOfOrchestration, type Effort, type FixStopKind } from '@claudio/shared';
+import { NOTE_PREFIX, relayToSubagent, unchangedNote, type RelayTarget, SUPERVISOR_HINT_PREFIX, ORCHESTRATION_HINT_PREFIX, EFFORT_LEVELS, errorMessage, isEffort, MODEL_RE, NotFoundError, PERMISSION_MODES, specOfOrchestration, type Effort, type FixStopKind } from '@claudio/shared';
 import { effortOption, resolveEffort, usedEffort } from './effort.ts';
 import type { WorkflowRun } from './cli-facts.ts';
 import type { Db } from './db.ts';
@@ -55,15 +55,20 @@ import {
   branchExists,
   branchExistsAsync,
   branchHeadAsync,
-  commitAll,
-  commitAllAsync,
+  commitAllWithHooksAsync,
+  commitConventionAsync,
+  CommitRefusedError,
+  type CommitConvention,
+  gitAsyncText,
   conflictedPaths,
   conflictedPathsAsync,
+  conflictsAsync,
   containsAsync,
   deleteBranch,
   git,
   headCommit,
   headCommitAsync,
+  isAncestorAsync,
   isGitRepo,
   isIgnored,
   isIgnoredAsync,
@@ -78,6 +83,7 @@ import {
   mainTopLevelAsync,
   topLevel,
   topLevelAsync,
+  uncommittedFilesAsync,
 } from './git.ts';
 import type { CoreConfig } from './paths.ts';
 import type { ChatManager, ChatRuntime, RunResult } from './chats.ts';
@@ -124,6 +130,8 @@ import type { DecisionOutcome } from './decisions/engine.ts';
 import { CONTINUATION_OWES, decisionPoint, type DecisionSubject } from './decisions/points.ts';
 import { stanceOf, type DecisionAsker } from './decisions/stance.ts';
 import { escapeMentions } from './prompt-data.ts';
+import { coordinationPrompt, meshAccess, ownAccess, shellOf, type MeshAccess, type MeshRunRole } from './coordination/toolset.ts';
+import type { WakeRole } from './coordination/wake-policy.ts';
 import { DELEGATION, designSources, frontend, pasted, PASTED_NOTE, REAL_VERIFICATION, RETRIEVAL, scopeAndCompletion, taskBlock, thinkThrough, timeSignal, UNATTENDED, unpasted, WORKFLOW_LEAD_WAIT } from './prompt-rules.ts';
 import { MAX_CONTINUATIONS, type DecisionBaseline, type LimitWait, type ProviderMove, type RunEvent } from '@claudio/shared';
 import { rulesFor } from './tool-policy.ts';
@@ -328,9 +336,63 @@ interface VerificationControl {
 const tasksUndone = (orch: Orchestration): boolean =>
   orch.tasks.some((t) => t.status === 'failed' || t.status === 'stopped') || !orch.tasks.some((t) => t.status === 'completed');
 
-/** Why the graph fails by its checks, when it was launched with `failGraph` and they failed; null otherwise. */
+/**
+ * Why the graph fails by its integration: a task whose branch could not be merged is not done for the
+ * graph, whatever its own turn delivered, and an integration that could not run delivered nothing.
+ * Null when there is none, it merged everything, or it is still at work.
+ */
+function integrationFailsGraph(orch: Orchestration): string | null {
+  const i = orch.integration;
+  if (!orch.worktree || !i || i.status === 'merged' || i.status === 'merging' || i.status === 'resolving') return null;
+  if (i.status === 'conflicted') return `The integration could not merge every task into ${i.branch}: ${i.error ?? 'a merge is unfinished'}`;
+  return `The integration failed: ${i.error ?? 'it could not run'}`;
+}
+
+/**
+ * How 0.26.1 and the earlier builds of this branch said, on a task they recorded completed, that its own
+ * work could not be committed: cleared once the integration commits that work
+ */
+const OWN_WORK_UNCOMMITTED = 'the work was left uncommitted';
+
+/**
+ * Whether a graph's error is one {@link integrationFailsGraph} or {@link checksFailGraph} wrote, read by its
+ * words so a graph stored before is read the same: those are the errors a later integration or check
+ * takes back. Any other (a synthesis, a guard, a stop) stays until the graph is resumed.
+ */
+function failedByIntegrationOrChecks(error: string): boolean {
+  return ['The integration could not merge', 'The integration failed:', 'The checks on the merged branch', 'The review on the merged branch'].some((p) => error.startsWith(p));
+}
+
+/** What a turn that ended "successfully" with nothing in it is recorded as: no result is no delivery */
+const NO_RESULT = 'the process ended without a result: its turn finished with nothing to deliver';
+
+/** Whether a turn delivered anything: text, or the structured output it was held to. */
+const hasResult = (result: RunResult): boolean => result.result.trim() !== '' || (result.structuredOutput !== undefined && result.structuredOutput !== null);
+
+/** Space an integration or a synthesis needs free before it starts: a worktree, transcripts, the store's writes. */
+export const MIN_FREE_BYTES = 512 * 1024 * 1024;
+
+const megabytes = (bytes: number) => `${Math.floor(bytes / (1024 * 1024))} MB`;
+
+/** The subject and body of the commit Claudio makes of what a task left uncommitted, in the repository's style. */
+function taskCommitMessage(orch: Orchestration, task: OrchestrationTaskState, convention: CommitConvention): string {
+  const where = `Orchestration ${orch.name} (${orch.id.slice(0, 8)}), task ${task.id}.`;
+  return convention.style === 'conventional' ? `chore: keep what task ${task.id} left uncommitted\n\n${task.name}\n\n${where}` : `${task.name}\n\n${where}`;
+}
+
+/** The message of the integration's merge of a task's branch, in the repository's style. */
+function mergeMessage(task: OrchestrationTaskState, convention: CommitConvention): string {
+  return convention.style === 'conventional' ? `chore: merge task ${task.id}\n\n${task.name}` : `Merge task ${task.id}: ${task.name}`;
+}
+
+/**
+ * Why the graph fails by its checks, when it was launched with `failGraph` and they failed, or ran over a
+ * branch with no change (`inconclusive`, the owner's ruling on M4 of the 2026-12-27 review); null otherwise.
+ */
 function checksFailGraph(orch: Orchestration): string | null {
-  if (!orch.verificationSpec?.failGraph || orch.verification?.status !== 'failed') return null;
+  if (!orch.verificationSpec?.failGraph) return null;
+  if (orch.verification?.status === 'inconclusive') return `The checks on the merged branch are inconclusive: ${orch.verification.report}`;
+  if (orch.verification?.status !== 'failed') return null;
   if (orch.verification.gate === 'review') return `The review on the merged branch did not pass: ${orch.verification.report}`;
   return `The checks on the merged branch failed: ${orch.verification.report}`;
 }
@@ -581,14 +643,21 @@ export function validatePermissionMode(mode: PermissionMode | undefined): void {
 }
 
 /** The settings of a whole spec, the per-task models included: every one of them becomes a flag. */
-export function validateSpecSettings(spec: Pick<OrchestrationSpec, 'model' | 'effort' | 'permissionMode' | 'tasks'>): void {
+export function validateSpecSettings(spec: Pick<OrchestrationSpec, 'model' | 'effort' | 'permissionMode' | 'meshTools' | 'tasks'>): void {
   validateModel(spec.model);
   validateEffort(spec.effort);
   validatePermissionMode(spec.permissionMode);
+  validateMeshTools(spec.meshTools);
   for (const task of spec.tasks ?? []) {
     validateModel(task.model, `task '${task.id}' model`);
     validateEffort(task.effort, `task '${task.id}' effort`);
+    validateMeshTools(task.meshTools, `task '${task.id}' meshTools`);
   }
+}
+
+/** The coordination tools are a switch: anything else in the field is refused rather than read as one */
+function validateMeshTools(value: unknown, what = 'meshTools'): void {
+  if (value !== undefined && typeof value !== 'boolean') throw new Error(`${what} must be true or false`);
 }
 
 /**
@@ -687,6 +756,14 @@ export class Orchestrator {
   private readonly lateArrivals = new Set<string>();
   /** Tasks between the decision to run their chat again and the process that does: they take no hint yet */
   private readonly relaunching = new Set<string>();
+  /** Tasks whose result waits on a decision (`settle` → `decide`), by `orchestrationId:taskId` */
+  private readonly awaitingDecision = new Set<string>();
+  /**
+   * Tasks whose result is being recorded (`record`: the commit and its hooks, up to `HOOK_TIMEOUT_MS`), by
+   * `orchestrationId:taskId`: what a new attempt of the task waits for before its process writes in the
+   * same worktree (H2 of the 2026-12-27 review)
+   */
+  private readonly recording = new Map<string, Promise<void>>();
   /** Aborted by a stop or a close: the graph's last steps (its integrator, its synthesis) stop waiting for a place */
   private readonly placeWaits = new Map<string, AbortController>();
   /** Each task's running attempt, by `orchestrationId:taskId` (see `stampAttempt`) */
@@ -735,6 +812,26 @@ export class Orchestrator {
    * flight (retries, integration, verification and its fixer, synthesis) never does. Set by Core.
    */
   spendOpen: ((orchestrationId: string) => boolean) | null = null;
+
+  /**
+   * Whether the project a working directory belongs to is shared (docs/mesh-shared-projects.md), which
+   * is when a graph's workers get the coordination tools (`meshAccessFor`). Set by Core; none shares nothing.
+   */
+  sharedProject: ((cwd: string) => boolean) | null = null;
+
+  /**
+   * The person's say over a project's graphs: whether they write in its shared project (a viewer reads
+   * at most), and whether the project's `orchestrations.meshTools` lets its workers have the tools at
+   * all. Set by Core; none is a member who said nothing.
+   */
+  meshStance: ((cwd: string) => { writes: boolean; orchestrations: boolean }) | null = null;
+
+  /**
+   * Whether the private space between the person's own devices is there for a working directory's
+   * repository: it has a scope (a remote) and the person has another device (`ownAccessFor`). Set by
+   * Core; none is never.
+   */
+  ownReady: ((cwd: string) => boolean) | null = null;
 
   /** Guards the runs that can run commands or write files (docs/plans/guards.md). Set by Core; none leaves every run unguarded. */
   guards: GuardLauncher | null = null;
@@ -932,7 +1029,7 @@ export class Orchestrator {
         t.status = 'running';
         t.endedAt = null;
         const stamp = this.stampAttempt(orch, t);
-        void this.runs.waitForResult(t.runId).then((result) => this.settle(orch, t, result, stamp));
+        void this.runs.waitForResult(t.runId, { skipAgentTurns: true }).then((result) => this.settle(orch, t, result, stamp));
       }
       this.schedule(orch);
     }
@@ -1208,6 +1305,7 @@ export class Orchestrator {
       allowedTools: (spec.allowedTools ?? []).map(String).filter(Boolean),
       permissionPrompts: spec.permissionPrompts === 'host' ? 'host' : 'none',
       ...(spec.guards !== undefined ? { guards: parseGuardOverride(spec.guards) } : {}),
+      ...(spec.meshTools !== undefined ? { meshTools: spec.meshTools } : {}),
       createdAt: now(),
       endedAt: null,
       finalResult: null,
@@ -1243,6 +1341,7 @@ export class Orchestrator {
         // Kept on the node so a relaunch carries it: the link to the item is made from it
         ...(t.workItemId ? { workItemId: t.workItemId } : {}),
         ...(t.device?.trim() ? { device: t.device.trim() } : {}),
+        ...(t.meshTools !== undefined ? { meshTools: t.meshTools } : {}),
         status: 'pending',
         attempts: 0,
         runId: null,
@@ -1578,8 +1677,92 @@ export class Orchestrator {
             : ''),
       );
     }
+    // The same answer that gives the process its toolset: a worker is never told of tools it lacks
+    const coordination = coordinationPrompt(this.meshAccessFor(orch.id, task.id), this.ownAccessFor(orch.id, task.id));
+    if (coordination) parts.push(coordination);
     parts.push(this.workerTask(orch, task));
     return parts.join('\n\n');
+  }
+
+  /**
+   * What the worker of a task gets of the coordination tools of a shared project, by the one table
+   * (`MESH_TOOLSET_TABLE`, docs/mesh-coordination.md#workers-and-flow-runs): a worker of the graph
+   * engine by what its shell may already do; the review gate, the workflow engine and whatever runs
+   * after the workers (integrator, fixers, synthesis) nothing. The person says no with the project's
+   * `orchestrations.meshTools: false`, over everything a graph sends, or with the task's own choice,
+   * else the graph's. Core asks it at every process of a worker's chat, so a project that stops being
+   * shared takes the tools away at the next one; the prompt reads the same answer.
+   */
+  meshAccessFor(orchestrationId: string, taskId: string, provider = 'claude-code'): MeshAccess {
+    const orch = this.items.get(orchestrationId);
+    if (!orch) return 'none';
+    const task = orch.tasks.find((t) => t.id === taskId);
+    const role = this.meshRole(orch, taskId);
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    return meshAccess({
+      role,
+      shell: shellOf({ permissionMode: orch.permissionMode, allowedTools: orch.allowedTools, prompts: orch.permissionPrompts }),
+      shared: this.sharedProject?.(orch.cwd) ?? false,
+      personSaysNo: !stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true),
+      provider,
+      writes: stance.writes,
+    });
+  }
+
+  /**
+   * What the worker of a task gets of the private space between the person's own devices, by the
+   * `own_*` column of the same table (`OWN_TOOLSET_TABLE`): the same row and shell as
+   * {@link meshAccessFor}, and the same no from the person (the project's `orchestrations.meshTools`,
+   * the task's or the graph's `meshTools`). No shared project is needed: the repository's scope and
+   * another device of the person's are.
+   */
+  ownAccessFor(orchestrationId: string, taskId: string, provider = 'claude-code'): MeshAccess {
+    const orch = this.items.get(orchestrationId);
+    if (!orch) return 'none';
+    const task = orch.tasks.find((t) => t.id === taskId);
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    const ready = this.ownReady?.(orch.cwd) ?? false;
+    return ownAccess({
+      role: this.meshRole(orch, taskId),
+      shell: shellOf({ permissionMode: orch.permissionMode, allowedTools: orch.allowedTools, prompts: orch.permissionPrompts }),
+      scoped: ready,
+      ownDevices: ready,
+      personSaysNo: !stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true),
+      provider,
+    });
+  }
+
+  /** A run's row of the table: a worker of the graph engine, the review gate, the workflow engine, or what runs after the workers */
+  private meshRole(orch: Orchestration, taskId: string): MeshRunRole {
+    const task = orch.tasks.find((t) => t.id === taskId);
+    return (orch.engine ?? 'graph') !== 'graph' || taskId === WORKFLOW_LEAD ? 'workflow' : taskId === REVIEW_CHAT_ROLE ? 'review' : task ? 'worker' : 'after-workers';
+  }
+
+  /**
+   * What a graph's chat is for waking (`WAKE_ROLE_TABLE`, the owner's ruling 2): a worker whose task still
+   * runs; one whose task ended, or whose coordination the person switched off (the project's
+   * `orchestrations.meshTools: false`, the task's or the graph's `meshTools: false`), is never woken; nor
+   * is the review gate's chat, what runs after the workers, or the workflow engine's.
+   */
+  wakeRoleFor(orchestrationId: string, taskId: string): WakeRole {
+    const orch = this.items.get(orchestrationId);
+    if (!orch) return 'worker-finished';
+    const role = this.meshRole(orch, taskId);
+    if (role !== 'worker') return role === 'review' || role === 'after-workers' || role === 'workflow' ? role : 'other';
+    const task = orch.tasks.find((t) => t.id === taskId);
+    const stance = this.meshStance?.(orch.cwd) ?? { writes: true, orchestrations: true };
+    if (!stance.orchestrations || !(task?.meshTools ?? orch.meshTools ?? true)) return 'worker-tools-off';
+    if (task?.status !== 'running') return 'worker-finished';
+    // Between two of the task's own turns, a turn a message started would be the one the orchestrator
+    // waits for next, and its words the task's result (H1 of the 2026-12-27 review)
+    const key = `${orch.id}:${task.id}`;
+    const between = this.awaitingDecision.has(key) || this.relaunching.has(key) || this.recording.has(key) || (!!task.runId && this.following.has(task.runId)) || !!task.waiting;
+    return between ? 'worker-between-turns' : 'worker';
+  }
+
+  /** Whether the worker of a task gets any coordination tool ({@link meshAccessFor}) */
+  meshToolsFor(orchestrationId: string, taskId: string): boolean {
+    return this.meshAccessFor(orchestrationId, taskId) !== 'none';
   }
 
   private schedule(orch: Orchestration): void {
@@ -1771,7 +1954,7 @@ export class Orchestrator {
       task.costUsd = 0;
       task.startedAt = now();
       startClock(task, task.startedAt);
-      void this.runs.waitForResult(run.id).then((result) => this.settle(orch, task, result, stamp));
+      void this.runs.waitForResult(run.id, { skipAgentTurns: true }).then((result) => this.settle(orch, task, result, stamp));
     } catch (err) {
       if (!this.attemptCurrent(orch, task, stamp)) return;
       task.status = was;
@@ -1864,6 +2047,8 @@ export class Orchestrator {
           ...(task.model ? { model: task.model } : {}),
           ...(task.effort ? { effort: task.effort } : {}),
           ...(limits ? { limits } : {}),
+          // The person's choice as this device resolved it (task, else graph); the device's own project no still holds there
+          ...((task.meshTools ?? orch.meshTools) !== undefined ? { meshTools: task.meshTools ?? orch.meshTools } : {}),
         },
       });
       placement.baseCommit = baseCommit;
@@ -2062,6 +2247,11 @@ export class Orchestrator {
     const placer = this.placer;
     const worktree = task.worktree;
     if (!placer || !worktree) return;
+    // Completed means ended with a result, there as here
+    if (!status.result?.trim()) {
+      this.endPlacement(placement, 'failed', false);
+      return this.failPlacement(orch, task, `${placement.deviceName} reported the task completed with no result`);
+    }
     placement.state = 'delivering';
     this.persist();
     let commit: string | null;
@@ -2116,10 +2306,14 @@ export class Orchestrator {
     task.startedAt ??= now();
     if (!task.clockStartedAt) startClock(task, now());
     task.endedAt = null;
+    // Sent back to commit what its hooks refused, or what git could not: told why through `task.error`, and judged again at its result
+    if (task.attention?.kind === 'commit-refused' || task.attention?.kind === 'uncommitted') task.attention = null;
     this.relaunching.add(key);
     // The previous process may still be on its way out, and a chat has one process at most
     void this.runs.exited(chatId).then(async () => {
       try {
+        // A stopped attempt's commit may still be in its hooks: the new process does not write under it (H2)
+        await this.recording.get(key);
         const prepared = orch.worktree && !task.cwd ? await this.prepareWorktree(orch, task, worktreeName(orch, task)) : null;
         if (!this.attemptCurrent(orch, task, stamp)) return; // stopped meanwhile
         // Planned before the process: a guard that cannot run fails the task without one
@@ -2127,7 +2321,7 @@ export class Orchestrator {
         const prompt = nudge ?? this.continuation(orch, task);
         this.runs.resume(chatId, { prompt, purpose: 'orchestration', queued: true, guards, ...(remaining !== null ? { maxBudgetUsd: remaining } : {}) });
         // The chat has answered before: only a result after this call is this attempt's
-        void this.runs.nextResult(chatId).then((result) => this.settle(orch, task, result, stamp));
+        void this.runs.nextResult(chatId, undefined, { skipAgentTurns: true }).then((result) => this.settle(orch, task, result, stamp));
         task.error = null;
       } catch (err) {
         if (!this.attemptCurrent(orch, task, stamp)) return;
@@ -2245,7 +2439,7 @@ ${quoted}
   private followNextResult(orch: Orchestration, task: OrchestrationTaskState, chatId: string, stamp: number): void {
     if (this.following.has(chatId)) return;
     this.following.add(chatId);
-    void this.runs.nextResult(chatId).then(
+    void this.runs.nextResult(chatId, undefined, { skipAgentTurns: true }).then(
       (result) => {
         this.following.delete(chatId);
         this.settle(orch, task, result, stamp);
@@ -2270,17 +2464,26 @@ ${quoted}
     // only a wait was followed, and a task whose turn went on with another account stayed running after
     // that turn had ended (2026-10-16: five finished tasks of a graph, each first refused by an account
     // at its weekly limit, held the graph for 50 minutes)
-    if (result.isError && result.cause === 'rate-limit' && task.runId) {
+    // A process Claudio stopped because its account ran out mid-turn (a credits stop, a refused
+    // subagent) ends as `stopped`, but the chat is at its limit and the rotation goes on with it on
+    // another account or after the reset: the task follows that turn. Before, it read failed ("the
+    // process ended without a result") while its chat went on and finished the work by itself
+    const limited = result.isError && (result.cause === 'rate-limit' || (result.cause === 'stopped' && !!task.runId && this.runs.atLimit(task.runId)));
+    if (limited && task.runId) {
       this.charge(orch, task, result);
       this.followNextResult(orch, task, task.runId, stamp);
       return this.persist();
     }
-    const ended = this.endContinuation(orch, task, result);
+    // A turn that ended with nothing in it delivered nothing: it is a failure, tried again as one
+    const ended = this.endContinuation(orch, task, hasResult(result) || result.isError ? result : { ...result, isError: true, result: NO_RESULT });
     const deciding = this.decide(orch, task, ended);
-    if (!deciding) return this.settleNow(orch, task, ended, {});
+    if (!deciding) return this.settleNow(orch, task, ended, {}, stamp);
+    const key = `${orch.id}:${task.id}`;
+    this.awaitingDecision.add(key);
     void deciding.then((verdict) => {
+      this.awaitingDecision.delete(key);
       // A decision that took its time may have been overtaken by a stop
-      if (this.attemptCurrent(orch, task, stamp)) this.settleNow(orch, task, ended, verdict);
+      if (this.attemptCurrent(orch, task, stamp)) this.settleNow(orch, task, ended, verdict, stamp);
     });
   }
 
@@ -2338,7 +2541,7 @@ ${quoted}
     return signature !== null && signature === task.lastErrorSignature;
   }
 
-  private settleNow(orch: Orchestration, task: OrchestrationTaskState, result: RunResult, verdict: SettleVerdict): void {
+  private settleNow(orch: Orchestration, task: OrchestrationTaskState, result: RunResult, verdict: SettleVerdict, stamp: number): void {
     const repeated = this.repeatsError(task, result);
     if (result.isError && !result.cause) task.lastErrorSignature = failureSignature(result.result);
     if (result.isError && !result.cause && task.attempts < orch.maxAttempts && task.runId && !verdict.permanent && !repeated) {
@@ -2370,9 +2573,12 @@ ${quoted}
       this.continueChat(orch, task, task.runId, continuationPrompt(open.items, count, [closing, this.timeOf(orch, task)]));
       return this.persist();
     }
-    this.record(orch, task, result);
-    if (repeated && task.status === 'failed') task.error = `${result.result}\n\nThe same error came back on two attempts in a row, so Claudio did not try again.`;
-    this.schedule(orch);
+    void this.record(orch, task, result, stamp)
+      .then(() => {
+        if (repeated && task.status === 'failed') task.error = `${result.result}\n\nThe same error came back on two attempts in a row, so Claudio did not try again.`;
+      })
+      .catch((err: unknown) => this.unrecorded(orch, task, err, stamp))
+      .then(() => this.schedule(orch));
   }
 
   // ---------- decision points ----------
@@ -2628,8 +2834,9 @@ ${quoted}
   /** What a step's chat is awaited through: the review gate's host, whose hold at a limit knows how to end. */
   private limitHost(): Omit<ReviewHost, 'start'> {
     return {
-      waitForResult: (id) => this.runs.waitForResult(id),
-      nextResult: (id, signal) => this.runs.nextResult(id, signal),
+      // A step's chat is never woken (`after-workers`, `review`); were a message delivered by hand, its turn is still not the step's
+      waitForResult: (id) => this.runs.waitForResult(id, { skipAgentTurns: true }),
+      nextResult: (id, signal) => this.runs.nextResult(id, signal, { skipAgentTurns: true }),
       stop: (id) => {
         if (this.runs.get(id)) this.runs.stop(id);
       },
@@ -2719,18 +2926,85 @@ ${quoted}
 
   /**
    * Puts a result of the task's chat on the task. The first one decides how the task ended; a later
-   * one comes from someone continuing the chat by hand, and is the task's work all the same.
+   * one comes from someone continuing the chat by hand, and is the task's work all the same. `stamp` is
+   * the attempt that produced it, for a running task (`settle`); a result {@link follow} records carries
+   * none, and is held to the task as it was when it arrived.
    */
-  private record(orch: Orchestration, task: OrchestrationTaskState, result: RunResult): void {
-    // A turn that fails after the work was delivered does not take the delivery back
-    if (!result.isError || task.status !== 'completed') {
-      task.status = result.isError ? 'failed' : 'completed';
-      task.result = result.isError ? null : result.result;
-      task.error = result.isError ? result.result : null;
-    }
+  private async record(orch: Orchestration, task: OrchestrationTaskState, result: RunResult, stamp?: number): Promise<void> {
     this.charge(orch, task, result);
+    // Completed means the process ended with a result: one with nothing in it delivered nothing
+    if (result.isError || !hasResult(result)) {
+      // A turn that fails after the work was delivered does not take the delivery back
+      if (task.status !== 'completed') {
+        task.status = 'failed';
+        task.result = null;
+        task.error = result.isError ? result.result : NO_RESULT;
+      }
+      task.endedAt = now();
+      return;
+    }
+    const key = `${orch.id}:${task.id}`;
+    // A new attempt of the task on its way writes in this worktree: its own result is the one to record
+    if (this.relaunching.has(key)) return;
+    const was = { status: task.status, attempt: this.attemptStamps.get(key), attempts: task.attempts, runId: task.runId };
+    // Committed before the task reads completed: what waits on it merges its branch at once. A stop and
+    // a resume while the hooks run start a new attempt, which waits for this commit (`continueChat`)
+    const committing = this.commitTaskAsync(orch, task);
+    const held = committing.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.recording.set(key, held);
+    let commit: { refused: string | null; problem: string | null };
+    try {
+      commit = await committing;
+    } finally {
+      if (this.recording.get(key) === held) this.recording.delete(key);
+    }
+    // Stopped, stopped and resumed, or settled by another result, while the hooks ran (H2 of the 2026-12-27
+    // review): the status alone reads `running` again after a resume, so the attempt is compared too
+    const current =
+      stamp !== undefined
+        ? this.attemptCurrent(orch, task, stamp)
+        : task.status === was.status && this.attemptStamps.get(key) === was.attempt && task.attempts === was.attempts && task.runId === was.runId;
+    if (!current) return;
     task.endedAt = now();
-    if (!result.isError) this.commitTask(orch, task);
+    if (commit.refused !== null) {
+      // The work stays uncommitted in the worktree: never committed round the repository's own hooks
+      task.status = 'failed';
+      task.result = null;
+      task.error = `the repository's hooks refused the commit of the work this task left uncommitted, which is still uncommitted in ${task.worktree}: ${commit.refused}`;
+      task.attention = { kind: 'commit-refused', message: commit.refused };
+      return;
+    }
+    if (commit.problem !== null) {
+      // The owner's ruling on H3 and L1: work git could not commit is no delivery, whatever stopped it
+      task.status = 'failed';
+      task.result = null;
+      task.error = `Claudio could not commit the work this task left uncommitted, which is still uncommitted in ${task.worktree}: ${commit.problem}`;
+      task.attention = { kind: 'uncommitted', message: commit.problem };
+      return;
+    }
+    task.status = 'completed';
+    task.result = result.result;
+    task.error = null;
+    // Everything in the worktree is committed as this result's work now
+    delete task.agentTurnsAfterResult;
+    if (task.attention?.kind === 'commit-refused' || task.attention?.kind === 'uncommitted') task.attention = null;
+  }
+
+  /**
+   * A result that could not be recorded (L2 of the 2026-12-27 review): the task fails and says why, rather
+   * than the rejection escaping into the server process and the task staying as it was.
+   */
+  private unrecorded(orch: Orchestration, task: OrchestrationTaskState, err: unknown, stamp?: number): void {
+    if (stamp !== undefined && !this.attemptCurrent(orch, task, stamp)) return;
+    if (task.status === 'completed' && stamp === undefined) return;
+    task.status = 'failed';
+    task.result = null;
+    task.error = `Claudio could not record the task's result: ${errorMessage(err)}`;
+    task.endedAt = now();
+    this.persist();
   }
 
   /**
@@ -2739,12 +3013,21 @@ ${quoted}
    * that only heard the first result left that work out of its status, its cost and its branch.
    */
   private follow(chatId: string, result: RunResult): void {
-    // A compaction or a note turn on a worker's chat is not the task's work
+    // A compaction or a note turn on a worker's chat is not the task's work; nor is a turn another
+    // agent's message started (the owner's ruling 2): a "thanks" from another device never changes a
+    // delivered result, its cost, its branch or the graph's integration
     if (result.purpose) return;
     const orch = [...this.items.values()].find((o) => o.engine === 'graph' && o.tasks.some((t) => t.runId === chatId));
     const task = orch?.tasks.find((t) => t.runId === chatId);
-    // The result of a running task is settle's to record
+    // The result of a running task is settle's to record, and its next charge counts every turn of its chat
     if (!orch || !task || task.status === 'running') return;
+    if (result.startedBy === 'agent') {
+      // The person pays for that turn either way: the graph's cost and its ceiling count it (L5 of the
+      // 2026-12-27 review), and nothing else of the task moves. What it wrote is not the task's (M5)
+      this.charge(orch, task, result);
+      task.agentTurnsAfterResult = (task.agentTurnsAfterResult ?? 0) + 1;
+      return this.persist();
+    }
     // A branch given up stays given up, whatever the chat does; only its cost is still owed. So does a
     // task Claudio or a person ended by stopping its chat (its time limit, a stop): the stop's own result
     // says only that the process ended, and the reason the task carries is the one worth reading
@@ -2754,7 +3037,13 @@ ${quoted}
     }
     // Waiting for a turn, or behind a task that failed: the chat is not producing this task's work
     if (task.status === 'pending' || task.status === 'blocked') return;
-    this.record(orch, task, result);
+    void this.record(orch, task, result)
+      .catch((err: unknown) => this.unrecorded(orch, task, err))
+      .then(() => this.followed(orch, task));
+  }
+
+  /** What a result recorded by {@link follow} does to the graph around its task. */
+  private followed(orch: Orchestration, task: OrchestrationTaskState): void {
     if (orch.status === 'running' && !orch.endedAt) return this.schedule(orch);
     if (orch.status === 'waiting') {
       // Work delivered by hand while a person had yet to decide: what waited behind it goes on
@@ -2786,29 +3075,25 @@ ${quoted}
   /**
    * Commits what a finished worker left uncommitted. Asked to commit, workers often do not, and
    * work stranded in a worktree is invisible to everything that comes after: its dependants, the
-   * integration, a review.
+   * integration, a review. The commit follows the repository's convention when one is detected and
+   * runs its hooks: a refusal (`refused`, the hooks' words) leaves the work uncommitted, never
+   * committed round them; `problem` is any other reason git did not commit.
    */
-  private commitTask(orch: Orchestration, task: OrchestrationTaskState): void {
-    if (!task.worktree || !existsSync(task.worktree)) return;
+  private async commitTaskAsync(orch: Orchestration, task: OrchestrationTaskState): Promise<{ refused: string | null; problem: string | null }> {
+    if (!task.worktree || !existsSync(task.worktree)) return { refused: null, problem: null };
     try {
-      // A worker told to resolve a merge that did not is not the wrapper's to paper over
-      if (mergeInProgress(task.worktree) && conflictedPaths(task.worktree).length > 0) return;
-      const commit = commitAll(task.worktree, `${task.name}\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), task ${task.id}.`);
+      // A worker told to resolve a merge that did not is not the wrapper's to paper over, nor a clean worktree (H3)
+      if (await mergeInProgressAsync(task.worktree)) {
+        const conflicted = await conflictedPathsAsync(task.worktree);
+        if (conflicted.length > 0) return { refused: null, problem: `the worktree has an unfinished merge with conflicts in ${conflicted.join(', ')}` };
+      }
+      const convention = await commitConventionAsync(task.worktree);
+      const commit = await commitAllWithHooksAsync(task.worktree, taskCommitMessage(orch, task, convention));
       if (commit) task.commit = commit;
+      return { refused: null, problem: null };
     } catch (err) {
-      task.error = `the work was left uncommitted: ${(err as Error).message}`;
-    }
-  }
-
-  /** {@link commitTask} off the event loop, for the integration, which a request (a retried integration) reaches. */
-  private async commitTaskAsync(orch: Orchestration, task: OrchestrationTaskState): Promise<void> {
-    if (!task.worktree || !existsSync(task.worktree)) return;
-    try {
-      if ((await mergeInProgressAsync(task.worktree)) && (await conflictedPathsAsync(task.worktree)).length > 0) return;
-      const commit = await commitAllAsync(task.worktree, `${task.name}\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), task ${task.id}.`);
-      if (commit) task.commit = commit;
-    } catch (err) {
-      task.error = `the work was left uncommitted: ${(err as Error).message}`;
+      if (err instanceof CommitRefusedError) return { refused: err.output || 'the hooks refused it without saying why', problem: null };
+      return { refused: null, problem: errorMessage(err) };
     }
   }
 
@@ -2845,21 +3130,70 @@ ${quoted}
       endedAt: null,
     });
     this.persist();
+    // What a past integration said of a task is the past's: this one says it again if it still holds. A
+    // completed task's `uncommitted` is only ever an integration's (its own record clears it)
+    for (const t of orch.tasks) if (t.attention?.kind === 'merge-conflict' || (t.status === 'completed' && t.attention?.kind === 'uncommitted')) t.attention = null;
+    // A worktree and its merges on a full disk fail half way (ENOSPC): better not to start, and say why
+    const lowDisk = this.lowDisk([home, this.config.dataDir], 'start the integration');
+    if (lowDisk) {
+      state.status = 'failed';
+      state.error = `${lowDisk}, then retry the integration`;
+      state.endedAt = now();
+      this.persist();
+      return;
+    }
     try {
-      // Graphs from before tasks were committed on completion still have their work loose
-      for (const task of tasks) await this.commitTaskAsync(orch, task);
+      // Tasks whose own work is not committed: never merged, and named with why (H3 of the 2026-12-27 review)
+      const uncommitted = new Map<string, string>();
+      for (const task of tasks) {
+        if (!task.worktree || !existsSync(task.worktree)) continue;
+        const loose = (await uncommittedFilesAsync(task.worktree).catch(() => [])).map((f) => f.path);
+        if (loose.length === 0) continue;
+        if (task.agentTurnsAfterResult) {
+          // A turn another agent's message started ran in its chat after its result: what the worktree holds
+          // is not the task's work, and is never committed as such (M5 of the 2026-12-27 review)
+          task.attention = {
+            kind: 'uncommitted',
+            message: `changes made in its worktree after its result, by a turn another agent's message started, are left uncommitted in ${task.worktree}, outside the integration: ${loose.join(', ')}`,
+          };
+          continue;
+        }
+        // Its own work left loose: graphs from before tasks were committed on completion, and a task 0.26.1
+        // or an earlier build recorded completed when its commit failed (`task.error`). Committed now, and
+        // left out of the merge if it still cannot be, never merged with its branch empty
+        const commit = await this.commitTaskAsync(orch, task);
+        if (commit.refused !== null) {
+          task.attention = { kind: 'commit-refused', message: commit.refused };
+          uncommitted.set(task.id, `the repository's hooks refused the commit of its work: ${commit.refused}`);
+        } else if (commit.problem !== null) {
+          task.attention = { kind: 'uncommitted', message: commit.problem };
+          uncommitted.set(task.id, `its work could not be committed: ${commit.problem}`);
+        } else if (task.error?.startsWith(OWN_WORK_UNCOMMITTED)) task.error = null;
+      }
       await addWorktreeAsync(root, path, branch, orch.baseCommit ?? 'HEAD');
       if (await mergeInProgressAsync(path)) await abortMergeAsync(path); // a previous attempt stopped half way
+      const convention = await commitConventionAsync(path);
 
       const unmerged: OrchestrationTaskState[] = [];
+      // Merges the repository's hooks refused: never made round them, and no conflict for the integrator
+      const refused = new Map<string, string>();
       for (const task of tasks) {
         const taskBranch = task.branch as string;
+        if (uncommitted.has(task.id)) continue;
         if (!(await branchExistsAsync(root, taskBranch))) continue; // the CLI removes a worktree that changed nothing
         if (await containsAsync(path, taskBranch)) {
           state.merged.push(task.id);
           continue;
         }
-        const paths = await mergeAsync(path, taskBranch, `Merge task ${task.id}: ${task.name}`);
+        let paths: string[] | null;
+        try {
+          paths = await mergeAsync(path, taskBranch, mergeMessage(task, convention));
+        } catch (err) {
+          if (!(err instanceof CommitRefusedError)) throw err;
+          await abortMergeAsync(path);
+          refused.set(task.id, err.output || 'the hooks refused it without saying why');
+          continue;
+        }
         if (!paths) {
           state.merged.push(task.id);
           continue;
@@ -2869,18 +3203,53 @@ ${quoted}
         unmerged.push(task);
       }
       if (unmerged.length > 0) await this.resolveConflicts(orch, state, unmerged);
+      // A resolution is checked, not trusted: one that kept none of a task's changes (`git merge -s ours`,
+      // `--ours` on every path) contains its branch and delivers nothing of it (M3). Every contained branch is
+      // judged by the merge that brought it in, on every integration: a second integration finds it contained
+      // and would otherwise call it merged, and another task's merge of the same path says nothing of this one
+      const dropped = new Set<string>();
+      for (const t of tasks) {
+        if (uncommitted.has(t.id) || !t.branch || !(await branchExistsAsync(root, t.branch))) continue;
+        // A branch the resolution did not take in is left out as such below
+        if ((await containsAsync(path, t.branch)) && (await this.droppedByResolution(path, orch.baseCommit ?? null, t.branch))) dropped.add(t.id);
+      }
+      state.merged = state.merged.filter((id) => !dropped.has(id));
 
       const left: OrchestrationTaskState[] = [];
       const present: OrchestrationTaskState[] = [];
       for (const t of tasks) {
+        if (uncommitted.has(t.id)) {
+          left.push(t);
+          continue;
+        }
         if (!t.branch || !(await branchExistsAsync(root, t.branch))) continue;
         present.push(t);
-        if (!(await containsAsync(path, t.branch))) left.push(t);
+        if (dropped.has(t.id) || !(await containsAsync(path, t.branch))) left.push(t);
+      }
+      // Each task left out is named with why, on the task and in the integration's error
+      const why = (t: OrchestrationTaskState): string => {
+        const own = uncommitted.get(t.id);
+        if (own !== undefined) return own;
+        if (dropped.has(t.id)) return `the conflict was resolved with none of its changes in ${branch}: check the resolution, and run the task again if its work is missing`;
+        const hook = refused.get(t.id);
+        if (hook !== undefined) return `the repository's hooks refused its merge commit: ${hook}`;
+        const paths = state.conflicts.find((c) => c.taskId === t.id)?.paths ?? [];
+        return paths.length ? `conflicts in ${paths.join(', ')}` : 'its branch is not in the integration branch';
+      };
+      for (const t of left) {
+        // Its attention already says why its work is not committed
+        if (uncommitted.has(t.id)) continue;
+        const paths = state.conflicts.find((c) => c.taskId === t.id)?.paths;
+        const hook = refused.get(t.id);
+        t.attention =
+          hook !== undefined
+            ? { kind: 'commit-refused', message: `its merge into ${branch} was refused by the repository's hooks: ${hook}` }
+            : { kind: 'merge-conflict', message: `its branch ${t.branch} could not be merged into ${branch}: ${why(t)}`, ...(paths?.length ? { paths } : {}) };
       }
       if (left.length > 0 || (await mergeInProgressAsync(path)) || (await conflictedPathsAsync(path)).length > 0) {
         state.status = 'conflicted';
         state.error = left.length
-          ? `not merged: ${left.map((t) => t.id).join(', ')}`
+          ? `not merged: ${left.map((t) => `${t.id} (${why(t)})`).join('; ')}`
           : 'the integration branch has an unfinished merge';
       } else {
         state.merged = present.map((t) => t.id);
@@ -2895,6 +3264,33 @@ ${quoted}
     this.persist();
     // While the graph is finishing, finish() integrates again itself once it is done
     if (orch.status !== 'running' && this.lateArrivals.delete(orch.id)) await this.integrate(orch);
+  }
+
+  /**
+   * Whether the merge that brought a task's branch into the integration branch kept none of its changes:
+   * the oldest commit on the branch's first-parent line that contains the task's tip, when it is a merge
+   * that conflicted (a merge git made alone keeps both sides, even when both made the same change), and no
+   * path the task changed differs between its first parent and it. A resolution that rightly kept the
+   * merged side on every such path reads the same as `-s ours`: the attention asks the person to look.
+   * Unreadable is no verdict (false): the containment check still stands.
+   */
+  private async droppedByResolution(dir: string, base: string | null, taskBranch: string): Promise<boolean> {
+    try {
+      const tip = await gitAsyncText(dir, ['rev-parse', '--verify', `${taskBranch}^{commit}`]);
+      const [line] = (await gitAsyncText(dir, ['rev-list', '--first-parent', '--ancestry-path', '--reverse', '--parents', `^${tip}`, 'HEAD'])).split('\n');
+      const [merge, first, ...others] = (line ?? '').split(' ').filter(Boolean);
+      // Not a merge: its own commits came in by a fast-forward, nothing was resolved
+      if (!merge || !first || others.length === 0) return false;
+      // Already in before that commit, through the branch's own line
+      if (await isAncestorAsync(dir, tip, first)) return false;
+      if (!(await conflictsAsync(dir, first, tip))) return false;
+      const own = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', `${base ?? first}...${tip}`])).split('\n').filter(Boolean);
+      if (own.length === 0) return false;
+      const kept = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', first, merge, '--', ...own])).split('\n').filter(Boolean);
+      return kept.length === 0;
+    } catch {
+      return false;
+    }
   }
 
   /** Runs an agent in the integration worktree to merge the branches git could not. */
@@ -2957,9 +3353,10 @@ ${quoted}
     // Read at the end: a task continued by hand can fail or complete while the graph is finishing. A
     // branch given up is a decision, not a failure, so the graph finishes without it.
     if (orch.status === 'running') {
-      const byChecks = checksFailGraph(orch);
-      orch.status = tasksUndone(orch) || byChecks ? 'failed' : 'completed';
-      if (byChecks) orch.error = byChecks;
+      // A task whose branch did not merge is not done for the graph, whatever its turn delivered
+      const problem = integrationFailsGraph(orch) ?? checksFailGraph(orch);
+      orch.status = tasksUndone(orch) || problem ? 'failed' : 'completed';
+      if (problem) orch.error = problem;
     }
     orch.endedAt = now();
     this.persist();
@@ -2971,6 +3368,13 @@ ${quoted}
     const onBranch = integration?.status === 'merged' && integration.worktree && existsSync(integration.worktree);
     orch.synthesisStartedAt = now();
     orch.synthesisEndedAt = null;
+    // A synthesis on a full disk lost its report to ENOSPC: it does not start, and the graph says why
+    const lowDisk = this.lowDisk([this.config.dataDir, orch.cwd], 'start the synthesis');
+    if (lowDisk) {
+      orch.finalResult = `Synthesis not started: ${lowDisk}, then resume the graph to write its report.`;
+      orch.synthesisEndedAt = now();
+      return;
+    }
     try {
       const synthesisDir = onBranch ? this.integratedDir(orch, integration.worktree as string) : orch.cwd;
       const guards = this.guardPlan(orch, 'synthesis', synthesisDir, onBranch ? synthesisDir : null);
@@ -2990,6 +3394,14 @@ ${quoted}
               : '') +
             (orch.tasks.some((t) => t.status === 'skipped')
               ? 'Tasks marked skipped were given up on purpose by a person: say what is missing because of them.\n\n'
+              : '') +
+            (orch.tasks.some((t) => t.attention)
+              ? 'These tasks need a person, and the report must say so:\n' +
+                orch.tasks
+                  .filter((t) => t.attention)
+                  .map((t) => `- ${t.id}: ${t.attention?.message ?? ''}`)
+                  .join('\n') +
+                '\n\n'
               : '') +
             `${PASTED_NOTE}\n\n` +
             orch.tasks
@@ -3081,12 +3493,14 @@ ${quoted}
   private settleByChecks(orch: Orchestration): void {
     if (orch.status === 'running' || orch.status === 'waiting') return;
     const v = orch.verification;
-    if (!v || v.status === 'running' || v.status === 'pending') return;
-    const byChecks = checksFailGraph(orch);
-    if (byChecks && (orch.status === 'completed' || orch.error)) {
+    if (v && (v.status === 'running' || v.status === 'pending')) return;
+    // A late integration that left a task out fails a completed graph as the checks do
+    const byChecks = integrationFailsGraph(orch) ?? checksFailGraph(orch);
+    if (byChecks && (orch.status === 'completed' || (orch.error && failedByIntegrationOrChecks(orch.error)))) {
       orch.status = 'failed';
       orch.error = byChecks;
-    } else if (!byChecks && orch.error) {
+    } else if (!byChecks && orch.error && failedByIntegrationOrChecks(orch.error)) {
+      // Only what the integration or the checks said is theirs to take back (L3 of the 2026-12-27 review)
       orch.error = null;
       if (orch.status === 'failed' && !tasksUndone(orch)) orch.status = 'completed';
     }
@@ -3185,11 +3599,50 @@ ${quoted}
       state.commit = await headCommitAsync(root);
       // What the fixer committed is part of the branch now
       integration.commit = state.commit;
+      // Checks over the base say nothing of the tasks' work: a pass there is no pass of theirs
+      if (orch.baseCommit && (await this.unchangedSince(root, orch.baseCommit))) {
+        state.unchanged = true;
+        // A pass over the base is no pass of the tasks' work: it does not read as passed (M4)
+        if (state.status === 'passed' || state.status === 'fixed') state.status = 'inconclusive';
+        const note = unchangedNote(integration.branch, orch.baseCommit);
+        state.report = state.report ? `${note}\n\n${state.report}` : note;
+      }
     } catch {
       // the worktree is gone; the outcome stands without a commit
     }
     state.endedAt = now();
     this.persist();
+  }
+
+  /** Whether the checkout's head has the same tree as `base`: no change at all. */
+  private async unchangedSince(root: string, base: string): Promise<boolean> {
+    try {
+      await gitAsyncText(root, ['diff', '--no-textconv', '--no-ext-diff', '--quiet', base, 'HEAD', '--']);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Free bytes on the filesystem of `path`, null when it cannot be read; a test replaces it. */
+  freeBytes: (path: string) => number | null = (path) => {
+    try {
+      const fs = statfsSync(path);
+      return Number(fs.bavail) * Number(fs.bsize);
+    } catch {
+      return null;
+    }
+  };
+
+  /** Why `doing` must not start for lack of disk space on any of `paths`, or null when there is room. */
+  private lowDisk(paths: readonly string[], doing: string): string | null {
+    for (const path of paths) {
+      const free = this.freeBytes(path);
+      if (free !== null && free < MIN_FREE_BYTES) {
+        return `not enough free disk space to ${doing}: ${megabytes(free)} free where ${path} is, and it needs at least ${megabytes(MIN_FREE_BYTES)}. Free some space`;
+      }
+    }
+    return null;
   }
 
   private async checkAll(
@@ -3572,9 +4025,11 @@ ${quoted}
     try {
       // Asked to commit, agents often do not: what is left would be lost to the pull request
       const named = checks.map((c) => `\`${c.command}\``).join(', ');
-      commitAll(root, `chore: keep what the verification fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), check${checks.length === 1 ? '' : 's'} ${named}.`);
-    } catch {
-      // the fixer left the tree in a state git will not commit; the re-run says whether it matters
+      await commitAllWithHooksAsync(root, `chore: keep what the verification fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), check${checks.length === 1 ? '' : 's'} ${named}.`);
+    } catch (err) {
+      // Never committed round the repository's hooks: the work stays uncommitted, and the note says why
+      if (err instanceof CommitRefusedError) note = `${note}\nThe repository's hooks refused the commit of what the fixer left uncommitted: ${err.output}`;
+      // otherwise the fixer left the tree in a state git will not commit; the re-run says whether it matters
     }
     return { note: tail(note, 1500), budget, stop, notStarted: null, limited };
   }
@@ -3963,9 +4418,10 @@ ${quoted}
     record.endedAt = now();
     control.fixerRunId = null;
     try {
-      commitAll(root, `chore: keep what the review fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), review round ${String(round)}.`);
-    } catch {
-      // the re-run of the checks says whether it matters
+      await commitAllWithHooksAsync(root, `chore: keep what the review fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}), review round ${String(round)}.`);
+    } catch (err) {
+      if (err instanceof CommitRefusedError) note = `${note}\nThe repository's hooks refused the commit of what the fixer left uncommitted: ${err.output}`;
+      // otherwise the re-run of the checks says whether it matters
     }
     return { note: tail(note, 1500), budget, costUsd, limited };
   }
@@ -4098,7 +4554,7 @@ ${quoted}
     const result = await this.stepResult(orch, run.id, '__checks-fix__');
     orch.costUsd += result.costUsd;
     try {
-      commitAll(req.cwd, `chore: keep what the checks fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}).`);
+      await commitAllWithHooksAsync(req.cwd, `chore: keep what the checks fixer left uncommitted\n\nOrchestration ${orch.name} (${orch.id.slice(0, 8)}).`);
     } catch {
       // the push step commits again and says why it could not
     }
@@ -4360,7 +4816,8 @@ ${quoted}
     for (const set of [this.recordEnded, this.lateArrivals, this.journalReading, this.finishing, this.workflowLaunching]) set.delete(id);
     const prefix = `${id}:`;
     for (const key of [...this.warned]) if (key.startsWith(prefix)) this.warned.delete(key);
-    for (const key of [...this.relaunching]) if (key.startsWith(prefix)) this.relaunching.delete(key);
+    for (const set of [this.relaunching, this.awaitingDecision]) for (const key of [...set]) if (key.startsWith(prefix)) set.delete(key);
+    for (const key of [...this.recording.keys()]) if (key.startsWith(prefix)) this.recording.delete(key);
     for (const key of [...this.attemptStamps.keys()]) if (key.startsWith(prefix)) this.attemptStamps.delete(key);
   }
 
@@ -4451,6 +4908,7 @@ ${quoted}
       branch: null,
       baseCommit: null,
       commit: null,
+      attention: null,
       result: null,
       error: null,
       attempts: 0,
@@ -5021,19 +5479,22 @@ ${quoted}
       journalled.add(task.id);
       // A person's decision (skipped, stopped) is not undone by the journal, nor a finished task by an older line
       if (!['pending', 'running', 'failed', 'completed'].includes(task.status)) continue;
-      if (task.status === 'completed' && entry.state !== 'completed') continue;
-      const result = entry.state === 'completed' ? entry.result : null;
-      const error = entry.state === 'failed' ? journalError(entry) : null;
-      if (task.status === entry.state && task.result === result && task.error === error) continue;
+      // An agent whose answer is empty delivered nothing: completed means ended with a result
+      const empty = entry.state === 'completed' && !(entry.result ?? '').trim();
+      const state = empty ? 'failed' : entry.state;
+      if (task.status === 'completed' && state !== 'completed') continue;
+      const result = state === 'completed' ? entry.result : null;
+      const error = empty ? 'the agent ended without a result' : state === 'failed' ? journalError(entry) : null;
+      if (task.status === state && task.result === result && task.error === error) continue;
       const wasRunning = task.status === 'running';
-      task.status = entry.state;
+      task.status = state;
       task.result = result;
       task.error = error;
       task.startedAt ??= now();
-      if (entry.state === 'running') task.endedAt = null;
+      if (state === 'running') task.endedAt = null;
       else if (wasRunning || !task.endedAt) task.endedAt = now();
       // Work went on since a limit: the next limit is a new one, which may be waited for again
-      if (entry.state === 'completed' && orch.workflow?.runId) this.runs.limitProgress(orch.workflow.runId);
+      if (state === 'completed' && orch.workflow?.runId) this.runs.limitProgress(orch.workflow.runId);
       changed = true;
     }
     this.journalTasks.set(orch.id, journalled);
@@ -5100,14 +5561,16 @@ ${quoted}
     for (const task of orch.tasks) {
       if (task.status !== 'pending' && task.status !== 'running' && !(compiled && task.status === 'completed')) continue;
       const result = compiled?.results[task.id];
-      if (typeof result === 'string') {
+      if (typeof result === 'string' && result.trim()) {
         task.status = 'completed';
         task.result = result;
         task.error = null;
       } else if (compiled?.skipped.includes(task.id)) {
         task.status = 'skipped';
         task.error = 'a dependency did not complete';
-      } else if (task.status !== 'completed') {
+      } else if (task.status !== 'completed' || typeof result === 'string') {
+        // An agent that answered nothing delivered nothing, whatever its journal line said
+        task.result = null;
         task.status = 'failed';
         task.error = unfinished ?? 'the agent returned nothing';
       }

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-20T20:00:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - mesh
     - remote-access
@@ -319,7 +319,10 @@ sealed at rest, and the daemon opens it only to sign what the person confirmed o
   confirmed through the route.
 - Revoking a device (`DELETE /devices/:id` on a device that holds the person key) closes its
   forwarding connections on every device that learns it, and the target checks the list again on
-  every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)).
+  every request ([mesh-daemon.md](mesh-daemon.md#forwarding-between-my-devices)). In a shared
+  project it reaches every member's daemon of this version or later, which refuses the device and
+  leaves out what it writes afterwards; a member's daemon of 0.26.1 still admits it
+  ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)).
 - Under auth mode `none` on the entry device, nothing reaches another device through it
   (`forward.needs-auth`).
 - **Copies of my other devices' chats.** Each device that keeps them pulls the transcripts of the
@@ -412,6 +415,10 @@ another device through the gateway.
 - **The screens** are built: the device switcher, another device's pages under `/d/<id>/…` through
   the gateway, the lists across devices, the bell's other devices and Update all with its automatic
   runs ([devices-ui.md](devices-ui.md)).
+- **Shared projects** are joined and left by each device on its own: the owner's other devices with a
+  ticket of the owner's own ([mesh-projects.md](mesh-projects.md#invites)); no device finds a project
+  shared from another of the person's devices by itself. A revocation is replicated into each shared
+  project the person is in ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)).
 - **Placement** of graph tasks on these devices is built on this gateway:
   [mesh-placement.md](mesh-placement.md).
 - **Tuning**: the gateway is measured only on loopback through the fake and the real daemons'

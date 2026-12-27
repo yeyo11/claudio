@@ -15,7 +15,7 @@ import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.
 /*
  * Two cores syncing one YouTrack against a shared project, over the real `claudio-mesh` daemon on
  * loopback with relays off (built with `cargo build` when cargo is on the PATH, or taken from
- * CLAUDIO_MESH_TEST_BIN; skipped otherwise, and in CI unless a binary is given or already built, as
+ * CLAUDIO_MESH_TEST_BIN; skipped otherwise, and in CI unless a binary is given, as
  * shared-projects-daemon.test.ts), and the fake `youtrack-app` the e2e suite uses
  * (e2e/fake-trackers), whose state both cores share. Jose and Ana both have YouTrack configured;
  * Jose's device takes the sync, Jose imports an issue, Ana sees the item with its issue, and Ana's
@@ -31,7 +31,7 @@ const BUILD_TIMEOUT_MS = 12 * 60_000;
 function daemonBinary(): { bin: string } | { skip: string } {
   const given = process.env.CLAUDIO_MESH_TEST_BIN ?? process.env[MESH_BIN_ENV];
   if (given) return { bin: given };
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };

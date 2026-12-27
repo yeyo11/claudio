@@ -13,12 +13,12 @@
 // Prints the URLs and keeps running until Ctrl-C, when it stops everything and removes the directories.
 //
 // Screenshots: `node scripts/ui-check.mjs --base http://localhost:5191 --route <route>`.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPerson, itemOn, phantom, repoPair, until, VAULT_KEY } from '../e2e/specs/mesh-shared.mjs';
+import { createPerson, itemOn, ownPhantomDevice, phantom, repoPair, until, VAULT_KEY } from '../e2e/specs/mesh-shared.mjs';
 import { appendOps, createProject, ensureShared, launcherOf, inviteToProject, joinProject, readPhantomClaims, writePhantomClaims } from '../packages/core/test/fixtures/fake-mesh-shared.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -181,7 +181,31 @@ async function seedPair(yeyo, ana) {
   }
   await ana.api.post(`/projects/${projects.ana.id}/journal`, { kind: 'decision', title: 'Device marks carry the kind glyph', decided: 'The kind glyph inside the monogram, in the device colour.', context: 'With four devices two PCs looked the same by initials.' });
   ruben.ownTracker(meshProject, { tracker: 'gitlab-issues', scope: 'inmoseo/claudio', host: null });
+  await seedMyDevices(yeyo, me, projects.yeyo);
   return { projects, chat };
+}
+
+/*
+ * My devices (docs/my-devices-channel.md): the tab exists for a repository with a remote that has a host,
+ * on a device whose person has another one. Yeyo gets a phantom laptop of his own and an `upstream` with a
+ * host, and the space a post of his and a reply, so the tab and the Tú page's card have something to show.
+ */
+async function seedMyDevices(yeyo, me, project) {
+  execFileSync('git', ['remote', 'add', 'upstream', 'https://git.example.test/yeyo/claudio.git'], { cwd: project.path, stdio: 'pipe' });
+  ownPhantomDevice(store, { person: me.person, personName: 'Yeyo' }, 'Portátil de Yeyo');
+  await yeyo.stop();
+  await yeyo.start();
+  try {
+    await until(async () => {
+      const res = await yeyo.api.get(`/projects/${project.id}/my-devices`);
+      if (res.status === 200) return true;
+      throw new Error(`${res.status} ${JSON.stringify(res.body)}`);
+    }, 'the space of the repository on Yeyo', 30_000);
+    const root = await yeyo.api.post(`/projects/${project.id}/my-devices`, { text: 'Parser refactor: I take the lexer today; the tests stay on the laptop.' });
+    if (root.body?.op) await yeyo.api.post(`/projects/${project.id}/my-devices`, { text: 'The lexer is merged; rebase the tests on it.', replyTo: root.body.op });
+  } catch (error) {
+    console.error(`my devices not seeded: ${error.message}`);
+  }
 }
 
 const yeyo = await server('yeyo', ports.yeyo);

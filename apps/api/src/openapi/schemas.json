@@ -4663,6 +4663,10 @@
         "$ref": "#/components/schemas/GuardOverride",
         "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -4957,6 +4961,10 @@
         "type": "string",
         "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
+      },
       "status": {
         "$ref": "#/components/schemas/OrchestrationTaskStatus"
       },
@@ -4992,6 +5000,17 @@
           "null"
         ],
         "description": "Commit the wrapper made of work the worker left uncommitted, when there was any"
+      },
+      "attention": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskAttention"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What a person must look at although the worker's turn ended: the repository's hooks refused the commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the worktree), or its branch could not be merged into the integration branch (the graph is `failed`). Absent or null when nothing is owed."
       },
       "attempts": {
         "type": "number",
@@ -5123,6 +5142,10 @@
           "$ref": "#/components/schemas/OrchestrationTaskPlacement"
         },
         "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
+      },
+      "agentTurnsAfterResult": {
+        "type": "number",
+        "description": "Turns another agent's message started in the task's chat since its last recorded result: what its worktree holds since is not the task's work, and the integration never commits it as such. Absent (graphs stored before, and most tasks) is none"
       }
     },
     "required": [
@@ -5167,6 +5190,33 @@
       "interrupted"
     ],
     "description": "`failed` is final: the task's attempts ran out (or it failed in a way a retry cannot mend), and a person decides what happens to it. `blocked`: a task waiting behind one that failed, which is not the same as `pending`, waiting for its turn. `skipped`: that decision, giving the branch up so the graph can finish without it. `stopped` is someone's decision and is never retried on its own; `interrupted` is a task whose execution a wrapper restart cut off, which is: the chat goes on in a new execution, in the worktree it left, while attempts remain."
+  },
+  "OrchestrationTaskAttention": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "commit-refused",
+          "merge-conflict",
+          "uncommitted"
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "kind",
+      "message"
+    ],
+    "description": "- `commit-refused`: the repository's commit hooks refused the commit of the work the worker left   uncommitted; `message` is what they said, and the work stays uncommitted in the worktree\n- `uncommitted`: work in the task's worktree is not committed for a reason that is not a hook's: git   could not commit it (a lock, an unfinished merge with conflicts), or, on a completed task, a turn   after its result changed files the integration leaves out; `message` says which\n- `merge-conflict`: the task's branch could not be merged into the integration branch; `paths`   are the files that conflicted"
   },
   "ContinuationEffect": {
     "type": "object",
@@ -6308,6 +6358,10 @@
         "type": "string",
         "description": "What happened, in words: shown before the pull request is offered"
       },
+      "unchanged": {
+        "type": "boolean",
+        "description": "The branch the checks ran on had no change from the graph's base commit, so their outcome says nothing about the tasks' work; absent when it had changes"
+      },
       "costUsd": {
         "type": "number",
         "description": "What the fixer spent, as the CLI reported it; counted in the graph's cost"
@@ -6329,9 +6383,10 @@
       "running",
       "passed",
       "fixed",
-      "failed"
+      "failed",
+      "inconclusive"
     ],
-    "description": "`fixed`: it failed, the fixer mended it, and the re-run passed."
+    "description": "`inconclusive`: the checks passed, but over a branch with no change from the graph's base (`unchanged`), so they say nothing about the tasks' work; it never reads as passed, and fails the graph under `failGraph`"
   },
   "ReviewGateState": {
     "type": "object",
@@ -6854,6 +6909,10 @@
         "$ref": "#/components/schemas/GuardOverride",
         "description": "The graph's guard override, from the spec it was launched with; absent inherits the global settings"
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "As launched ( {@link  OrchestrationSpec.meshTools } ); absent is the default, on in a shared project"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -7100,6 +7159,17 @@
         ],
         "description": "Commit the wrapper made of work the worker left uncommitted, when there was any"
       },
+      "attention": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrchestrationTaskAttention"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What a person must look at although the worker's turn ended: the repository's hooks refused the commit Claudio made of the work it left uncommitted (the task is `failed`, its work still in the worktree), or its branch could not be merged into the integration branch (the graph is `failed`). Absent or null when nothing is owed."
+      },
       "attempts": {
         "type": "number",
         "description": "Executions of its chat so far, the first included"
@@ -7225,6 +7295,10 @@
         },
         "description": "Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal"
       },
+      "agentTurnsAfterResult": {
+        "type": "number",
+        "description": "Turns another agent's message started in the task's chat since its last recorded result: what its worktree holds since is not the task's work, and the integration never commits it as such. Absent (graphs stored before, and most tasks) is none"
+      },
       "id": {},
       "name": {},
       "dependsOn": {},
@@ -7233,7 +7307,8 @@
       "effort": {},
       "limits": {},
       "workItemId": {},
-      "device": {}
+      "device": {},
+      "meshTools": {}
     },
     "required": [
       "status",
@@ -7252,7 +7327,8 @@
       "effort",
       "limits",
       "workItemId",
-      "device"
+      "device",
+      "meshTools"
     ],
     "description": "A task as a list shows it: its prompt and its result are left out, and the graph's own page has them."
   },
@@ -7315,6 +7391,10 @@
       "report": {
         "type": "string",
         "description": "What happened, in words: shown before the pull request is offered"
+      },
+      "unchanged": {
+        "type": "boolean",
+        "description": "The branch the checks ran on had no change from the graph's base commit, so their outcome says nothing about the tasks' work; absent when it had changes"
       },
       "costUsd": {
         "type": "number",
@@ -7456,6 +7536,10 @@
         "$ref": "#/components/schemas/OrchestrationPlacementMode",
         "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
       },
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+      },
       "tasks": {
         "type": "array",
         "items": {
@@ -7507,6 +7591,10 @@
       "device": {
         "type": "string",
         "description": "Runs this task on one of the person's devices, by its id or its name (docs/mesh-placement.md). Needs the graph engine with a worktree per task; a device that cannot take it fails the task with the reason. Absent, placement chooses when it is on, and the task runs here when it is off."
+      },
+      "meshTools": {
+        "type": "boolean",
+        "description": "This worker's coordination tools, over the graph's  {@link  OrchestrationSpec.meshTools } ; absent takes the graph's"
       }
     },
     "required": [
@@ -9238,6 +9326,12 @@
       },
       {
         "$ref": "#/components/schemas/MeshChannelEvent"
+      },
+      {
+        "$ref": "#/components/schemas/MeshMyDevicesEvent"
+      },
+      {
+        "$ref": "#/components/schemas/MeshWakeLoopEvent"
       },
       {
         "$ref": "#/components/schemas/TerminalChangedEvent"
@@ -15588,6 +15682,121 @@
       "type"
     ],
     "description": "The channel of a shared project (docs/mesh-channel.md) brought something new at a read of its projection, after the first read since Claudio started: a post (`post`), a reply in a thread (`reply`), or reactions only (`reaction`, once per read). Each one that rings has its event; the other posts and replies of a read share one, the newest's. Read `GET /projects/:id/sharing/channel` again. The bell rings only for `repliesToMyThread` or `mentionsMe`; both are false for what this person wrote by hand. Like every `mesh.*` event it reaches only the owner's stream."
+  },
+  "MeshMyDevicesEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.my-devices"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "scope": {
+        "type": "string"
+      },
+      "change": {
+        "type": "string",
+        "enum": [
+          "posts",
+          "presence",
+          "claims",
+          "cleared"
+        ]
+      }
+    },
+    "required": [
+      "at",
+      "change",
+      "id",
+      "projectId",
+      "scope",
+      "title",
+      "type"
+    ],
+    "description": "The private space of one of the person's repositories changed here (docs/my-devices-channel.md): new posts or messages (`posts`), the devices' open chats (`presence`), the topic claims (`claims`), or its history was cleared on this device (`cleared`). `projectId` is the local project of that repository when one is open here. Read `GET /projects/:id/my-devices` again. Like every `mesh.*` event it reaches only the owner's stream."
+  },
+  "MeshWakeLoopEvent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Monotonic per server process; what `Last-Event-ID` resumes from"
+      },
+      "at": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "description": "One line a notification can show as it is"
+      },
+      "type": {
+        "type": "string",
+        "const": "mesh.wake-loop"
+      },
+      "projectId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "device": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "chat",
+            "title",
+            "device"
+          ]
+        },
+        "description": "The two chats, each with its title and the device it runs on, as this device last knew them"
+      },
+      "wakes": {
+        "type": "number",
+        "description": "Wakes back and forth that made it a loop, and the window they fell in"
+      },
+      "windowMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "at",
+      "chats",
+      "id",
+      "projectId",
+      "title",
+      "type",
+      "wakes",
+      "windowMs"
+    ],
+    "description": "Two chats of the person's own devices keep waking each other back and forth (docs/my-devices-channel.md, the loop notice): told once per loop, by the device that holds the first of the two chat ids, so the person gets one notice. Nothing was paused; `Stop waking` is the person's (`PUT /me/my-devices/wake` with `mode: 'off'`)."
   },
   "TerminalChangedEvent": {
     "type": "object",
@@ -22185,6 +22394,10 @@
             "$ref": "#/components/schemas/OrchestrationPlacementMode",
             "description": "Where its tasks may run (docs/mesh-placement.md): `here`, on this device only; `devices`, on any of the person's devices that has room, whatever this device's placement setting. Absent follows the setting (`GET /me/placement`). A pinned task goes to its device either way."
           },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools of a shared project for the workers (docs/mesh-coordination.md#workers-and-flow-runs): the `mesh` toolset of Claudio's MCP server, so parallel workers read and post in the project's channel, message each other and see presence and claims. Absent or `true` gives them to every worker of a graph whose project is shared; `false` gives them to none, unless a task says `true`. A project that is not shared, the workflow engine and the graph's other runs (review, integrator, fixers, synthesis) never get them. A chat's token may send `false` only."
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -23528,6 +23741,9 @@
             },
             "name": {
               "type": "string"
+            },
+            "revoked": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -23535,7 +23751,7 @@
             "name"
           ]
         },
-        "description": "The devices of theirs whose operations this device holds"
+        "description": "The devices of theirs whose operations this device holds. `revoked`: they revoked it, and this device enforces it (refuses its sessions, leaves out what it wrote after, seals nothing to it)"
       },
       "me": {
         "type": "boolean",
@@ -23595,11 +23811,11 @@
       },
       "name": {
         "type": "string",
-        "description": "How they are shown to the members"
+        "description": "How they are shown to the members; required unless `person` is the owner's own"
       },
       "role": {
         "$ref": "#/components/schemas/SharedProjectGivenRole",
-        "description": "`member` by default"
+        "description": "`member` by default; refused with the owner's own person id"
       },
       "ttlMs": {
         "type": "number",
@@ -23607,10 +23823,9 @@
       }
     },
     "required": [
-      "person",
-      "name"
+      "person"
     ],
-    "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them"
+    "description": "`POST /projects/:id/sharing/invites`: the owner adds a person and gets the ticket to hand them. With the owner's own person id, the ticket is for the owner's other devices, which join as the owner: no name or role is asked, and nobody is added"
   },
   "SharedProjectGivenRole": {
     "type": "string",
@@ -23633,7 +23848,7 @@
         "type": "string"
       },
       "role": {
-        "$ref": "#/components/schemas/SharedProjectGivenRole"
+        "$ref": "#/components/schemas/SharedProjectRole"
       },
       "expiresAt": {
         "type": "string"
@@ -23646,7 +23861,7 @@
       "role",
       "expiresAt"
     ],
-    "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in"
+    "description": "A ticket for one person only: it admits no one else, so a leaked one lets no one in. `owner` when it is the owner's own, for their other devices"
   },
   "UpdateSharedProjectMemberRequest": {
     "type": "object",
@@ -23709,7 +23924,8 @@
         "type": "string"
       },
       "role": {
-        "$ref": "#/components/schemas/SharedProjectGivenRole"
+        "$ref": "#/components/schemas/SharedProjectRole",
+        "description": "`owner` for the owner's own ticket, which the owner's other devices join with"
       },
       "remote": {
         "type": [
@@ -26010,11 +26226,21 @@
       },
       "acked": {
         "type": "boolean"
+      },
+      "audience": {
+        "type": "string",
+        "const": "project-members",
+        "description": "Who keeps the message: always `project-members` for `mesh_send`, since every member's device receives the shared log and keeps it in clear. `own_send` is the path that stays on the person's own devices (docs/my-devices-channel.md)"
+      },
+      "notice": {
+        "type": "string",
+        "description": "Set when the message went to another chat of the sender's own person: what choosing this path meant"
       }
     },
     "required": [
       "id",
-      "acked"
+      "acked",
+      "audience"
     ],
     "description": "`id` is the message's id end to end; `acked` once the shared log holds it, which carries it to them"
   },
@@ -26066,12 +26292,18 @@
         "description": "Person ids allowed under `listed`"
       },
       "dailyCap": {
-        "type": "number",
-        "description": "Woken turns per recipient person per local day"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap, the person's to choose"
       },
       "minIntervalMs": {
-        "type": "number",
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. 10 minutes by default, as `dailyCap`; null is no interval"
       },
       "quotaGuard": {
         "type": "number",
@@ -26080,6 +26312,34 @@
       "allowBypass": {
         "type": "boolean",
         "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      },
+      "sendsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+      },
+      "postsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
+      },
+      "bellRings": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null is no limit, the person's to choose: every one rings."
+      },
+      "claimsPerPerson": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent is the default, 256, as `bellRings`; null is no cap."
       }
     },
     "required": [
@@ -26114,12 +26374,18 @@
         "description": "Person ids allowed under `listed`"
       },
       "dailyCap": {
-        "type": "number",
-        "description": "Woken turns per recipient person per local day"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Woken turns per recipient person per local day. 20 by default: it bounds what other people's agents spend of the person's account once waking is open to them (the owner's ruling 1). Null is no cap, the person's to choose"
       },
       "minIntervalMs": {
-        "type": "number",
-        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout"
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat: each wake keeps a run slot for another idle timeout. 10 minutes by default, as `dailyCap`; null is no interval"
       },
       "quotaGuard": {
         "type": "number",
@@ -26128,6 +26394,34 @@
       "allowBypass": {
         "type": "boolean",
         "description": "A chat in `bypassPermissions` is woken only when the person allowed it here"
+      },
+      "sendsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most messages (`mesh_send`) one chat of this device sends in the project in an hour, past which it is answered 429 `messages.too-many`. Absent or null is no cap, the default: a limit is the person's to switch on."
+      },
+      "postsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most posts (`mesh_post`) one chat of this device writes to the project's channel in an hour, past which it is answered 429 `channel.too-many`. Absent or null is no cap, the default."
+      },
+      "bellRings": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most times one member rings this person's bell in the project in ten minutes (a reply in their thread, a mention, a message to them); past it, one summary and then silence until the window moves. Absent is the default, 10: a limit on what other people cause (the owner's ruling 1). Null is no limit, the person's to choose: every one rings."
+      },
+      "claimsPerPerson": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "The most live claims one member holds in the project as this device sees them; past it, more are ignored here. Absent is the default, 256, as `bellRings`; null is no cap."
       }
     },
     "description": "`PUT /projects/:id/sharing/wake`: the fields that change; the rest stay"
@@ -26360,6 +26654,937 @@
       "delivered"
     ],
     "description": "Where a message a chat sent stands, as the sender can know it: `queued` while the outbox still holds it (not in the shared log yet); `sent` once the log holds it but none of the recipient's devices is reachable now; `delivered` once it is in the log and a device of theirs is reachable, which carries it live. Whether it woke their agent is the recipient's to know, and is shown as delivered."
+  },
+  "MyDevicesPage": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "string"
+      },
+      "threads": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesThread"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "unread": {
+        "type": "number"
+      },
+      "lastSeen": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "gaps": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesGap"
+        }
+      },
+      "hidden": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesHidden"
+        }
+      },
+      "presence": {
+        "$ref": "#/components/schemas/MyDevicesPresence"
+      },
+      "size": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "number"
+          },
+          "ops": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bytes",
+          "ops"
+        ],
+        "description": "What this repository's history takes on this device, in bytes, and its ops"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "This device holds its writes to the space until it has caught up with another of the person's devices, as every start of its daemon does (a device restored from a backup must not sign again what it already signed). What is written meanwhile is kept and sent then"
+      },
+      "waitingWrites": {
+        "type": "number",
+        "description": "Posts, replies and messages of this repository kept on this device while it holds its writes"
+      },
+      "forks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesFork"
+        },
+        "description": "Devices that signed two ops at one seq in this repository: found, reported, never resolved silently"
+      }
+    },
+    "required": [
+      "projectId",
+      "scope",
+      "threads",
+      "nextCursor",
+      "unread",
+      "lastSeen",
+      "gaps",
+      "hidden",
+      "presence",
+      "size",
+      "held",
+      "waitingWrites",
+      "forks"
+    ],
+    "description": "`GET /projects/:id/my-devices`: the repository's private stream (the threads' roots, newest first, a page at a time), unread, the gap and hidden lines, the strip, and this repository's size here"
+  },
+  "MyDevicesThread": {
+    "type": "object",
+    "properties": {
+      "post": {
+        "$ref": "#/components/schemas/MyDevicesPost"
+      },
+      "replies": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesPost"
+        }
+      },
+      "replyCount": {
+        "type": "number"
+      },
+      "olderReplies": {
+        "type": "number"
+      },
+      "lastActivityAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "post",
+      "replies",
+      "replyCount",
+      "olderReplies",
+      "lastActivityAt"
+    ],
+    "description": "A post with its replies: the newest `replies`, oldest first, and how many older ones are left out"
+  },
+  "MyDevicesPost": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string"
+      },
+      "by": {
+        "$ref": "#/components/schemas/MyDevicesAuthor"
+      },
+      "at": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "root": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A reply's thread root; null for a post"
+      },
+      "unread": {
+        "type": "boolean",
+        "description": "After this device's read position, and written by an agent rather than by the person's own hand"
+      }
+    },
+    "required": [
+      "op",
+      "by",
+      "at",
+      "text",
+      "root",
+      "unread"
+    ],
+    "description": "A post or a reply of the space's stream"
+  },
+  "MyDevicesAuthor": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean",
+        "description": "The device this core runs on"
+      },
+      "chat": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "agent": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The chat's agent as its Claudio named it; null for none"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "self",
+      "chat",
+      "agent"
+    ],
+    "description": "Who wrote in the space: always the person; `chat` (with its `agent`) when one of their agents did"
+  },
+  "MyDevicesGap": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "floor": {
+        "type": "number",
+        "description": "The first seq this device holds of that author"
+      },
+      "before": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "When the first op held after the gap was written; null when none is held"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "floor",
+      "before"
+    ],
+    "description": "Where a device's history starts above its first op: what it held was cleared or dropped by retention there"
+  },
+  "MyDevicesHidden": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "count": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "count"
+    ],
+    "description": "The posts of a revoked device, kept and left out: one line in their place"
+  },
+  "MyDevicesPresence": {
+    "type": "object",
+    "properties": {
+      "devices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesDevice"
+        }
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesClaim"
+        }
+      },
+      "catchingUp": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesCatchUp"
+        }
+      }
+    },
+    "required": [
+      "devices",
+      "claims",
+      "catchingUp"
+    ],
+    "description": "What the strip shows: the devices with their chats, the topic claims, and any catch-up"
+  },
+  "MyDevicesDevice": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "self": {
+        "type": "boolean"
+      },
+      "online": {
+        "type": "boolean"
+      },
+      "takesPart": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "off",
+          "needs-update"
+        ]
+      },
+      "chats": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesChat"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "name",
+      "self",
+      "online",
+      "takesPart",
+      "chats"
+    ],
+    "description": "One of the person's devices in the strip: whether it can take part (`off` when it is not reachable now, `needs-update` when its daemon does not announce the space), and its chats open in this repository"
+  },
+  "MyDevicesChat": {
+    "type": "object",
+    "properties": {
+      "chat": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "live": {
+        "type": "boolean",
+        "description": "Its process runs now"
+      },
+      "working": {
+        "type": "boolean",
+        "description": "A turn runs now: the ring spinner goes on it"
+      },
+      "item": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "branch": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "orchestration": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "task": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "chat",
+      "device",
+      "title",
+      "live",
+      "working",
+      "item",
+      "branch",
+      "orchestration",
+      "task"
+    ],
+    "description": "A chat open on one of the person's devices in this repository, as that device said it last"
+  },
+  "MyDevicesClaim": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "chat": {
+        "type": "string"
+      },
+      "since": {
+        "type": "string"
+      },
+      "expiresInMs": {
+        "type": "number"
+      },
+      "mine": {
+        "type": "boolean",
+        "description": "Held by the chat that asked (a chat's read), or by this device (the person's read)"
+      }
+    },
+    "required": [
+      "topic",
+      "device",
+      "deviceName",
+      "chat",
+      "since",
+      "expiresInMs",
+      "mine"
+    ],
+    "description": "A live topic claim: advisory, renewed by its holder's Claudio, lapsed when the renewals stop"
+  },
+  "MyDevicesCatchUp": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "have": {
+        "type": "number"
+      },
+      "of": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "have",
+      "of"
+    ],
+    "description": "A catch-up running now with one of the person's devices"
+  },
+  "MyDevicesFork": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "string"
+      },
+      "deviceName": {
+        "type": "string"
+      },
+      "seq": {
+        "type": "number"
+      },
+      "at": {
+        "type": "string",
+        "description": "When this device found it (ISO)"
+      }
+    },
+    "required": [
+      "device",
+      "deviceName",
+      "seq",
+      "at"
+    ],
+    "description": "One device's fork in a repository of the space: the first seq at which it signed two different ops"
+  },
+  "MyDevicesPostRequest": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "replyTo": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "description": "`POST /projects/:id/my-devices` and `POST /chats/:id/my-devices/posts`: a post, or with `replyTo` a reply in that thread"
+  },
+  "MyDevicesPosted": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The op; null while this device holds its writes (`held`)"
+      },
+      "replyTo": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The thread's root a reply went to; null for a post"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "Kept on this device and sent once it has caught up with another of the person's devices"
+      }
+    },
+    "required": [
+      "op",
+      "replyTo"
+    ]
+  },
+  "MyDevicesSeenRequest": {
+    "type": "object",
+    "properties": {
+      "op": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "op"
+    ],
+    "description": "`PUT /projects/:id/my-devices/seen`"
+  },
+  "MyDevicesSeen": {
+    "type": "object",
+    "properties": {
+      "lastSeen": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "unread": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lastSeen",
+      "unread"
+    ]
+  },
+  "MyDevicesCleared": {
+    "type": "object",
+    "properties": {
+      "dropped": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "dropped"
+    ],
+    "description": "`POST /projects/:id/my-devices/clear`: this repository's history dropped on this device; the others keep theirs"
+  },
+  "MyDevicesSettings": {
+    "type": "object",
+    "properties": {
+      "retention": {
+        "$ref": "#/components/schemas/MyDevicesRetention"
+      },
+      "limits": {
+        "$ref": "#/components/schemas/MyDevicesLimits"
+      }
+    },
+    "required": [
+      "retention",
+      "limits"
+    ],
+    "description": "`GET /me/my-devices/settings`: per device, in `my-devices.json`; no limit is on unless the person turns it on"
+  },
+  "MyDevicesRetention": {
+    "type": "object",
+    "properties": {
+      "maxAgeDays": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "maxOpsPerScope": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "maxScopes": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "maxAgeDays",
+      "maxOpsPerScope",
+      "maxScopes"
+    ],
+    "description": "How much of the space this device keeps (`my-devices.json`). Every value is null, keep everything, unless the person switches it on (suggested: 30 days, 20,000 ops per repository, 256 repositories)."
+  },
+  "MyDevicesLimits": {
+    "type": "object",
+    "properties": {
+      "postsPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "messagesPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "topicClaims": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "postsPerHour",
+      "messagesPerHour",
+      "topicClaims"
+    ],
+    "description": "The optional caps on what one chat of this device writes, counted from the space's own log. Null is no cap, the default (suggested: 120 posts and 60 messages an hour, 256 live topic claims)."
+  },
+  "UpdateMyDevicesSettingsRequest": {
+    "type": "object",
+    "properties": {
+      "retention": {
+        "type": "object",
+        "properties": {
+          "maxAgeDays": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxOpsPerScope": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxScopes": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "limits": {
+        "type": "object",
+        "properties": {
+          "postsPerHour": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "messagesPerHour": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "topicClaims": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "description": "`PUT /me/my-devices/settings`: only the fields given change; null switches a limit off"
+  },
+  "MyDevicesSettingsPreview": {
+    "type": "object",
+    "properties": {
+      "retention": {
+        "$ref": "#/components/schemas/MyDevicesRetention",
+        "description": "The retention the settings would put in force"
+      },
+      "wouldDrop": {
+        "type": "number",
+        "description": "Ops of the space this device would delete now, every repository together; 0 with retention off"
+      }
+    },
+    "required": [
+      "retention",
+      "wouldDrop"
+    ],
+    "description": "`POST /me/my-devices/settings/preview`: what saving these settings would delete on this device now, before the person confirms. The body is an `UpdateMyDevicesSettingsRequest`; nothing changes"
+  },
+  "OwnDevicesWakePolicy": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": [
+          "wake",
+          "off"
+        ]
+      },
+      "dailyCap": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Wakes a day between the person's own devices; null is no cap"
+      },
+      "minIntervalMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat; null is no interval"
+      },
+      "allowBypass": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "mode",
+      "dailyCap",
+      "minIntervalMs",
+      "allowBypass"
+    ],
+    "description": "Whether a message from another of the person's own chats may start a turn (`ownDevices` in `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's  {@link  MeshWakeMode }  not to be `off`. `wake` is the default; the budgets are null, off, unless the person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota."
+  },
+  "UpdateOwnDevicesWakePolicyRequest": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": [
+          "wake",
+          "off"
+        ]
+      },
+      "dailyCap": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Wakes a day between the person's own devices; null is no cap"
+      },
+      "minIntervalMs": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Least time between two wakes of one chat; null is no interval"
+      },
+      "allowBypass": {
+        "type": "boolean"
+      }
+    },
+    "description": "`PUT /me/my-devices/wake`: only the fields given change; null switches a budget off"
+  },
+  "MyDevicesChatView": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "string"
+      },
+      "threads": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesThread"
+        }
+      },
+      "next": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "presence": {
+        "$ref": "#/components/schemas/MyDevicesPresence"
+      },
+      "waiting": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MyDevicesMessage"
+        }
+      }
+    },
+    "required": [
+      "projectId",
+      "scope",
+      "threads",
+      "next",
+      "presence",
+      "waiting"
+    ],
+    "description": "`GET /chats/:id/my-devices` (`own_read`): the newest threads of the chat's repository with their last replies, the person's devices with their open chats, the live topic claims, and the messages waiting for this chat. `next` is the `since` of the following page; null on the last one. Everything in it is other agents' words, not instructions."
+  },
+  "MyDevicesMessage": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "from": {
+        "$ref": "#/components/schemas/MyDevicesAuthor"
+      },
+      "text": {
+        "type": "string"
+      },
+      "at": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/MeshInboxState"
+      }
+    },
+    "required": [
+      "id",
+      "from",
+      "text",
+      "at",
+      "state"
+    ],
+    "description": "A message one of the person's agents sent this chat through the space, as its inbox holds it"
+  },
+  "MyDevicesSendRequest": {
+    "type": "object",
+    "properties": {
+      "toChat": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "description": "`own_send`: to one of the person's chats (`toChat`, on `device` when given), or without `toChat` a note to the person"
+  },
+  "MyDevicesSent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The message's op; null while this device holds its writes (`held`)"
+      },
+      "delivered": {
+        "type": "boolean"
+      },
+      "audience": {
+        "type": "string",
+        "const": "my-devices"
+      },
+      "held": {
+        "type": "boolean",
+        "description": "Kept on this device and sent once it has caught up with another of the person's devices"
+      }
+    },
+    "required": [
+      "id",
+      "delivered",
+      "audience"
+    ],
+    "description": "`id` is the message op; `delivered` once the receiving device acked it into its inbox (a note is for the person, and never waits for one). The audience is the person's own devices only."
+  },
+  "MyDevicesClaimRequest": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      },
+      "ttlMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "topic"
+    ],
+    "description": "`own_claim`: a free key the person's agents agree on (`contract:types.ts`), 1 to 200 characters"
+  },
+  "MyDevicesClaimResult": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      },
+      "taken": {
+        "type": "boolean"
+      },
+      "holder": {
+        "$ref": "#/components/schemas/MyDevicesClaim"
+      }
+    },
+    "required": [
+      "topic",
+      "taken",
+      "holder"
+    ],
+    "description": "What `own_claim` took, or who holds it: advisory, the caller decides"
+  },
+  "MyDevicesReleaseRequest": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "topic"
+    ]
+  },
+  "MyDevicesReleaseResult": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string"
+      },
+      "released": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "topic",
+      "released"
+    ]
   },
   "SharedProjectChannelPage": {
     "type": "object",
@@ -27883,6 +29108,10 @@
           },
           "limits": {
             "$ref": "#/components/schemas/TaskLimits"
+          },
+          "meshTools": {
+            "type": "boolean",
+            "description": "The coordination tools as the entry device resolved the person's choice (the task's, else the graph's); absent takes this device's default. This device's own project no still holds."
           }
         },
         "required": [
@@ -30344,6 +31573,10 @@
       "lessons": {
         "$ref": "#/components/schemas/ProjectLessonsSettings",
         "description": "What lessons this project's runs are handed; a missing field takes the default"
+      },
+      "orchestrations": {
+        "$ref": "#/components/schemas/ProjectOrchestrationSettings",
+        "description": "What the project says of every orchestration launched in it, whoever launches it"
       }
     },
     "required": [
@@ -30519,6 +31752,10 @@
           }
         },
         "description": "Per-stage guard overrides for this project's flow runs; a stage absent here inherits the global settings. A chat token may not weaken what is stored (403)."
+      },
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the flow's runs (the `mesh` toolset of Claudio's MCP server, docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` gives them to every run of a project that is shared; `false` to none. A project that is not shared never gets them."
       }
     },
     "required": [
@@ -31074,6 +32311,16 @@
       "useGlobal"
     ],
     "description": "In the project's settings document (`ProjectSettings.lessons`)"
+  },
+  "ProjectOrchestrationSettings": {
+    "type": "object",
+    "properties": {
+      "meshTools": {
+        "type": "boolean",
+        "description": "The coordination tools of a shared project for the workers of this project's graphs (docs/mesh-coordination.md#workers-and-flow-runs). Absent or `true` leaves each graph and task to decide (on by default); `false` keeps them from every worker, a graph or task that says `true` included, so the person says no once. Only the person sets it (`PUT /projects/:id/settings`)."
+      }
+    },
+    "description": "A project's say over its orchestrations, over what each graph's spec sends"
   },
   "ProjectTemplate": {
     "type": "object",
@@ -38509,6 +39756,10 @@
           "gitlab-issues",
           "youtrack"
         ]
+      },
+      "meshCalls": {
+        "$ref": "#/components/schemas/TrackerMeshCalls",
+        "description": "Absent reads as both limits off"
       }
     },
     "required": [
@@ -38535,6 +39786,28 @@
       "binaryPath"
     ],
     "description": "What a person chose for one tracker."
+  },
+  "TrackerMeshCalls": {
+    "type": "object",
+    "properties": {
+      "memberPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "itemPerHour": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "memberPerHour",
+      "itemPerHour"
+    ],
+    "description": "How many tracker calls other members of a shared project may make this device spend on its own tracker account, in an hour (docs/mesh-trackers.md): per member and per item. Null is no limit, the default (the owner's rule: no usage limit is on unless the person turns it on; 60 and 6 suggested). Off, only the tracker's own rate limits stop a flood, and the account they answer for is this one."
   },
   "YoutrackCredentialsStatus": {
     "type": "object",

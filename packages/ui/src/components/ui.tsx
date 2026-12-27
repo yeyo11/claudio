@@ -328,7 +328,8 @@ export function Segmented<T extends string>({
   );
 }
 
-export function ErrorBox({ error, title }: { error: unknown; title?: string }) {
+/** `action`: the way out, beside the words (a Reload, a Retry) */
+export function ErrorBox({ error, title, action }: { error: unknown; title?: string; action?: ReactNode }) {
   const { t } = useTranslation(['primitives', 'common']);
   if (!error) return null;
   return (
@@ -338,6 +339,7 @@ export function ErrorBox({ error, title }: { error: unknown; title?: string }) {
         <strong>{title ?? t('ui.requestFailed')}</strong>
         <div>{errorMessage(error)}</div>
       </div>
+      {action && <div className="alert-action">{action}</div>}
     </div>
   );
 }

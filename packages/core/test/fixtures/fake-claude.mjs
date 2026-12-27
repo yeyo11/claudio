@@ -9,6 +9,8 @@
 //   FAKE-SLEEP <ms>               waits that long before the turn goes on, so a test can act while it works
 //   FAKE-WAIT-FOR <file>          waits until <file> exists before the turn goes on: a turn that is
 //                                 still working whatever the test does first, however loaded the machine
+//   FAKE-HOLD-LATER <file>        every later turn of the session waits until <file> exists before it goes
+//                                 on: a continuation still at work whatever the test does meanwhile
 //   FAKE-FAIL <message>           ends the turn with an error result
 //   FAKE-FAIL-ONCE <message>      fails like that, and every later turn of the session succeeds and
 //                                 answers `retried: <the prompt it got>`
@@ -20,6 +22,15 @@
 //                                 continues it after a limit, or on the same prompt sent again
 //   FAKE-LIMIT-REPORTED-ONCE      the same, with the rejected rate_limit_event the CLI sends before the 429
 //                                 (replay/rate-limit.jsonl), which is what records the provider's limit
+//   FAKE-QUOTA-EMPTY-ONCE         the session's first turn is refused at the usage limit (the rejected
+//                                 rate_limit_event) and ends as a "success" with nothing in it, as a
+//                                 process the account's quota killed; later turns go on as usual
+//   FAKE-EMPTY-ONCE               the session's first turn ends as a "success" with nothing in it and no
+//                                 limit said; later turns go on as usual
+//   FAKE_CLAUDE_INTEGRATOR_GIVES_UP=1 the integrator answers without merging anything
+//   FAKE_CLAUDE_INTEGRATOR_OURS=1 the integrator "resolves" each branch with `git merge -s ours`: the
+//                                 branch is contained, and none of its changes survive
+//   FAKE_CLAUDE_INTEGRATOR_OURS=last  the same for the last branch only; the others are merged taking theirs
 //   FAKE_CLAUDE_LIMIT_ONCE_IF=<re> the same as FAKE-LIMIT-ONCE for a session whose first prompt matches the
 //                                 regular expression: a graph's integrator, synthesis, fixer or reviewer
 //
@@ -327,7 +338,24 @@ lines.on('line', async (line) => {
   if (prompt.startsWith('You are the review fixer')) {
     for (const [, file, text] of prompt.matchAll(/^FAKE-REVIEW-FIX (\S+) (.*)$/gm)) writeFileSync(join(dir, file), `${text}\n`);
   }
-  if (prompt.includes('You are integrating the work')) {
+  if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_OURS === '1') {
+    for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) git('merge', '-s', 'ours', '--no-edit', branch);
+  } else if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_OURS === 'last') {
+    const branches = [...prompt.matchAll(/^- (worktree-[\w-]+)$/gm)].map((m) => m[1]);
+    for (const [i, branch] of branches.entries()) {
+      if (i === branches.length - 1) {
+        git('merge', '-s', 'ours', '--no-edit', branch);
+        continue;
+      }
+      try {
+        git('merge', '--no-ff', '--no-edit', branch);
+      } catch {
+        git('checkout', '--theirs', '.');
+        git('add', '-A');
+        git('commit', '--no-edit', '-q');
+      }
+    }
+  } else if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP !== '1') {
     for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) {
       try {
         git('merge', '--no-ff', '--no-edit', branch);
@@ -339,6 +367,20 @@ lines.on('line', async (line) => {
     }
   }
 
+  // What a session's later turns wait for outlives the process, as its history does
+  const holdLater = join(tmpdir(), `fake-claude-hold-later-${sessionId}`);
+  const holdFirst = /^FAKE-HOLD-LATER (\S+)$/m.exec(prompt);
+  if (holdFirst) writeFileSync(holdLater, holdFirst[1]);
+  else if (existsSync(holdLater)) {
+    const file = readFileSync(holdLater, 'utf8');
+    await new Promise((resolve) => {
+      const wait = setInterval(() => {
+        if (!existsSync(file)) return;
+        clearInterval(wait);
+        resolve();
+      }, 20);
+    });
+  }
   const nap = /^FAKE-SLEEP (\d+)$/m.exec(prompt);
   if (nap) await new Promise((resolve) => setTimeout(resolve, Number(nap[1])));
   const gate = /^FAKE-WAIT-FOR (\S+)$/m.exec(prompt);
@@ -403,6 +445,18 @@ lines.on('line', async (line) => {
       out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { '5h': { utilization: 1 } } } });
     }
     out({ type: 'result', subtype: 'error_during_execution', is_error: true, api_error_status: 429, num_turns: 1, total_cost_usd: 0.01, result: "You've hit your usage limit" });
+    return;
+  }
+  const emptied = join(tmpdir(), `fake-claude-empty-${sessionId}`);
+  const quota = /^FAKE-QUOTA-EMPTY-ONCE$/m.test(prompt);
+  if ((quota || /^FAKE-EMPTY-ONCE$/m.test(prompt)) && !existsSync(emptied)) {
+    writeFileSync(emptied, '1');
+    writeFileSync(cutPrompt, prompt);
+    if (quota) {
+      const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { '5h': { utilization: 1 } } } });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0.01, result: '' });
     return;
   }
   // What a session was told to keep failing with outlives the process, as its history does

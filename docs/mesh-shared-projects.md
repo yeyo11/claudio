@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T23:00:00Z
-updated_at: 2026-12-22T17:30:00Z
+updated_at: 2026-12-26T20:00:00Z
 tags:
     - mesh
     - shared-projects
@@ -215,6 +215,20 @@ Claudio is left out.
 - **Invite** (`POST /projects/:id/sharing/invites`). The owner names the person by their person id,
   which their own `GET /me` shows, and a name and role. The answer is the daemon's ticket, for that
   person only, which the owner hands over out of band.
+- **The owner's other devices** (`POST /projects/:id/sharing/invites` with `{ person }` set to the
+  owner's own person id). The answer is a ticket for the owner's other devices (`role: owner`, `name`
+  the owner's): no name or role is asked (`400 bad-request` for a `role`), nobody is added, and no
+  `mesh_invites` row is written, so it is no pending invite to list or revoke. Until 0.26.1 this call
+  answered `400 mesh-bad-params` ("person: the owner is already in"), and a person's second and third
+  device, each with its own clone, could never join the project shared from the first. The People
+  tab's own row has **Join my other devices**, which signs it and shows the ticket as text or QR; the
+  other device opens it from Projects → Join a shared project. The dialog says two things before it
+  signs: the other device needs this version of Claudio or a newer one (0.26.1 cannot read the
+  ticket, and a newer core answers `409 update-needed` for a ticket it cannot read), and **a lost and
+  revoked device of the owner is shut out by every member's device on this version or a newer
+  one**; a member on an older version still lets it write as the owner until they update
+  ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)). The join screen of the
+  owner's own ticket says to revoke a lost device from another one, for the same reason.
 - **Join** (`POST /shared-projects/join`). The core reads the ticket first (`project.ticket`), so it
   can refuse before anything is stored:
   - the ticket is someone else's (`not-invitee`) or expired (`ticket-expired`);
@@ -228,7 +242,40 @@ Claudio is left out.
   same local path for a remote on this machine. The daemon then joins with the checkout's own URL of
   the remote, so its refs are pushed with the credentials the person's clone uses. The local
   project's own items are sent to the shared board as well (`itemsShared`), and the shared items are
-  written into its rows. `POST /shared-projects/inspect` answers the same reading without joining,
+  written into its rows.
+
+  **Joining with the owner's own ticket sends nothing** (`itemsShared: 0`). The owner's board went out
+  from the device that shared it, and the new replica holds none of it yet, so sending this
+  checkout's board would double every item the two devices have alike (a test showed three items
+  sent again). What happens instead, in three steps (`SharedProjects.pair`):
+
+  1. **Until the owner's board has arrived, writes that could double it wait.** The board has arrived
+     when the replica holds ops of another device of the owner's and none waits for an op it follows.
+     Until then a write of a row or a milestone this device had before it joined, or of an item that
+     names one (its epic, what it blocks, its milestone), is taken on this device and not sent; the
+     link in `shared-projects.json` keeps the ids (`pairing.held`, `pairing.milestones`), so a
+     restart loses none. Sent as a new item, such a write would be a second copy on every member's
+     board once the original arrived. The person sees the board as they left it: every write is
+     taken, the rows that wait have no `sharedId`, and the join page said it would be so. An item
+     made after joining that names nothing old goes out at once. The device that shared the project
+     may be off for days; the writes wait that long.
+  2. **Once, on the first read that holds the board, rows are paired.** Only shared items the owner's
+     person created before this device joined are candidates, and only rows and milestones this
+     device had before it joined: another member's item never takes a row, now or later. A row is
+     paired with the one shared item of the same type, title and description, with its comments of
+     the same text, and a milestone with the one of the same name. When several rows or items have
+     the same type, title and description, only those whose status, priority, labels and criteria
+     tell them apart are paired; the others stay apart, rather than let two rows swap the chats and
+     orchestrations they name. The pairing never runs again, and a member's device never pairs.
+  3. **Where a paired row and its shared item differ, the copy changed last wins**, as the log's own
+     last-writer-wins does, and nothing is overwritten silently. A row changed after the shared
+     item sends its priority, labels, assignees, criteria and status to the shared item; an older
+     row takes the shared values, and the item's history keeps what it had. Epic, milestone and what
+     an item blocks follow the shared item. The row's comments the shared item lacks are sent. Then
+     every write held back is sent, each once.
+
+  A row that is paired with nothing stays on this device until the person changes it, which shares
+  it as a new item. `POST /shared-projects/inspect` answers the same reading without joining,
   with the checkouts found.
 - **Pending invites** (`GET /projects/:id/sharing/invites`). Inviting adds the person to the
   membership chain at once; the ticket is what lets their device join. The owner's core keeps one row
@@ -273,15 +320,19 @@ Claudio is left out.
 - **Leave** (`DELETE /projects/:id/sharing`). This device forgets the shared project: the daemon
   drops its replica and its refs' repository (`project.leave`), the mapping rows go, and the local
   project keeps its items as they are, its own again. The membership chain is the owner's to sign,
-  so the person stays a member until the owner removes them, and their ticket could join again. The
-  owner does not leave (`409 owner`).
+  so the person stays a member until the owner removes them, and their ticket could join again. An
+  owner's device that joined with the owner's own ticket leaves the same way, say after joining the
+  wrong clone. The owner's device that holds the person key does not leave, nor does the owner's last
+  device in the project that the daemon does not hold as revoked (`409 owner`): the project must keep
+  a device that changes its membership. The People tab offers **Leave** to an owner's device without
+  the person key; the daemon has the last word.
 
 ## The daemon's two new methods
 
 | Method | Params | Result |
 | --- | --- | --- |
 | `project.ticket` | `ticket` | `{project, name, owner, ownerName, invitee, inviteeName, role, remote, issuedMs, expiresMs, expired, forMe, joined}`: the ticket checked as `project.join` checks it (signature, chain, role), nothing stored. Answers while the device is locked, with `forMe` null |
-| `project.leave` | `project` | `{project}`: removes the replica and its files after any refs round of it, forgets its sync state and re-checks every live session. `forbidden` for the owner |
+| `project.leave` | `project` | `{project}`: removes the replica and its files after any refs round of it, forgets its sync state and re-checks every live session. `forbidden` for an owner's device that holds the person key, or that is the owner's last live device in the project |
 
 Both are in `crates/claudio-mesh/src/project/mod.rs` and `src/daemon.rs`, with
 `an_invite_is_read_before_joining_and_a_member_leaves_on_this_device` in `tests/projects.rs`.
@@ -321,7 +372,25 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   logged, and the rows read back from the projection: the local edit is undone.
 - **A write while the daemon is restarting** that the daemon never took stays local until the rows
   are read again, which undoes it.
-- **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own.
+- **Leaving is per device**: each of a person's devices leaves on its own, as each joins on its own
+  (the owner's other devices with the owner's own ticket). An owner's device that holds the person
+  key does not leave, even with another device of the owner that also holds it: the daemon cannot
+  tell.
+- **A member's second device still doubles a board it shares with the first**: it joins with the
+  member's ticket, and nothing at that moment tells it that another device of the person already
+  sent the same items, so its own are sent too. Only the owner's own ticket holds them back.
+- **The owner's other device keeps its unmatched items local** until they are changed: an item only
+  that device had is not on the shared board until then. Rows that cannot be told apart from each
+  other are not paired, so their shared twins arrive beside them, and the person deletes the copies.
+- **Pairing trusts what has arrived.** It runs on the first read that holds ops of another of the
+  owner's devices with none waiting. If only part of the board has arrived then, a row whose twin
+  arrives later is not paired with it. "Created before joining" compares the shared item's hybrid
+  clock with this device's clock when it joined, and "changed last" the row's time with the shared
+  item's: clocks far apart decide them wrongly.
+- **A lost and revoked device of the owner keeps acting as the owner on the devices of members whose
+  Claudio is 0.26.1**, until they update; every member's device of this version or later shuts it
+  out ([mesh-projects.md](mesh-projects.md#replicated-device-revocations)). The People tab counts a
+  member's devices that this device holds as revoked (`devices[].revoked` of the shared project).
 - **Removal reaches the removed person** only if their daemon hears the owner's entry; until then
   their own board still lets them write, and their ops are kept and excluded everywhere else.
 - **Team roles among the assignees** are not shared: a role is a device's own team.
@@ -349,7 +418,12 @@ gets `403 chat-forbidden`, reads included), and `mesh.project` (`shared`, `joine
   events, recorded as theirs, and are not sent back; one read that brings several members' writes of
   one item records each field as its own writer's, not as the item's newest writer; a viewer, a removed person and a stopped mesh
   cannot write; joining maps onto the checkout of the same repository or says why not, and leaving
-  keeps the items; the owner does not leave.
+  keeps the items; the owner does not leave. The owner's other devices: writes of old rows wait
+  until the owner's board arrives and are sent once after pairing, with nothing doubled; pairing
+  takes only the owner's items from before joining, once, keeps identical rows apart, and lets the
+  newer copy win; a member's device pairs nothing, even after a first send that failed partway; an
+  owner's device that joined leaves, and the one with the person key or the last one does not; a
+  ticket this version cannot read asks for an update.
 - `packages/core/test/shared-projects-daemon.test.ts`, over the real daemon (built by cargo, or
   `CLAUDIO_MESH_TEST_BIN`; skipped without either): a project shared with a local bare repository as
   its remote, the projection equal to the rows, edits and a move sent, Done refused to an agent by
@@ -386,7 +460,7 @@ else changed); the daemon's limiter has its unit test.
 | # | Finding | Fix | Test |
 | --- | --- | --- | --- |
 | 1 | Medium. A member's `message` op reached any chat of the recipient on this device by its id, whatever project the chat worked in. The wake policy applied was the shared project's, so a member of a project whose policy wakes (`members`) could start a turn, with their text, in a chat of another project, or of none (the assistant's), that the person never opened to them. Chat ids reach members through claims and op tags. | `DaemonTransport` hands a message on only when its `toChat` works in the local project the shared project is mapped onto (`chatInProject`); any other is dropped, logged, and never reaches the inbox. | `mesh-coordination.test.ts`: "a member's message reaches only a chat of the shared project it came through" |
-| 2 | Medium. Resource exhaustion by a member. Signals had no rate: any member's device could send `project.signal` frames as fast as the link carries them, each one an event to the core, and each claim on a made-up branch or item id (any string up to 256 characters) a new entry of the core's claim table for up to 15 minutes, with no bound on entries or on the remembered lapsed holders. | The daemon takes at most 256 signals at once and 16 a second per session (`SignalBudget`), dropping the rest unread. The core's table holds at most 256 live claims per person (`MAX_CLAIMS_PER_PERSON`: 128 working chats) and remembers at most 4,096 lapsed holders, the oldest forgotten first. | `project::live::tests::a_session_takes_a_burst_of_signals_then_a_bounded_rate`; "one member's flood of claims stops at the bound, and the others still claim" |
+| 2 | Medium. Resource exhaustion by a member. Signals had no rate: any member's device could send `project.signal` frames as fast as the link carries them, each one an event to the core, and each claim on a made-up branch or item id (any string up to 256 characters) a new entry of the core's claim table for up to 15 minutes, with no bound on entries or on the remembered lapsed holders. | The daemon takes at most 256 signals at once and 16 a second per session (`SignalBudget`), dropping the rest unread. The core's table remembers at most 4,096 lapsed holders, the oldest forgotten first. Since 2026-12-26 the live claims per member are capped only when the person switches the cap on for the project (`claimsPerPerson`, 256 suggested), by the owner's rule that no usage limit is on by default; the daemon's signal bound stays. | `project::live::tests::a_session_takes_a_burst_of_signals_then_a_bounded_rate`; "with the cap switched on, one member's flood of claims stops there, and the others still claim" |
 | 3 | Low. A viewer's claims were heard. `project.signal` refuses a viewer on the sending side only; a viewer's modified daemon could send `Signal` frames, and every receiver took them, so a viewer could hold branches and refuse others' claims. | The receiving daemon hears a signal only from a member who writes; the core drops one whose sender does not write by the last read membership (`writes`). | "a viewer's claim is not heard, and a removed member's claims go at the next read" |
 | 4 | Low. A removed member's claims outlived the removal. Their session closes and no new signal of theirs is heard, but what the core's table held stayed until each claim lapsed, up to 15 minutes. | Each read of the projection keeps only the claims of people who write in the project now (`ClaimTable.retain`). | the same test |
 | 5 | Low. The `/chats/:id/mesh/*` routes refused a chat's token acting for another chat with `chat-forbidden`, the guard's code for a person route, so the route access test read four work routes as refused by the guard, and a client could not tell "not your class" from "not your chat". | The route's own refusal is `403 chat-not-own`. | `shared-projects.test.ts` (api): "a chat's token acts in the mesh for its own chat only, with a code of its own"; `route-access.test.ts` |
@@ -402,7 +476,9 @@ What held, checked and left as it is:
   so a resent or re-read op reaches the agent once. A claim's HLC is held to the skew bound.
 - **Removed members and revoked devices.** The daemon closes a removed member's sessions and hears no
   frame of theirs; their later ops never count; the wake policy rejects a queued message whose
-  sender is no member at decision time, and one from a revoked device of the person's own.
+  sender is no member at decision time, and one from a revoked device of the person's own. A device
+  any member revoked is refused live by the daemon once it holds the revocation, and its later ops
+  never count there.
 - **Prompt injection.** The only path that hands another member's words to the CLI as a message is
   the wake envelope (`meshEnvelope`): a header in Claudio's voice, the text as JSON in a fence
   longer than any run of backticks in it, and every `@` in the text and in the names written `\u0040`

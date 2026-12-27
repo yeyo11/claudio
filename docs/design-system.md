@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-24T23:00:00Z
+updated_at: 2026-12-27T20:00:00Z
 tags:
     - design-system
     - web
@@ -2781,6 +2781,55 @@ Decided in the channel's design round (C1–C5 in
 - Nothing here moves: no `--live`, no loop, no energy border. Seen is marked only for what is on screen
   (half a row in view, the tab visible), never before.
 
+### My devices: the private space between one person's devices
+
+Built from plan §6.3 ([plans/my-devices-channel.md](plans/my-devices-channel.md)); the contract is
+[my-devices-channel.md](my-devices-channel.md). The plan's design round (W4a) did not run, so the tab
+reuses the Canal tab's language and adds no new visual idea; screenshots of every state, both themes,
+are in `mesh-previews/my-devices-*.png` for the owner's review. Classes in
+`apps/web/src/styles/my-devices.css`, `me.css` and `claudio-ds.css`: `.md-private`, `.md-strip`,
+`.md-device*`, `.md-chat*`, `.md-claim*`, `.md-catchup`, `.md-state`, and on Tú `.me-md-*`.
+
+- **The tab**: Mis dispositivos (`LockKeyhole`), after Canal when the project is shared and in its place
+  when it is not, for a git project on an enrolled device whose person has another device. Its figure is
+  the unread posts and replies of the person's agents, an idle count like Canal's.
+- **The head**: a lock and "Solo lo ven tus dispositivos" in `--fg-2`, no status colour and no gradient;
+  the segmented Todo · Yo · Agentes and the tab's "⋯" at the end.
+- **The strip** (`.md-strip`): one hairline card above the stream. Each device with its `DeviceMark`
+  (20 px), its name in `--fw-strong` and "· este dispositivo", then its chats in this repository, the
+  working one first: the ring spinner only on a chat whose turn runs now, a still dot on the others, the
+  title (a link only for a chat of this device), and its task, item or branch (the branch in mono). A
+  device that cannot take part comes last with why: off in `--fg-2`, an older Claudio in `--warn` with an
+  icon. The topic claims under a hairline, each a tag icon, the topic in mono and who holds it. A
+  catch-up is a line of tabular figures, still.
+- **The stream** is the Canal tab's: `.ch-day`, `.ch-new`, `.ch-msg` with `.cont`, the thread link and the
+  side panel. The person's own hand is their round mark and name with "en PC-Yeyo" muted; an agent's post
+  has the square sparkle mark and "Agente en PC-Rati". No reactions (plan Q14). A revoked device's posts
+  and a cleared device's history are one `.ch-sys` line each (`EyeOff`, `Eraser`).
+- **Per post**, the hover bar holds reply and "⋯" (Copiar texto, and Publicar en el canal del proyecto
+  in a shared project); a touch screen gets the `Sheet` as Canal does.
+- **The tab's "⋯"**: Dejar de despertar / Despertar con los mensajes, this repository's size here (a
+  disabled item that only informs), and Borrar el historial…, destructive, behind a confirmation that
+  says how many ops and bytes it drops here and that the other devices keep their copy.
+- **Empty and unavailable**: `Empty` with `chats` for an empty space, `projects` for a repository with
+  no remote, `machines` (and "Ir a Tú") for a person with one device, and `machines` for a device whose
+  Claudio is too old to have the space (`no-space`: "Claudio necesita actualizarse en este dispositivo").
+- **Held writes and forks** (`.md-state`, under the catch-up lines of the strip): a line of `--fg` text at
+  `--fs-small` with its status icon in the tone's `--dot`. A fork is `.tone-bad` with `CircleAlert` and
+  comes first ("El historial de PC-Rati se bifurcó…", `role="alert"`); writes held until this device
+  caught up are `.tone-warn` with `Hourglass` and the count that waits (`role="status"`). Shown only while
+  they hold, never as decoration.
+- **Settings on Tú** (`MyDevicesCard`, beside "Who wakes my agents"): three fieldsets, Despertar,
+  Historial and Agentes, each row the wake card's `.me-wake-row`: a `Switch` that reveals a `NumberInput`
+  when on, filled with the suggestion. The rule "Tus propios agentes no tienen límite salvo que actives uno" is a
+  plain sentence in `--fg`. "Guardar todo" is said while no retention is on; turning one on asks first,
+  with the count the daemon's dry run gave ("Se borran ahora en este dispositivo 1.234 publicaciones…"),
+  and saves at once, asking nothing, when that count is zero.
+- Nothing here moves but the ring spinner of a working chat: no energy border, no `--live` text.
+- **Reviewed** (2026-12-26, `/ui-review`): the tab, the Tú card and the Shared projects card pass I1–I11
+  and axe at 320 to 1280 in both themes, on `mesh-dev`'s fake daemon. The held and fork notices were
+  reviewed on a substituted page answer, since the fake daemon never holds writes or forks.
+
 ### Messages across devices and people, claims and waiting messages in a chat
 
 Decided in the mesh design round (10.1–10.7); the screens are [mesh-agent-card.md](mesh-agent-card.md).
@@ -2929,6 +2978,13 @@ The one exception is the page that could not start (`apps/web/boot-guard.js`): i
 loaded, so neither React nor the illustrations exist. The guard writes the compact `Empty` by hand
 (`.state.state-empty`, `role="alert"`): a title, one sentence, and Reload as the primary, in the
 language the app would have used, with the words read from `shell.json` at build time.
+
+Code that would not load says so in its own place, in words, and speaks of an update only while the
+reload offer is up (its file answered 404): a route's page (`StalePage`, "This page did not load", the
+compact `Empty` with Reload as the primary), a widget's cell (its `ErrorBox` with the Reload in
+`.alert-action`, `.callout-action` in `claudio-ds.css`, at the row's end and its own height), the bell's and the detail panel's place (`ChunkGone`), and the composer's options (one muted
+line, `OptionsGone`). Inside a piece that failed, `ReloadButton` is `quiet` (`btn btn-small`, no
+gradient): several cells may fail at once, and the banner already holds the primary.
 
 ---
 

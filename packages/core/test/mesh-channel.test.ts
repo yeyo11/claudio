@@ -20,7 +20,7 @@ import {
   unreadCount,
 } from '../src/coordination/channel.ts';
 import { isHlc, isoTime } from '../src/coordination/hlc.ts';
-import { RING_WINDOW_MS, RINGS_MAX, RingLimit } from '../src/coordination/ring-limit.ts';
+import { RING_WINDOW_MS, RingLimit, SUGGESTED_RINGS } from '../src/coordination/ring-limit.ts';
 import { mentionNames, mentionPattern } from '../src/for-you.ts';
 import type { MeshProjectAuthor, MeshProjectMember, MeshProjectMembers, MeshProjectPost, MeshProjectState } from '../src/mesh/index.ts';
 import { ownerPost } from '../src/trackers/mesh-sync.ts';
@@ -411,13 +411,17 @@ test('a target shows at most twenty distinct emoji, this person’s own and thos
   assert.deepEqual(shown.reactions.slice(-2).map((r) => [r.emoji, r.count, r.mine]), [[shared, 2, false], [own, 2, true]], 'in the order they first stood');
 });
 
-test('one author rings ten times in ten minutes, then once for the rest, and another author still rings', () => {
+// The owner's rule: the bell's limit is off unless the person switches it on for the project
+test('with no limit every ring rings; switched on, one author rings the limit in ten minutes, then once for the rest, and another author still rings', () => {
   let now = 0;
   const rings = new RingLimit(() => now);
-  assert.deepEqual(Array.from({ length: RINGS_MAX + 3 }, () => rings.take('ana')), [...Array.from({ length: RINGS_MAX }, () => 'each'), 'summary', 'none', 'none']);
-  assert.equal(rings.take('bea'), 'each');
+  assert.deepEqual(new Set(Array.from({ length: 1000 }, () => rings.take('ana', null))), new Set(['each']), 'off by default: a thousand rings');
+  const max = SUGGESTED_RINGS;
+  assert.deepEqual(Array.from({ length: max + 3 }, () => rings.take('ana', max)), [...Array.from({ length: max }, () => 'each'), 'summary', 'none', 'none']);
+  assert.equal(rings.take('bea', max), 'each');
   now = RING_WINDOW_MS - 1;
-  assert.equal(rings.take('ana'), 'none');
+  assert.equal(rings.take('ana', max), 'none');
   now = RING_WINDOW_MS;
-  assert.equal(rings.take('ana'), 'each', 'the window passed');
+  assert.equal(rings.take('ana', max), 'each', 'the window passed');
+  assert.equal(rings.take('ana', null), 'each', 'switched off again');
 });

@@ -1,3 +1,4 @@
+import type { MeshRunRef } from './coordination/toolset.ts';
 import type { ChatProcess } from './chat-process.ts';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -144,6 +145,8 @@ export type HousekeepingPurpose = 'compact' | 'note';
 export interface RunResult {
   /** Set when the turn was housekeeping: the listeners that move work along on a result leave it alone */
   purpose?: HousekeepingPurpose;
+  /** Set when another agent's message opened the turn (a wake): never a task's or a stage's work */
+  startedBy?: 'agent';
   isError: boolean;
   result: string;
   structuredOutput: unknown;
@@ -185,6 +188,12 @@ export interface ChatGuardPlan {
 /** What starts a chat, beyond what the API takes: the housekeeping knobs the wrapper's own callers use. */
 export interface NewChat extends NewChatRequest {
   name?: string;
+  /**
+   * A flow run's place in the coordination table (coordination/toolset.ts): its stage and shell, which
+   * the core caps at every process by the project as it is then. Only core's flow launch sets it; a
+   * request body never does (`ChatService.create` drops one).
+   */
+  meshRun?: MeshRunRef;
   /** A CLI agent the session runs as (`--agent`): a team member's, for a run of the flow by column */
   agent?: string;
   /**
@@ -326,6 +335,8 @@ export interface ExecutionExtras {
   guards?: ChatGuardPlan | null;
   /** Why this execution spends, for the daily spend ledger; left out, the chat keeps the purpose it had */
   purpose?: SpendPurpose;
+  /** See `NewChat.meshRun`; `null` drops it. Only core's flow launch passes it, never a request body */
+  meshRun?: MeshRunRef | null;
   /**
    * The first turn of this execution is housekeeping: it is told apart from work wherever results are
    * acted on. Not `purpose`, which is the spend ledger's: a compaction spends for whatever the chat is for.

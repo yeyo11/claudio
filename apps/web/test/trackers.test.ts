@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ClaudioEvent, CodeHostStatus, TrackerIssue, TrackerStatus } from '@claudio/shared';
+import type { ClaudioEvent, CodeHostStatus, TrackerIssue, TrackersSettings, TrackerStatus } from '@claudio/shared';
+import { SUGGESTED_TRACKER_CALLS, withMeshCalls } from '../src/pages/config/IntegrationsTab';
 import { api, keys } from '../src/api';
 import { targetsFor } from '../src/lib/events';
 import {
@@ -45,6 +46,18 @@ test('settings entries default to on and are replaced one at a time', () => {
   const base = { trackers: { 'github-issues': { enabled: true, binaryPath: null } } } as never;
   const next = withTrackerEntry(base, 'github-issues', { enabled: false, binaryPath: '/bin/gh' });
   assert.equal(trackerEntry(next, 'github-issues').enabled, false);
+  // A tracker's change keeps the limits on other members' calls, which the same document holds
+  const limited = { ...(base as TrackersSettings), meshCalls: { memberPerHour: 60, itemPerHour: null } };
+  assert.deepEqual(withTrackerEntry(limited, 'youtrack', { enabled: true, binaryPath: null }).meshCalls, { memberPerHour: 60, itemPerHour: null });
+});
+
+// The owner's ruling 1: these limits protect the person's tracker accounts from other people, and start on
+test("the limits on other members' tracker calls change one at a time, on by default, and keep the trackers", () => {
+  const base = { trackers: { 'github-issues': { enabled: true, binaryPath: null } } } as TrackersSettings;
+  const off = withMeshCalls(base, 'itemPerHour', null);
+  assert.deepEqual(off.meshCalls, { memberPerHour: 60, itemPerHour: null }, 'the other one keeps its default');
+  assert.deepEqual(off.trackers, base.trackers);
+  assert.deepEqual(withMeshCalls(off, 'itemPerHour', SUGGESTED_TRACKER_CALLS.itemPerHour).meshCalls, { memberPerHour: 60, itemPerHour: 6 });
 });
 
 test('only the done column writes to GitHub and GitLab', () => {
