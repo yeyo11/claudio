@@ -333,9 +333,62 @@ test('an integrator resolution that keeps none of a task\'s changes leaves that 
     assert.equal(right?.attention?.kind, 'merge-conflict');
     assert.match(right?.attention?.message ?? '', /none of its changes/);
     assert.equal(orch.status, 'failed');
+    // Integrated again, the branch is already in: judged again by the merge that brought it in, never called merged
+    const first = orch.integration?.startedAt;
+    orchestrator.retryIntegration(orch.id);
+    const again = (await until(() => orchestrator.get(orch.id), (o) => !!o?.integration && o.integration.startedAt !== first && o.integration.endedAt !== null, 'the second integration')) as Orchestration;
+    assert.equal(again.integration?.status, 'conflicted', again.integration?.error ?? '');
+    assert.ok(!again.integration?.merged.includes('right'));
+    assert.match(again.tasks.find((t) => t.id === 'right')?.attention?.message ?? '', /none of its changes/);
   } finally {
     if (saved === undefined) delete process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
     else process.env.FAKE_CLAUDE_INTEGRATOR_OURS = saved;
+    db.close();
+  }
+});
+
+test("a resolution that drops one task's changes is seen even when another task's merge changed the same path (dropped-by-resolution)", async () => {
+  const saved = process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+  process.env.FAKE_CLAUDE_INTEGRATOR_OURS = 'last';
+  const { db, repo, orchestrator } = graph();
+  try {
+    const orch = await settled(
+      orchestrator,
+      orchestrator.create(
+        spec(repo, [
+          { id: 'left', prompt: 'FAKE-WRITE same.txt from left' },
+          { id: 'mid', prompt: 'FAKE-WRITE same.txt from mid' },
+          { id: 'right', prompt: 'FAKE-WRITE same.txt from right' },
+        ]),
+      ).id,
+    );
+    assert.equal(git(orch.integration?.worktree ?? repo, 'show', 'HEAD:same.txt'), 'from mid', 'mid was resolved with its side');
+    assert.equal(orch.integration?.status, 'conflicted', orch.integration?.error ?? '');
+    assert.match(orch.tasks.find((t) => t.id === 'right')?.attention?.message ?? '', /none of its changes/);
+    assert.equal(orch.tasks.find((t) => t.id === 'mid')?.attention ?? null, null, 'mid kept its changes');
+    assert.equal(orch.tasks.find((t) => t.id === 'left')?.attention ?? null, null);
+    assert.ok(!orch.integration?.merged.includes('right'));
+  } finally {
+    if (saved === undefined) delete process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+    else process.env.FAKE_CLAUDE_INTEGRATOR_OURS = saved;
+    db.close();
+  }
+});
+
+test('two tasks that make the same change merge cleanly, and neither is called dropped on a second integration', async () => {
+  const { db, repo, orchestrator } = graph();
+  try {
+    const orch = await settled(
+      orchestrator,
+      orchestrator.create(spec(repo, [{ id: 'one', prompt: 'FAKE-WRITE same.txt agreed' }, { id: 'two', prompt: 'FAKE-WRITE same.txt agreed' }])).id,
+    );
+    assert.equal(orch.integration?.status, 'merged', orch.integration?.error ?? '');
+    const first = orch.integration?.startedAt;
+    orchestrator.retryIntegration(orch.id);
+    const again = (await until(() => orchestrator.get(orch.id), (o) => !!o?.integration && o.integration.startedAt !== first && o.integration.endedAt !== null, 'the second integration')) as Orchestration;
+    assert.equal(again.integration?.status, 'merged', again.integration?.error ?? '');
+    assert.deepEqual([...(again.integration?.merged ?? [])].sort(), ['one', 'two']);
+  } finally {
     db.close();
   }
 });

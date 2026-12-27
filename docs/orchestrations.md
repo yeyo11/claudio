@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-27T18:00:00Z
+updated_at: 2026-12-27T21:00:00Z
 tags:
     - orchestration
     - planner
@@ -356,9 +356,15 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   failed in its stage's count, bar and step, and that box says why once, naming the paths; the
   integration card does not repeat the error in warn. An integrator's resolution that kept none of a
   task's changes (`git merge -s ours`, `--ours` on every path) contains the branch and delivers nothing
-  of it: the integration compares the paths the task changed before and after the resolution, and a
-  task none of whose paths changed is left out with "the conflict was resolved with none of its
-  changes" (M3). A task whose commit the hooks refused says it
+  of it. On every integration, each task whose branch is in is judged by the merge that brought it in
+  (the oldest commit on the integration branch's first-parent line that contains the task's tip): when
+  that merge conflicted (`git merge-tree`) and none of the paths the task changed differ between its
+  first parent and it, the task is left out with "the conflict was resolved with none of its changes:
+  check the resolution, and run the task again if its work is missing" (M3). Judged by its own merge,
+  another task's merge of the same path does not hide it, and a second integration, which finds the
+  branch already in, does not call it merged; a merge git made alone (two tasks with the same change)
+  is never judged. A resolution that rightly kept the merged side on every path the task changed reads
+  the same as `-s ours` and is left out too: the words ask the person to look. A task whose commit the hooks refused says it
   once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
   the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
   marks. A branch with no change from the base: the verification card says so in the page's words,
