@@ -143,7 +143,7 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.match(String(download.headers['content-disposition']), /attachment/);
   const file = download.text;
   assert.doesNotThrow(() => JSON.parse(file), 'the recovery file is a JSON document');
-  assert.ok(a.events.some((e) => e.type === 'mesh.status' && e.mesh.identity?.state === 'enrolled'), 'A announced its new identity');
+  await until('A announced its new identity', () => a.events.some((e) => e.type === 'mesh.status' && e.mesh.identity?.state === 'enrolled'));
 
   const qr = await until('A to show its QR payload', async () => (await a.get<MeshStatus>('/api/me')).identity?.qr);
 
@@ -157,7 +157,7 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.match(started.code, /^\d{6}$/);
   const pending = await until('the request on A', async () => (await a.get<MeshEnrolRequest[]>('/api/devices/enrol/pending')).find((r) => r.device === started.deviceId));
   assert.equal('code' in pending, false, 'the approving side never shows the code');
-  assert.ok(a.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'requested'), 'A announced the request');
+  await until('A announced the request', () => a.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'requested'));
 
   const wrong = started.code === '000000' ? '000001' : '000000';
   const refused = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: wrong });
@@ -174,7 +174,8 @@ test('create a person, download and recover the file, enrol a second core by cod
   assert.equal((await a.send('POST', '/api/devices/enrol/close')).status, 200);
 
   await until('B enrolled', async () => (await b.get<MeshStatus>('/api/me')).identity?.state === 'enrolled');
-  assert.ok(b.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'completed'), 'B announced its enrolment');
+  // The state is read by polling and the event comes over B's stream: either can land first
+  await until('B announced its enrolment', () => b.events.some((e) => e.type === 'mesh.enrol' && e.enrol.kind === 'completed'));
   await until('B online on A', async () => (await a.get<MeshPresence[]>('/api/presence')).some((p) => p.device === started.deviceId && p.online));
   await until('A told the stream B is online', () => a.events.some((e) => e.type === 'mesh.presence' && e.device === started.deviceId && e.online));
 
