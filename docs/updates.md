@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-18T20:00:00Z
-updated_at: 2026-12-20T12:00:00Z
+updated_at: 2026-12-28T00:00:00Z
 tags:
     - updates
     - docker
@@ -62,8 +62,16 @@ names the chat supervisor. It only imports `node:*`, so it carries no dependency
   a new bundle, because the loop lives inside the container.
 - **On the desktop** the shell does the launcher's part around the server child. A trial also waits for
   the web to send `claudio:page-ready` (30 s after the window starts loading), so a payload whose
-  server answers `/api/health` but whose page never renders is rolled back too. A rollback is
-  recorded in the audit log and the card says "Claudio X did not start, so the app went back to Y".
+  server answers `/api/health` but whose page never renders is rolled back too. The web sends it once
+  its first commit has painted, and at once when the document is hidden (the window closed to the
+  tray, minimized, a locked screen): a hidden window gets no animation frames, and waiting for two of
+  them is what rolled 0.27.0 back on every desktop that applied it with nobody looking at the window
+  (`afterFirstPaint` in `apps/web/src/lib/desktop.ts`). The fix is in the payload's web, so it holds
+  under every older shell; it must stay out of the shell inputs (`shellInputs` in
+  `apps/api/scripts/server-bundle.mjs`), or the payload carrying it would need a new shell. A
+  rollback is recorded in the audit log, reported as `launcher.rollback`, and the card says
+  "Claudio X did not start, so the app went back to Y"; why the trial failed is only in the shell's
+  `daemon.log` (`answered, but its page did not render within 30 s`).
   `CLAUDIO_PAYLOAD=bundled` boots the base and ignores overlays; Help → **Use the bundled Claudio**
   reverts without the page.
 - **The plain image with no overlay behaves as before**, except that `launcher.mjs` is the parent of

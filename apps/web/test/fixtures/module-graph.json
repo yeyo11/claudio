@@ -484,7 +484,7 @@
   "dashboard-layout [ALL_PROJECTS_LAYOUT, DashboardLayout, DashboardScope, LayoutWidget, MAX_LAYOUT_WIDGETS, WIDGET_RULES, WIDGET_SIZES, WidgetRule, WidgetScope, WidgetSize, WidgetType, fitsScope, layoutOf, layoutProblem, validateLayout]",
   "data [paintData]",
   "data [useProjectResourceCount, useResourcesData]",
-  "desktop [DesktopBridge, DesktopUpdatesBridge, TitleBarTheme, desktopClasses, hubDesktopBridge, notifyPageReady, syncDesktopTitleBar, titleBarTheme, useDesktopNavigation]",
+  "desktop [DesktopBridge, DesktopUpdatesBridge, PaintClock, TitleBarTheme, afterFirstPaint, desktopClasses, hubDesktopBridge, notifyPageReady, syncDesktopTitleBar, titleBarTheme, useDesktopNavigation]",
   "detail [DETAIL_PARAM, DetailRef, decodeDetail, detailHref, encodeDetail, useDetailPanel]",
   "detail [DETAIL_PARAM, DetailRef, decodeDetail, detailHref, encodeDetail]",
   "devices [devicesApi, devicesKeys, useAutoUpdate, useDevicesChats, useDevicesNotifications, useDevicesOrchestrations, useUpdatePlan]",

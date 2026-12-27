@@ -27,7 +27,7 @@ import { appChunkPolicy } from './components/ReloadOffer';
 import { setChunkPolicy } from '@claudio/ui/lib/chunks';
 import './lib/theme'; // applies the stored theme before the first paint
 import '@claudio/ui/lib/motion'; // stamps the motion level before anything has a chance to animate
-import { notifyPageReady } from './lib/desktop'; // marks the desktop app's window before the first paint, so the title bar never jumps
+import { afterFirstPaint, notifyPageReady } from './lib/desktop'; // marks the desktop app's window before the first paint, so the title bar never jumps
 import './styles.css';
 import '@claudio/ui/controls.css';
 import './observe.css';
@@ -103,17 +103,19 @@ const router = createBrowserRouter(
 
 telemetry.watch(router);
 
-/** After the first commit has painted: a payload's trial in the desktop shell counts the page as rendered */
+/**
+ * After the first commit has painted: a payload's trial in the desktop shell counts the page as
+ * rendered. A hidden window gets no frames, so there the commit counts (`afterFirstPaint`).
+ */
 function PageReady(): null {
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+  useEffect(
+    () =>
+      afterFirstPaint(() => {
         notifyPageReady();
         telemetry.ready();
       }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
+    [],
+  );
   return null;
 }
 
