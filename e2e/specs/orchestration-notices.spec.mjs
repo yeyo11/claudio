@@ -2,7 +2,7 @@
 // and the fake CLI (docs/orchestrations.md). Four graphs run at once:
 //
 // 1. Hooks: the repository's pre-commit hook refuses Claudio's commit of what the worker left
-//    uncommitted. The task's node says "Needs attention" with the hook's words, in warn, never bad.
+//    uncommitted. The task's failed box says so once, with the hook's words, and no other notice repeats it.
 // 2. Conflict: two tasks write the same file; the integrator (scripted) does not resolve it. The task
 //    left out says its branch was not merged and is drawn as failing the graph, never as done; the
 //    page's top notice says the integration failed the graph (not the checks) and lists that task.
@@ -130,11 +130,11 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     // ---------- 1. the hooks refused Claudio's commit ----------
     const refused = await until(hooks, (s) => s.tasks[0]?.attention?.kind === 'commit-refused', "the hook's refusal on the task");
     check(refused.tasks[0].attention.message.includes(HOOK_WORDS), `the attention carries the hook's words (${refused.tasks[0].attention.message})`);
-    const attention = 'main .board-task .alert.alert-warn';
+    const attention = 'main .board-task .task-box.is-bad';
     await everyLook(`/orchestration/${hooks}?view=graph`, `return [...document.querySelectorAll(${JSON.stringify(attention)})].some((a) => a.textContent.includes(${JSON.stringify(HOOK_WORDS)}))`, async (language, label) => {
       const text = await words(attention);
       check(
-        language === 'es' ? text.includes('Requiere atención: los hooks del repositorio rechazaron el commit de Claudio') : text.includes("Needs attention: the repository's hooks refused Claudio's commit"),
+        language === 'es' ? text.includes('Los hooks del repositorio rechazaron el commit de Claudio') : text.includes("The repository's hooks refused Claudio's commit"),
         `${label}: the node says the hooks refused Claudio's commit (${text})`,
       );
       check(text.includes(HOOK_WORDS), `${label}: with the hook's own words`);
@@ -166,7 +166,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       check(!head.includes('could not merge'), `${label}: not the server's English sentence`);
       const node = await words(attention);
       check(
-        language === 'es' ? node.includes('Requiere atención: su rama no se ha fusionado') : node.includes('Needs attention: its branch was not merged'),
+        language === 'es' ? node.includes('Su rama no se ha fusionado') : node.includes('Its branch was not merged'),
         `${label}: the task left out says its branch was not merged (${node})`,
       );
       check(node.includes('conflict.txt'), `${label}: naming the conflicting file`);

@@ -1245,6 +1245,12 @@
   min-width: 0;
 }
 
+/* What the hooks or git said, or the paths of a conflict, under the reason in a task's box */
+.task-attention-detail {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .task-box-detail {
   display: -webkit-box;
   -webkit-box-orient: vertical;

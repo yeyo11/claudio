@@ -328,9 +328,9 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   `orch.error`; the page says "The integration failed this graph" and lists each task left out in
   its own words (the task's id and its paths as literals, never the server's English sentence). On
   the board such a task is drawn as failing the graph: a bad "Not merged" badge and box, counted as
-  failed in its stage's count and bar, and its warn "Needs attention" notice names the paths; the
+  failed in its stage's count, bar and step, and that box says why once, naming the paths; the
   integration card does not repeat the error in warn. A task whose commit the hooks refused says it
-  once, in that notice, with the hooks' output as a literal. An integration that could not run fails
+  once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
   the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
   marks. A branch with no change from the base: the verification card says so in the page's words,
   and leaves out the server's same sentence at the head of the report.

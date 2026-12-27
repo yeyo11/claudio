@@ -133,7 +133,8 @@ export function stageState(tasks: readonly OrchestrationTaskState[], status: Orc
   const has = (s: OrchestrationTaskState['status']) => tasks.some((t) => t.status === s);
   if (has('running')) return 'current';
   if (status === 'waiting' && (has('failed') || has('blocked'))) return 'waiting';
-  if (has('failed')) return 'failed';
+  // A task the integration left out failed the graph, whatever its turn delivered
+  if (has('failed') || tasks.some(notMerged)) return 'failed';
   if (tasks.every((t) => t.status === 'skipped')) return 'skipped';
   if (tasks.every((t) => t.status === 'completed' || t.status === 'skipped')) return 'done';
   // Part of it done and the rest queued behind the concurrency limit: the stage is under way

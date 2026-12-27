@@ -402,6 +402,39 @@ function TaskWaitLine({ wait }: { wait: LimitWait }) {
  * The one line that says where a task stands, in words: what a running worker is doing (its
  * command, in mono), how a finished one ended, what a blocked one waits for.
  */
+/**
+ * Why a task's work is not in, said once, in its outcome's box: the hooks refused Claudio's commit, or
+ * the integration left its branch out. The paths are said in the page's words; what the hooks or git
+ * said is their own output, quoted as a literal.
+ */
+function AttentionBox({ task }: { task: OrchestrationTaskState }) {
+  const { t } = useTranslation('orchestration');
+  const attention = task.attention;
+  if (!attention) return null;
+  const paths = attention.kind === 'merge-conflict' ? (attention.paths ?? []) : [];
+  return (
+    <div className="task-box is-bad" role="status">
+      <CircleAlert {...ICON_SM} />
+      <div className="task-box-text">
+        <span className="strong">{t(attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>
+        {paths.length > 0 ? (
+          <span className="task-attention-detail">
+            {t('board.attentionPaths', { count: paths.length })}{' '}
+            {paths.map((path, i) => (
+              <span key={path}>
+                {i > 0 && ', '}
+                <code className="mono break">{path}</code>
+              </span>
+            ))}
+          </span>
+        ) : (
+          <code className="mono break task-attention-detail">{attention.message}</code>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TaskStatusBox({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
   const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
@@ -431,13 +464,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
         </div>
       );
     case 'completed':
-      if (notMerged(task))
-        return (
-          <div className="task-box is-bad">
-            <CircleAlert {...ICON_SM} />
-            <span>{t('board.box.notMerged')}</span>
-          </div>
-        );
+      if (notMerged(task)) return <AttentionBox task={task} />;
       return (
         <div className="task-box is-ok">
           <CircleCheck {...ICON_SM} />
@@ -445,13 +472,13 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
         </div>
       );
     case 'failed':
+      if (task.attention) return <AttentionBox task={task} />;
       return (
         <div className="task-box is-bad">
           <CircleAlert {...ICON_SM} />
           <div className="task-box-text">
             <span className="strong">{attempt ?? t('board.box.failed')}</span>
-            {/* A refused commit is said once, whole, by the attention notice below */}
-            {task.error && task.attention?.kind !== 'commit-refused' && <span className="task-box-detail">{task.error}</span>}
+            {task.error && <span className="task-box-detail">{task.error}</span>}
           </div>
         </div>
       );
@@ -519,29 +546,6 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
         <div className="alert alert-bad small">
           <CircleAlert className="alert-icon" {...ICON_SM} />
           <div className="alert-body">{task.error}</div>
-        </div>
-      )}
-      {/* Its turn ended, but its work is not in: the hooks refused Claudio's commit, or its branch did not merge */}
-      {task.attention && (
-        <div className="alert alert-warn small" role="status">
-          <CircleAlert className="alert-icon" {...ICON_SM} />
-          <div className="alert-body stack-tight">
-            <span className="strong">{t(task.attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>
-            {/* The paths in a conflict are said in the page's words; what the hooks or git said is their own output, quoted as a literal */}
-            {task.attention.kind === 'merge-conflict' && (task.attention.paths?.length ?? 0) > 0 ? (
-              <span>
-                {t('board.attentionPaths', { count: task.attention.paths?.length ?? 0 })}{' '}
-                {task.attention.paths?.map((path, i) => (
-                  <span key={path}>
-                    {i > 0 && ', '}
-                    <code className="mono break">{path}</code>
-                  </span>
-                ))}
-              </span>
-            ) : (
-              <code className="mono break task-attention-output">{task.attention.message}</code>
-            )}
-          </div>
         </div>
       )}
       {placedElsewhere(task) && <PlacementWhy placement={task.placement} />}

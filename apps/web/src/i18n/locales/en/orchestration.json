@@ -67,8 +67,8 @@
     "cannotStart_other": "It cannot start until {{names}} are retried or given up.",
     "givenUp": "Given up: the graph finishes without this branch.",
     "previousFailed": "Previous attempt failed:",
-    "attentionCommitRefused": "Needs attention: the repository's hooks refused Claudio's commit, so the work is still uncommitted in the worktree.",
-    "attentionMergeConflict": "Needs attention: its branch was not merged, so the graph is not complete.",
+    "attentionCommitRefused": "The repository's hooks refused Claudio's commit, so the work is still uncommitted in the worktree.",
+    "attentionMergeConflict": "Its branch was not merged, so the graph is not complete.",
     "prompt": "Prompt",
     "result": "Result",
     "chat": "Chat",
@@ -114,7 +114,7 @@
       "notMerged": "Completed, but not merged into the graph's branch"
     },
     "badgeNotMerged": "Not merged",
-    "attentionPaths_one": "Conflicts in",
+    "attentionPaths_one": "Conflict in",
     "attentionPaths_other": "Conflicts in"
   },
   "list": {

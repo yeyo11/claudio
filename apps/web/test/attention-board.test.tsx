@@ -18,7 +18,7 @@ import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import i18n from '../src/i18n';
 import { StageHead, TaskCard } from '../src/components/OrchestrationBoard';
 import { FailedByChecksNotice, withoutUnchangedNote } from '../src/components/VerificationCard';
-import { orchestrationProgress } from '../src/lib/orchestration-steps';
+import { orchestrationProgress, stageState } from '../src/lib/orchestration-steps';
 
 const HOOK = 'lint: hooked.txt ends a line with a space';
 
@@ -52,7 +52,8 @@ test("a refused commit is said once, whole, with the hooks' words as a literal",
   const html = render(<TaskCard orch={orch([hooked])} task={hooked} />);
   assert.equal(count(html, HOOK), 1, 'the hook output appears once');
   assert.ok(!html.includes('task-box-detail'), 'the failed box does not repeat the server sentence, cut short');
-  assert.ok(text(html).includes('Requiere atención: los hooks del repositorio rechazaron el commit de Claudio'), 'the headline in the page language');
+  assert.ok(text(html).includes('Los hooks del repositorio rechazaron el commit de Claudio'), 'the reason in the page language');
+  assert.ok(!html.includes('class="alert '), 'said in the failed box, not again in a notice of another tone');
   assert.match(html, new RegExp(`<code class="mono break[^"]*">${HOOK}</code>`), 'what the hook said is quoted as a literal');
 });
 
@@ -66,10 +67,11 @@ test('a completed task left out of the merge fails the graph on its node, and it
   assert.ok(html.includes('is-not-merged'), 'the node carries the tone of a failure');
   assert.ok(!html.includes('badge-ok') && !html.includes('task-box is-ok'), 'no ok badge or box');
   assert.ok(html.includes('badge-bad') && text(html).includes('Sin fusionar'), 'a bad badge with its word');
-  assert.ok(html.includes('alert alert-warn'), 'the notice is what needs a person: warn');
-  assert.ok(text(html).includes('Terminada, pero sin fusionar en la rama del grafo'), 'the box says it completed but is not merged');
+  assert.ok(html.includes('task-box is-bad') && !html.includes('class="alert '), 'said once, in the bad box: no notice of another tone');
+  assert.ok(text(html).includes('Su rama no se ha fusionado, así que el grafo no está completo'), 'the box says why');
+  assert.ok(text(html).includes('Conflicto en conflict.txt'), 'one path, in the singular');
   assert.ok(!html.includes('could not be merged'), "the server's English sentence is not glued to the Spanish notice");
-  assert.ok(text(html).includes('Conflictos en conflict.txt') && html.includes('<code class="mono break">conflict.txt</code>'), 'the paths, as literals');
+  assert.ok(html.includes('<code class="mono break">conflict.txt</code>'), 'the paths, as literals');
 
   const done = task({ name: 'Left' });
   const ok = render(<TaskCard orch={orch([done])} task={done} />);
@@ -84,6 +86,8 @@ test("a stage counts a task left out of the merge as failed, not done", async ()
   assert.deepEqual(orchestrationProgress([merged, left]), { done: 1, failed: 1 });
   const html = render(<StageHead title="Stage 1" tasks={[merged, left]} />);
   assert.ok(text(html).includes('1/2'), `the count says one of two (${text(html)})`);
+  assert.equal(stageState([merged, left], 'failed'), 'failed', 'and its step is failed, not done');
+  assert.equal(stageState([merged], 'completed'), 'done');
 });
 
 test("the top notice lists the tasks left out in the page's words", async () => {
