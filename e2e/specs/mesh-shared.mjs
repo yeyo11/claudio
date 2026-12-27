@@ -37,6 +37,7 @@ import {
   ensureShared,
   launcherOf,
   phantomDevice,
+  phantomDeviceRevoke,
   phantomDeviceWrite,
   phantomJoin,
   phantomPerson,
@@ -202,6 +203,7 @@ export function itemOn(peer, projectId, title, timeout) {
  * @returns {{
  *   person: string, device: string, name: string, deviceName: string,
  *   online(on: boolean): void,
+ *   revoke(): void,
  *   join(meshProject: string): void,
  *   append(meshProject: string, ops: object[], chat?: string | null): Array<{ type: string, op?: string, item?: string, entry?: string }>,
  *   createItem(meshProject: string, fields: object, chat?: string | null): string,
@@ -229,6 +231,10 @@ export function phantom(store, name, deviceName, { kind = 'desktop', online = tr
     /** Their device comes online or goes off: their claims stay until they lapse */
     online(on) {
       phantomDeviceWrite(store.dir, { ...who, online: on });
+    },
+    /** Their person revokes this device: every member's daemon marks it among their devices */
+    revoke() {
+      phantomDeviceRevoke(store.dir, device);
     },
     join(meshProject) {
       phantomJoin(store.dir, meshProject, who);

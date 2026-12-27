@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Share2, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Select } from '@claudio/ui/components/controls';
+import { Collapsible, Select } from '@claudio/ui/components/controls';
 import { Dialog } from '@claudio/ui/components/Dialog';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { PersonMark } from '@claudio/ui/components/marks';
@@ -206,14 +206,17 @@ export function OwnDevicesForm({ project, person, onInvited }: { project: Projec
   return (
     <form id={FORM_ID} className="people-invite" onSubmit={submit} noValidate data-testid="invite-own">
       <p className="small muted">{t('invite.own.body')}</p>
-      <p className="small muted" data-testid="invite-own-older">
-        {t('invite.own.older')}
-      </p>
       {/* The limit the owner accepts by handing it out (docs/mesh-projects.md, Limits) */}
       <div className="alert alert-warn" data-testid="invite-own-revoked">
         <TriangleAlert size={16} strokeWidth={1.75} aria-hidden className="alert-icon" />
         <div className="alert-body">{t('invite.own.revoked')}</div>
       </div>
+      {/* Matters only when the other device is behind: its own refusal says so too */}
+      <Collapsible className="fold" title={t('invite.own.olderTitle')}>
+        <p className="small muted" data-testid="invite-own-older">
+          {t('invite.own.older')}
+        </p>
+      </Collapsible>
       {make.isPending && <p className="small muted">{t('invite.signing')}</p>}
       {refusal && (
         <p className="people-problem tone-bad" role="alert" data-testid="invite-problem">

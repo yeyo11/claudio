@@ -132,6 +132,7 @@
       "title": "Unir tus otros dispositivos a {{name}}",
       "readyTitle": "Invitación para tus dispositivos",
       "body": "Tus otros dispositivos entran como propietario, con tu tablero y tu rol: no se añade a nadie. Abre la invitación en cada dispositivo con su propio clon del repositorio.",
+      "olderTitle": "Si tu otro dispositivo tiene un Claudio anterior",
       "older": "Tu otro dispositivo necesita esta versión de Claudio o una más reciente: una anterior no puede leer esta invitación y dice que algo inesperado ha fallado.",
       "revoked": "Un dispositivo tuyo que pierdas y revoques queda fuera en los dispositivos de todos los miembros con esta versión de Claudio o una más nueva: allí se rechaza, lo que escriba después no cuenta y no se le envía nada más. Un miembro con una versión más antigua aún le deja escribir como tú hasta que actualice. Da esta invitación solo a tus propios dispositivos.",
       "create": "Crear la invitación",
@@ -188,7 +189,9 @@
     },
     "fromExpired": "De {{owner}} · entrarías como {{role}}",
     "ownRevoke": "Si pierdes este dispositivo, revócalo desde otro: los dispositivos de todos los miembros con esta versión de Claudio o una más nueva lo dejan fuera.",
-    "ownDevices": "Es tu propio proyecto: ahora no se envía nada de esta copia. Cuando llegue el tablero desde tu otro dispositivo, cada tarea de aquí se empareja una vez con la misma de allí (mismo tipo, título y descripción). Donde las dos copias difieran, gana la que se cambió la última y los valores de la otra quedan en el historial de la tarea; se conservan los comentarios de ambas. Hasta que llegue el tablero, tus cambios en estas tareas se quedan en este dispositivo y se envían entonces."
+    "ownDevices": "Es tu propio proyecto: ahora no se envía nada de esta copia.",
+    "ownPairingTitle": "Cómo se empareja esta copia con la de tu otro dispositivo",
+    "ownPairing": "Cuando llegue el tablero desde tu otro dispositivo, cada tarea de aquí se empareja una vez con la misma de allí (mismo tipo, título y descripción). Donde las dos copias difieran, gana la que se cambió la última y los valores de la otra quedan en el historial de la tarea; se conservan los comentarios de ambas. Hasta que llegue el tablero, tus cambios en estas tareas se quedan en este dispositivo y se envían entonces."
   },
   "palette": {
     "join": "Unirse a {{name}}",

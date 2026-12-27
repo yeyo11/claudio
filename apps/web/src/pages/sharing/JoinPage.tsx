@@ -4,7 +4,7 @@ import { ChevronLeft, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Select } from '@claudio/ui/components/controls';
+import { Collapsible, Select } from '@claudio/ui/components/controls';
 import { ICON_SM, Monogram } from '@claudio/ui/components/icons';
 import { CopyButton, Empty, Field, Skeleton, usePageTitle } from '@claudio/ui/components/ui';
 import { formatNumber } from '@claudio/ui/lib/format';
@@ -224,9 +224,15 @@ function Preview({ ticket, info }: { ticket: string; info: SharedProjectTicket }
                 <p className="small muted" data-testid="join-own">
                   {t('join.ownDevices')}
                 </p>
-                <p className="small muted" data-testid="join-own-revoke">
+                <p className="small" data-testid="join-own-revoke">
                   {t('join.ownRevoke')}
                 </p>
+                {/* How the two boards meet is there for whoever wants it, not in front of the one decision */}
+                <Collapsible className="fold" title={t('join.ownPairingTitle')}>
+                  <p className="small muted" data-testid="join-own-pairing">
+                    {t('join.ownPairing')}
+                  </p>
+                </Collapsible>
               </>
             ) : mine.length > 0 ? (
               <>

@@ -35,7 +35,7 @@ import { attemptLabel, blockedBy, decisionsOn, waitingSummary, waitShownOnGraph,
 import { durationBetween, formatCost } from '@claudio/ui/lib/format';
 import { useClockTick } from '@claudio/ui/lib/motion';
 import { canRerun, dependantsOf } from '../lib/orchestration-v2';
-import { orchestrationProgress } from '../lib/orchestration-steps';
+import { doneForGraph, notMerged, orchestrationProgress } from '../lib/orchestration-steps';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { healthReason } from '../lib/server-strings';
 import { withoutKey } from '../lib/work-item-links';
@@ -106,7 +106,7 @@ const DONE = new Set(['completed', 'failed', 'skipped', 'stopped', 'interrupted'
 /** A stage's head in the graph view: its name and its tasks as a segmented bar, "1 of 3 done, 1 failed". */
 export function StageHead({ title, tasks }: { title: string; tasks: OrchestrationTaskState[] }) {
   const { t } = useTranslation('orchestration');
-  const completed = tasks.filter((t) => t.status === 'completed').length;
+  const completed = tasks.filter(doneForGraph).length;
   return (
     <div className="board-col-head">
       <h3 className="board-col-title">{title}</h3>
@@ -350,7 +350,15 @@ function shownStatus(task: OrchestrationTaskState): OrchestrationTaskState['stat
  * (it keeps its place), but nothing works: the badge says "waiting" with the clock and never spins.
  */
 function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
-  const { t } = useTranslation('components');
+  const { t } = useTranslation(['components', 'orchestration']);
+  // Its turn completed, but its branch is not in the graph's: it failed the graph, never drawn as done
+  if (notMerged(task))
+    return (
+      <span className="badge badge-bad">
+        <CircleAlert {...ICON_SM} />
+        {t('orchestration:board.badgeNotMerged')}
+      </span>
+    );
   if (task.status === 'running' && task.waiting)
     return (
       <span className="badge badge-warn">
@@ -362,7 +370,13 @@ function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
 }
 
 /** A task's state as a mark beside its name: the ring while it runs, a shape once it has an outcome. The word is in its status box. */
-function TaskMark({ status, waiting = false }: { status: OrchestrationTaskState['status']; waiting?: boolean }) {
+function TaskMark({ status, waiting = false, notMerged: left = false }: { status: OrchestrationTaskState['status']; waiting?: boolean; notMerged?: boolean }) {
+  if (left)
+    return (
+      <span className="task-mark is-bad" aria-hidden>
+        <CircleAlert size={12} strokeWidth={2.25} />
+      </span>
+    );
   if (status === 'running' && waiting)
     return (
       <span className="task-mark is-warn" aria-hidden>
@@ -388,6 +402,39 @@ function TaskWaitLine({ wait }: { wait: LimitWait }) {
  * The one line that says where a task stands, in words: what a running worker is doing (its
  * command, in mono), how a finished one ended, what a blocked one waits for.
  */
+/**
+ * Why a task's work is not in, said once, in its outcome's box: the hooks refused Claudio's commit, or
+ * the integration left its branch out. The paths are said in the page's words; what the hooks or git
+ * said is their own output, quoted as a literal.
+ */
+function AttentionBox({ task }: { task: OrchestrationTaskState }) {
+  const { t } = useTranslation('orchestration');
+  const attention = task.attention;
+  if (!attention) return null;
+  const paths = attention.kind === 'merge-conflict' ? (attention.paths ?? []) : [];
+  return (
+    <div className="task-box is-bad" role="status">
+      <CircleAlert {...ICON_SM} />
+      <div className="task-box-text">
+        <span className="strong">{t(attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>
+        {paths.length > 0 ? (
+          <span className="task-attention-detail">
+            {t('board.attentionPaths', { count: paths.length })}{' '}
+            {paths.map((path, i) => (
+              <span key={path}>
+                {i > 0 && ', '}
+                <code className="mono break">{path}</code>
+              </span>
+            ))}
+          </span>
+        ) : (
+          <code className="mono break task-attention-detail">{attention.message}</code>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TaskStatusBox({ orch, task }: { orch: Orchestration; task: OrchestrationTaskState }) {
   const { t } = useTranslation(['orchestration', 'primitives', 'components', 'mesh']);
   const attempt = attemptLabel(orch, task);
@@ -417,6 +464,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
         </div>
       );
     case 'completed':
+      if (notMerged(task)) return <AttentionBox task={task} />;
       return (
         <div className="task-box is-ok">
           <CircleCheck {...ICON_SM} />
@@ -424,6 +472,7 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
         </div>
       );
     case 'failed':
+      if (task.attention) return <AttentionBox task={task} />;
       return (
         <div className="task-box is-bad">
           <CircleAlert {...ICON_SM} />
@@ -497,16 +546,6 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
         <div className="alert alert-bad small">
           <CircleAlert className="alert-icon" {...ICON_SM} />
           <div className="alert-body">{task.error}</div>
-        </div>
-      )}
-      {/* Its turn ended, but its work is not in: the hooks refused Claudio's commit, or its branch did not merge */}
-      {task.attention && (
-        <div className="alert alert-warn small" role="status">
-          <CircleAlert className="alert-icon" {...ICON_SM} />
-          <div className="alert-body">
-            <span className="strong">{t(task.attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>{' '}
-            <span className="break">{task.attention.message}</span>
-          </div>
         </div>
       )}
       {placedElsewhere(task) && <PlacementWhy placement={task.placement} />}
@@ -584,7 +623,7 @@ export function TaskCard({
     // Keyed on status so a task visibly settles into its new state when it changes
     <motion.article
       key={task.status}
-      className={`board-task status-${shown}`}
+      className={`board-task status-${shown}${notMerged(task) ? ' is-not-merged' : ''}`}
       aria-labelledby={titleId}
       initial={reduced ? false : { opacity: 0.4, scale: 0.98 }}
       // Fading a skipped task would drop its muted text below the contrast the badge needs
@@ -631,8 +670,8 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
   let text = t('board.box.pending');
   switch (task.status) {
     case 'completed':
-      tone = 'ok';
-      text = attempt ?? t('board.box.completed');
+      tone = notMerged(task) ? 'bad' : 'ok';
+      text = notMerged(task) ? t('board.badgeNotMerged') : (attempt ?? t('board.box.completed'));
       break;
     case 'failed':
       tone = 'bad';
@@ -701,7 +740,7 @@ export function TaskRow({
     <li className="task-row-item">
       <article className={`task-row status-${shown} ${live} ${summary ? 'is-summary' : ''}`.replace(/\s+/g, ' ').trim()} aria-labelledby={titleId}>
         <div className="task-row-head">
-          <TaskMark status={task.status} waiting={Boolean(task.waiting)} />
+          <TaskMark status={task.status} waiting={Boolean(task.waiting)} notMerged={notMerged(task)} />
           {summary ? (
             <div className="task-row-title">
               <TaskName task={task} id={titleId} className="task-row-name" level="h3" />

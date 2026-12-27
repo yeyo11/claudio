@@ -157,6 +157,11 @@
   --task-tone: var(--ok);
 }
 
+/* Its turn completed, but its branch is not in the graph's: it failed the graph, never ok */
+.board-task.status-completed.is-not-merged {
+  --task-tone: var(--bad);
+}
+
 .board-task.status-failed {
   --task-tone: var(--bad);
 }
@@ -1051,9 +1056,30 @@
 }
 
 .task-name-btn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 24px;
   font: inherit;
   color: inherit;
   text-align: left;
+}
+
+/* A link in a line of facts: its text alone is shorter than a target */
+.integration-chat-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+@media (max-width: 768px) {
+  .task-name-btn,
+  .integration-chat-link {
+    min-height: var(--touch);
+  }
+  .task-name-btn {
+    min-width: var(--touch);
+  }
 }
 
 .task-row-facts {
@@ -1217,6 +1243,12 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+/* What the hooks or git said, or the paths of a conflict, under the reason in a task's box */
+.task-attention-detail {
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .task-box-detail {
