@@ -579,8 +579,9 @@ test("another agent's message to a finished worker changes neither the task nor 
   assert.equal(result.startedBy, 'agent');
   await new Promise((r) => setTimeout(r, 300));
   const after = orchestrator.get(started.id);
-  const { costUsd: taskCostAfter, ...taskAfter } = structuredClone(after?.tasks.find((t) => t.id === 'one') as OrchestrationTaskState);
+  const { costUsd: taskCostAfter, agentTurnsAfterResult, ...taskAfter } = structuredClone(after?.tasks.find((t) => t.id === 'one') as OrchestrationTaskState);
   assert.deepEqual(structuredClone({ task: taskAfter, integration: after?.integration, status: after?.status }), before);
+  assert.equal(agentTurnsAfterResult, 1, 'the turn is remembered as not the task\'s');
   // L5 of the 2026-12-27 review: the person pays for that turn either way, so the graph counts it
   assert.ok(Math.abs(taskCostAfter - result.costUsd) < 1e-9, 'the task\'s cost is its chat\'s');
   assert.ok(Math.abs((after?.costUsd ?? 0) - (graphCost + result.costUsd - taskCost)) < 1e-9, 'the graph counts the turn\'s cost');

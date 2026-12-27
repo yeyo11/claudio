@@ -348,7 +348,7 @@ function integrationFailsGraph(orch: Orchestration): string | null {
 
 /**
  * How 0.26.1 and the earlier builds of this branch said, on a task they recorded completed, that its own
- * work could not be committed: the integration commits that work, or leaves the task out
+ * work could not be committed: cleared once the integration commits that work
  */
 const OWN_WORK_UNCOMMITTED = 'the work was left uncommitted';
 
@@ -2986,6 +2986,8 @@ ${quoted}
     task.status = 'completed';
     task.result = result.result;
     task.error = null;
+    // Everything in the worktree is committed as this result's work now
+    delete task.agentTurnsAfterResult;
     if (task.attention?.kind === 'commit-refused' || task.attention?.kind === 'uncommitted') task.attention = null;
   }
 
@@ -3019,8 +3021,9 @@ ${quoted}
     if (!orch || !task || task.status === 'running') return;
     if (result.startedBy === 'agent') {
       // The person pays for that turn either way: the graph's cost and its ceiling count it (L5 of the
-      // 2026-12-27 review), and nothing else of the task moves
+      // 2026-12-27 review), and nothing else of the task moves. What it wrote is not the task's (M5)
       this.charge(orch, task, result);
+      task.agentTurnsAfterResult = (task.agentTurnsAfterResult ?? 0) + 1;
       return this.persist();
     }
     // A branch given up stays given up, whatever the chat does; only its cost is still owed. So does a
@@ -3144,17 +3147,18 @@ ${quoted}
         if (!task.worktree || !existsSync(task.worktree)) continue;
         const loose = (await uncommittedFilesAsync(task.worktree).catch(() => [])).map((f) => f.path);
         if (loose.length === 0) continue;
-        if (!task.error?.startsWith(OWN_WORK_UNCOMMITTED)) {
-          // A completed task's own work was committed when its result was recorded: what its worktree holds
-          // now came after, from a turn that was not the task's (another agent's message, M5). Not its work
+        if (task.agentTurnsAfterResult) {
+          // A turn another agent's message started ran in its chat after its result: what the worktree holds
+          // is not the task's work, and is never committed as such (M5 of the 2026-12-27 review)
           task.attention = {
             kind: 'uncommitted',
-            message: `changes made in its worktree after its result are left uncommitted in ${task.worktree}, outside the integration: ${loose.join(', ')}`,
+            message: `changes made in its worktree after its result, by a turn another agent's message started, are left uncommitted in ${task.worktree}, outside the integration: ${loose.join(', ')}`,
           };
           continue;
         }
-        // Recorded completed by 0.26.1 or an earlier build of this branch with its own work left loose
-        // (`task.error`): committed now, and left out of the merge if it still cannot be
+        // Its own work left loose: graphs from before tasks were committed on completion, and a task 0.26.1
+        // or an earlier build recorded completed when its commit failed (`task.error`). Committed now, and
+        // left out of the merge if it still cannot be, never merged with its branch empty
         const commit = await this.commitTaskAsync(orch, task);
         if (commit.refused !== null) {
           task.attention = { kind: 'commit-refused', message: commit.refused };
@@ -3162,7 +3166,7 @@ ${quoted}
         } else if (commit.problem !== null) {
           task.attention = { kind: 'uncommitted', message: commit.problem };
           uncommitted.set(task.id, `its work could not be committed: ${commit.problem}`);
-        } else task.error = null;
+        } else if (task.error?.startsWith(OWN_WORK_UNCOMMITTED)) task.error = null;
       }
       await addWorktreeAsync(root, path, branch, orch.baseCommit ?? 'HEAD');
       if (await mergeInProgressAsync(path)) await abortMergeAsync(path); // a previous attempt stopped half way

@@ -4856,6 +4856,12 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   placement?: OrchestrationTaskPlacement | null;
   /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
   previousPlacements?: OrchestrationTaskPlacement[];
+  /**
+   * Turns another agent's message started in the task's chat since its last recorded result: what its
+   * worktree holds since is not the task's work, and the integration never commits it as such. Absent
+   * (graphs stored before, and most tasks) is none
+   */
+  agentTurnsAfterResult?: number;
 }
 
 /**

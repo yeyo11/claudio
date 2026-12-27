@@ -317,8 +317,9 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   reads `worker-between-turns` for waking, so such a message waits in its inbox
   ([mesh-coordination.md](mesh-coordination.md)). A finished worker's turn of that kind changes nothing
   of the task but the graph's cost, which counts it (the person pays for it either way); what it wrote
-  is never committed as the task's work: a later integration leaves it uncommitted and marks the task
-  `attention: { kind: 'uncommitted' }` naming the files.
+  is never committed as the task's work: the task counts it (`agentTurnsAfterResult`, cleared by its next
+  recorded result), and a later integration leaves what its worktree holds uncommitted and marks the
+  task `attention: { kind: 'uncommitted' }` naming the files.
 - **A stale result never completes a resumed task.** Recording a result waits for the commit's hooks
   (up to ten minutes). A stop and a resume meanwhile start a new attempt: that attempt waits for the
   commit before its process writes in the worktree, and the old result, no longer its attempt's, is
@@ -327,9 +328,10 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   (a lock left by a killed worker, an unfinished merge with conflicts, a signing key, a full disk)
   fails the task with `attention: { kind: 'uncommitted', message }` and git's words, as a refusal does,
   and is never reported as the hooks' (the owner's ruling on H3 and L1): a failed `git commit` reads as
-  the hooks' only when a commit hook is installed and git itself did not say `fatal:`. A task that 0.26.1
-  or an earlier build recorded completed with its own work loose (`task.error` "the work was left
-  uncommitted: …") has that work committed by the next integration, or is left out of the merge.
+  the hooks' only when a commit hook is installed and git itself did not say `fatal:`. A completed task
+  whose own work is still loose (a graph from before tasks were committed on completion, or one 0.26.1
+  or an earlier build recorded completed with `task.error` "the work was left uncommitted: …") has that
+  work committed by the next integration, or is left out of the merge, never merged with its branch empty.
 - **Claudio's commits pass the repository's hooks.** The commit of what a worker left uncommitted,
   the integration's merges and the fixers' commits run the repository's `pre-commit`,
   `commit-msg` and `pre-merge-commit` hooks, never `--no-verify`. A refusal is not bypassed: the
