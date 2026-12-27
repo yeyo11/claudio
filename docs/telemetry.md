@@ -61,6 +61,8 @@ copied into an empty object, so anything not listed is absent.
   else as `<external>`, with function names, line and column. No local variables, no source lines.
 - The route as its template (`GET /api/chats/:id`), never an address, and a product area (`chats`,
   `terminal`, `harnesses`…).
+- On a page error that a browser translator or an extension usually causes, whether the page had been
+  translated: a yes or no, never the language or the words.
 - Up to 30 of the last warning and error log lines and, from a screen, the route patterns you
   navigated through. The lines go through the same rules as the message.
 - A **random installation id**, on error reports only. It is not your name, your email or any id of

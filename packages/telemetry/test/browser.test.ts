@@ -116,3 +116,65 @@ test('a user agent gives only names from the closed lists and major versions', (
   assert.deepEqual(browserContexts('Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 Version/19.1 Mobile/15E148 Safari/604.1'), { os: { name: 'iOS' }, runtime: { name: 'Safari', version: '19' } });
   assert.deepEqual(browserContexts('somebody-of-its-own'), {});
 });
+
+// CLAUDIO-2: Chrome's translator wraps React's text nodes in <font>, and the next commit's removeChild
+// throws from react-dom alone. In the page every frame is the one bundle, so its shape and what the
+// translator leaves on the page are what tell it from a bug of Claudio's; the event is still sent.
+async function sentFor(error: unknown, translated: boolean): Promise<Record<string, any>> {
+  sent.length = 0;
+  startBrowserTelemetry({ ...config, translated: () => translated }).captureException(error);
+  await until(() => sent.length === 1);
+  return (lines(sent[0] ?? '') as [unknown, unknown, Record<string, any>])[2];
+}
+const withStack = (error: Error): Error => {
+  error.stack = `${error.name}: ${error.message}\n    at bu (${ORIGIN}/assets/index-BIktR4ag.js:8:4100)\n    at xu (${ORIGIN}/assets/index-BIktR4ag.js:8:3900)`;
+  return error;
+};
+const notFound = (method: string) =>
+  withStack(new DOMException(`Failed to execute '${method}' on 'Node': The node to be removed is not a child of this node.`, 'NotFoundError') as unknown as Error);
+
+test('a removeChild NotFoundError on a translated page is tagged as the translator, and still sent', async () => {
+  const event = await sentFor(notFound('removeChild'), true);
+  assert.equal(event.tags.dom_conflict, 'translator');
+  assert.equal(event.exception.values.at(-1).type, 'NotFoundError');
+});
+
+test('an insertBefore NotFoundError with no translator seen is tagged as a foreign change of unknown origin', async () => {
+  const event = await sentFor(notFound('insertBefore'), false);
+  assert.equal(event.tags.dom_conflict, 'unknown');
+});
+
+test('any other error carries no such tag, translated page or not', async () => {
+  assert.equal((await sentFor(withStack(new TypeError("Cannot read properties of undefined (reading 'removeChild')")), true)).tags.dom_conflict, undefined);
+  assert.equal((await sentFor(withStack(new DOMException('The object can not be found here.', 'NotFoundError') as unknown as Error), true)).tags.dom_conflict, undefined);
+});
+
+test("the server's rebuild keeps the tag's closed values and drops any other", () => {
+  const rebuild = createRebuilder({ facts: NO_FACTS, identity: { component: 'web' } });
+  const tagged = (value: unknown) => rebuild({ exception: { values: [{ type: 'Error', value: 'x' }] }, tags: { dom_conflict: value } })?.tags;
+  assert.equal(tagged('translator')?.dom_conflict, 'translator');
+  assert.equal(tagged('unknown')?.dom_conflict, 'unknown');
+  assert.equal(tagged('quillberg')?.dom_conflict, undefined);
+});
+
+test("without a check of its own, a page is translated when Chrome's translator marked <html> or put a <font> in it", async () => {
+  const page = (className: string, font: boolean) => ({ documentElement: { className }, querySelector: (selector: string) => (selector === 'font' && font ? {} : null) });
+  const global = globalThis as { document?: unknown };
+  const conflict = async (): Promise<unknown> => {
+    sent.length = 0;
+    startBrowserTelemetry(config).captureException(notFound('removeChild'));
+    await until(() => sent.length === 1);
+    return (lines(sent[0] ?? '') as [unknown, unknown, Record<string, any>])[2].tags.dom_conflict;
+  };
+  try {
+    global.document = page('translated-ltr', false);
+    assert.equal(await conflict(), 'translator');
+    global.document = page('', true);
+    assert.equal(await conflict(), 'translator');
+    global.document = page('dark', false);
+    assert.equal(await conflict(), 'unknown');
+  } finally {
+    delete global.document;
+  }
+  assert.equal(await conflict(), 'unknown');
+});

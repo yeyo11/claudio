@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - plan
     - study
@@ -174,6 +174,7 @@ A deny-list filter on Sentry's event leaves every field nobody thought of. Inste
 | `tags.route` | The Fastify route template (`GET /chats/:id`) or the React Router pattern, and only one that is in the source: a visited path has the same shape. Never a URL |
 | `tags.area` | A closed enum (`chats`, `orchestrations`, `flow`, `harnesses`, `terminal`, `mesh`, `updates`, `accounts`…) |
 | `tags.status` | HTTP status, when there is one |
+| `tags.dom_conflict` | On a page's `NotFoundError` from `removeChild` or `insertBefore`, the shape React throws when something else replaced the nodes it owns: `translator` when Chrome's translator marked the page (a `translated-ltr`/`-rtl` class on `<html>`, or a `<font>` in it), else `unknown`. A tag and not a drop, because a bug of Claudio's can take the same shape (CLAUDIO-2) |
 | `breadcrumbs[]` | At most 30: log lines from the ring buffer and navigations as route templates, each through the scrubber; `level`, `category` from an enum, `timestamp` |
 | `sdk` | A constant: `{ name: 'claudio', version: '1', settings: { infer_ip: 'never' } }`. Without it Sentry's Relay fills a JavaScript event's `user.ip_address` from the connection it came over |
 | `fingerprint` | Type + code + top in-app frame, computed and never copied. In a web chunk the frame is the file without its hash, because hashes and minified names change in every build |
