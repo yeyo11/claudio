@@ -138,6 +138,8 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
         `${label}: the node says the hooks refused Claudio's commit (${text})`,
       );
       check(text.includes(HOOK_WORDS), `${label}: with the hook's own words`);
+      const said = await page.eval(`return document.querySelector('main .board-task').textContent.split(${JSON.stringify(HOOK_WORDS)}).length - 1`);
+      check(said === 1, `${label}: the refusal is said once in the node, not again in the failed box (${said})`);
       if (label.startsWith('en dark 1280')) {
         await scan('the hooks notice');
         await page.shot('notices-commit-refused');
@@ -164,6 +166,10 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
         `${label}: the task left out says its branch was not merged (${node})`,
       );
       check(node.includes('conflict.txt'), `${label}: naming the conflicting file`);
+      check(
+        await page.eval(`return [...document.querySelectorAll('main .board-task.is-not-merged')].length === 1 && !document.querySelector('main .board-task.is-not-merged .badge-ok')`),
+        `${label}: the task left out is drawn warn, never done in ok`,
+      );
       if (label.startsWith('en dark 1280')) {
         await scan('the integration notice');
         await page.shot('notices-merge-conflict');

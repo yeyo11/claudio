@@ -341,6 +341,11 @@ function TaskCost({ task }: { task: OrchestrationTaskState }) {
 }
 
 /** The status a task is drawn in: one waiting for a reset keeps its place but looks like the held ones (warn), not like live work. */
+/** A task whose turn completed but whose branch the integration left out: not done for the graph */
+function notMerged(task: OrchestrationTaskState): boolean {
+  return task.status === 'completed' && task.attention?.kind === 'merge-conflict';
+}
+
 function shownStatus(task: OrchestrationTaskState): OrchestrationTaskState['status'] {
   return task.status === 'running' && task.waiting ? 'blocked' : task.status;
 }
@@ -350,7 +355,15 @@ function shownStatus(task: OrchestrationTaskState): OrchestrationTaskState['stat
  * (it keeps its place), but nothing works: the badge says "waiting" with the clock and never spins.
  */
 function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
-  const { t } = useTranslation('components');
+  const { t } = useTranslation(['components', 'orchestration']);
+  // Its turn completed, but its branch is not in the graph's: never drawn as done in ok
+  if (notMerged(task))
+    return (
+      <span className="badge badge-warn">
+        <CircleAlert {...ICON_SM} />
+        {t('orchestration:board.badgeNotMerged')}
+      </span>
+    );
   if (task.status === 'running' && task.waiting)
     return (
       <span className="badge badge-warn">
@@ -362,7 +375,13 @@ function TaskStatusBadge({ task }: { task: OrchestrationTaskState }) {
 }
 
 /** A task's state as a mark beside its name: the ring while it runs, a shape once it has an outcome. The word is in its status box. */
-function TaskMark({ status, waiting = false }: { status: OrchestrationTaskState['status']; waiting?: boolean }) {
+function TaskMark({ status, waiting = false, notMerged: left = false }: { status: OrchestrationTaskState['status']; waiting?: boolean; notMerged?: boolean }) {
+  if (left)
+    return (
+      <span className="task-mark is-warn" aria-hidden>
+        <CircleAlert size={12} strokeWidth={2.25} />
+      </span>
+    );
   if (status === 'running' && waiting)
     return (
       <span className="task-mark is-warn" aria-hidden>
@@ -417,6 +436,13 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
         </div>
       );
     case 'completed':
+      if (notMerged(task))
+        return (
+          <div className="task-box is-warn">
+            <CircleAlert {...ICON_SM} />
+            <span>{t('board.box.notMerged')}</span>
+          </div>
+        );
       return (
         <div className="task-box is-ok">
           <CircleCheck {...ICON_SM} />
@@ -429,7 +455,8 @@ function TaskStatusBox({ orch, task }: { orch: Orchestration; task: Orchestratio
           <CircleAlert {...ICON_SM} />
           <div className="task-box-text">
             <span className="strong">{attempt ?? t('board.box.failed')}</span>
-            {task.error && <span className="task-box-detail">{task.error}</span>}
+            {/* A refused commit is said once, whole, by the attention notice below */}
+            {task.error && task.attention?.kind !== 'commit-refused' && <span className="task-box-detail">{task.error}</span>}
           </div>
         </div>
       );
@@ -503,9 +530,22 @@ function TaskBody({ orch, task, inspected, onInspect }: { orch: Orchestration; t
       {task.attention && (
         <div className="alert alert-warn small" role="status">
           <CircleAlert className="alert-icon" {...ICON_SM} />
-          <div className="alert-body">
-            <span className="strong">{t(task.attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>{' '}
-            <span className="break">{task.attention.message}</span>
+          <div className="alert-body stack-tight">
+            <span className="strong">{t(task.attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>
+            {/* The paths in a conflict are said in the page's words; what the hooks or git said is their own output, quoted as a literal */}
+            {task.attention.kind === 'merge-conflict' && (task.attention.paths?.length ?? 0) > 0 ? (
+              <span>
+                {t('board.attentionPaths', { count: task.attention.paths?.length ?? 0 })}{' '}
+                {task.attention.paths?.map((path, i) => (
+                  <span key={path}>
+                    {i > 0 && ', '}
+                    <code className="mono break">{path}</code>
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <code className="mono break task-attention-output">{task.attention.message}</code>
+            )}
           </div>
         </div>
       )}
@@ -584,7 +624,7 @@ export function TaskCard({
     // Keyed on status so a task visibly settles into its new state when it changes
     <motion.article
       key={task.status}
-      className={`board-task status-${shown}`}
+      className={`board-task status-${shown}${notMerged(task) ? ' is-not-merged' : ''}`}
       aria-labelledby={titleId}
       initial={reduced ? false : { opacity: 0.4, scale: 0.98 }}
       // Fading a skipped task would drop its muted text below the contrast the badge needs
@@ -631,8 +671,8 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
   let text = t('board.box.pending');
   switch (task.status) {
     case 'completed':
-      tone = 'ok';
-      text = attempt ?? t('board.box.completed');
+      tone = notMerged(task) ? 'warn' : 'ok';
+      text = notMerged(task) ? t('board.box.notMerged') : (attempt ?? t('board.box.completed'));
       break;
     case 'failed':
       tone = 'bad';
@@ -701,7 +741,7 @@ export function TaskRow({
     <li className="task-row-item">
       <article className={`task-row status-${shown} ${live} ${summary ? 'is-summary' : ''}`.replace(/\s+/g, ' ').trim()} aria-labelledby={titleId}>
         <div className="task-row-head">
-          <TaskMark status={task.status} waiting={Boolean(task.waiting)} />
+          <TaskMark status={task.status} waiting={Boolean(task.waiting)} notMerged={notMerged(task)} />
           {summary ? (
             <div className="task-row-title">
               <TaskName task={task} id={titleId} className="task-row-name" level="h3" />

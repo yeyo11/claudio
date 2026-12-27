@@ -176,7 +176,11 @@ function IntegrationCard({ orch }: { orch: Orchestration }) {
             </span>
             {integration.commit && <span className="mono">{integration.commit.slice(0, 8)}</span>}
             <span>{t('config:detail.merged', { merged: integration.merged.length, count: branches })}</span>
-            {integration.integratorRunId && <Link to={`/chats/${integration.integratorRunId}`}>{t('integratorChat')}</Link>}
+            {integration.integratorRunId && (
+              <Link to={`/chats/${integration.integratorRunId}`} className="integration-chat-link">
+                {t('integratorChat')}
+              </Link>
+            )}
           </div>
           {pr && (
             <div className="meta">
