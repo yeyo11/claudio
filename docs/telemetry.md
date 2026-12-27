@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - telemetry
     - privacy
@@ -68,7 +68,9 @@ copied into an empty object, so anything not listed is absent.
 
 Processes report when: a request fails with a server error; the server, a page, the desktop shell or
 the MCP server hits an unhandled error; the server, the desktop's server, the terminal host or the
-mesh daemon ends when nobody asked it to (a mesh daemon's panic with its source file and line); a
+mesh daemon ends when nobody asked it to (a mesh daemon's panic with its source file and line, and
+one killed for not answering with how many of its threads were running, waiting on a futex or in
+disk wait); a
 server cannot start; or an update is rolled back.
 
 ## What is never sent

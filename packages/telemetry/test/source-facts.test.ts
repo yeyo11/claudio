@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { sourceFactsPlugin } from '../scripts/source-facts.mjs';
-import { HOLE, type SourceFacts } from '../src/index.ts';
+import { createScrubber, HOLE, type SourceFacts } from '../src/index.ts';
 import { SOURCE_FACTS } from '../src/source-facts.ts';
 import { sourceFacts } from './facts.ts';
 
@@ -30,6 +30,15 @@ test("the facts hold Claudio's messages, codes, error classes and routes, with a
   for (const route of ['GET /chats/:id', '/orchestration/:id/tasks/:taskId/changes']) assert.ok(facts.routes.includes(route), route);
   // A source tree that moved would leave an empty list, which hides every message and fails nothing else
   assert.ok(facts.templates.length > 2000, String(facts.templates.length));
+});
+
+test("a mesh daemon's thread counts, read before it is killed for not answering, reach a report as they were written", async () => {
+  const facts = await sourceFacts();
+  const scrub = createScrubber({ facts });
+  // CLAUDIO-3: what the daemon's threads waited on is what names the freeze; counts only, so nothing is hidden
+  for (const line of ['threads before the kill: 18 in all, 0 running, 17 waiting on a futex, 0 in disk wait, 1 other', 'claudio-mesh: threads before the kill: 6 in all, 1 running, 2 waiting on a futex, 3 in disk wait, 0 other']) {
+    assert.equal(scrub(line), line);
+  }
 });
 
 test('a run from source knows nothing, so an event it made would say nothing', () => {
