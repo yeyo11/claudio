@@ -47,7 +47,11 @@ export class ReloadOffers {
 
   constructor(private readonly build: string) {}
 
+  /** What the banner shows: nothing while a page that is itself the offer holds it back */
   current = (): ReloadOffer | null => (this.pages > 0 ? null : this.offer);
+
+  /** The offer whether or not the banner is held: what the page holding it reads to say why */
+  standing = (): ReloadOffer | null => this.offer;
 
   /**
    * A page that is itself the offer (a route whose code is gone) holds the banner back while it
@@ -153,6 +157,15 @@ export function useReloadOffer(): ReloadOffer | null {
   const offer = useSyncExternalStore(offers.subscribe, offers.current, offers.current);
   // A server that cannot be reached has its own screen, and a reload would only fail the same way:
   // the offer is kept, and comes back if the server answers with another version
+  return useUnreachable() ? null : offer;
+}
+
+/**
+ * The offer as a piece whose code would not load reads it, the stale page included: that page holds
+ * the banner back on mount, and through `useReloadOffer` it would then never see the 404 that raised it
+ */
+export function useStandingReloadOffer(): ReloadOffer | null {
+  const offer = useSyncExternalStore(offers.subscribe, offers.standing, offers.standing);
   return useUnreachable() ? null : offer;
 }
 

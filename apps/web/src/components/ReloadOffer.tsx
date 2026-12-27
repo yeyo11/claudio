@@ -2,7 +2,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { reachability, type Reachability } from '../lib/reachability';
-import { dismissReloadOffer, holdReloadBanner, noticeStaleChunk, reloadApp, useReloadOffer } from '../lib/reload';
+import { dismissReloadOffer, holdReloadBanner, noticeStaleChunk, reloadApp, useReloadOffer, useStandingReloadOffer } from '../lib/reload';
 import { CHUNK_RETRY_MS, lazyChunk, loadChunk, type ChunkPolicy } from '@claudio/ui/lib/chunks';
 import { ICON, ICON_SM } from '@claudio/ui/components/icons';
 import { Empty } from '@claudio/ui/components/ui';
@@ -59,7 +59,7 @@ export function ReloadBanner() {
  */
 export function useChunkFailedHint(): string {
   const { t } = useTranslation('shell');
-  return useReloadOffer() ? t('reload.stalePageHint') : t('reload.chunkFailedHint');
+  return useStandingReloadOffer() ? t('reload.stalePageHint') : t('reload.chunkFailedHint');
 }
 
 /**
@@ -69,7 +69,7 @@ export function useChunkFailedHint(): string {
  */
 export function StalePage() {
   const { t } = useTranslation('shell');
-  const offer = useReloadOffer();
+  const offer = useStandingReloadOffer();
   const hint = useChunkFailedHint();
   const title = offer ? t('reload.stalePage') : t('reload.pageFailed');
   // This page is the offer: the banner would put the same gradient Reload on the screen twice

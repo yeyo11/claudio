@@ -45,7 +45,7 @@ async function probesAnswered(page, heads, files) {
   return asked;
 }
 
-export default async ({ page, api, check }) => {
+export default async ({ page, api, check, dirs }) => {
   // The build and the server come from the same release: nothing to offer
   const controller = new AbortController();
   const res = await fetch(`${api.baseUrl}/api/events`, { signal: controller.signal });
@@ -139,8 +139,13 @@ export default async ({ page, api, check }) => {
     await page.press('Escape');
     await page.waitFor(`return !document.querySelector('[data-testid=notif-panel-gone]')`, { label: "the bell's failed panel closed" });
     check(await page.eval(`return document.activeElement?.classList.contains('bell') ?? false`), 'Escape hands focus back to the bell, as the working panel does');
-    // The composer's options, a new document so their chunk was never loaded: a line says the defaults apply
-    await page.goto('/chats/new', 1500);
+    // A chat's composer options, a new document so their chunk was never loaded: a line says the
+    // defaults apply. They open from the status line under a chat's composer (/chats/new has options of
+    // its own, in its bundle)
+    const chat = await api.post('/chats', { prompt: 'Read the README', cwd: dirs.workspaceDir });
+    check(chat.status === 201, `a chat to open the options of: ${JSON.stringify(chat.body)}`);
+    await page.goto(`/chats/${chat.body.id}`, 1500);
+    await page.click('.composer-status', undefined, 600);
     const options = await page.waitFor(`return document.querySelector('[data-testid=options-gone]')?.innerText ?? ''`, { label: "the composer options' line" });
     check(options.includes('The chat options did not load, so the defaults apply.'), `the options that did not load say so: ${options}`);
   } finally {

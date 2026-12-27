@@ -134,6 +134,20 @@ test('a page that is itself the offer holds the banner back while it shows, and 
   assert.equal(told, 5);
 });
 
+test('the page that holds the banner back still reads the offer, to say the server was updated', () => {
+  const offers = new ReloadOffers('0.17.1');
+  assert.equal(offers.standing(), null, 'no offer, nothing to say');
+  offers.staleChunk();
+  // The stale page holds the banner on mount and then reads the offer: hidden from it too, its title
+  // fell back to "did not load" though the file had answered 404
+  const release = offers.holdBanner();
+  assert.equal(offers.current(), null, 'the banner steps aside');
+  assert.deepEqual(offers.standing(), { reason: 'stale' }, 'but the page that holds it still knows why');
+  release();
+  offers.dismiss();
+  assert.equal(offers.standing(), null, 'and a dismissed offer is gone for it too');
+});
+
 // ---------- the reload ----------
 
 class FakeWorkers implements WorkerContainer {
