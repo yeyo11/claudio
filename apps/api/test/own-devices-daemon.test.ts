@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/core';
 import type { ClaudioEvent, JoinSharedProjectResult, MeshEnrolStarted, MeshEnrolRequest, MeshStatus, Project, SharedProject, SharedProjectInvite, SharedProjectTicket, SharedProjectView, WorkItem } from '@claudio/shared';
 import { buildApp } from '../src/app.ts';
+import type { MeshProjectMember } from '../../../packages/core/src/mesh/protocol.ts';
 import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.ts';
 
 /*
@@ -24,6 +25,7 @@ import { confirmEverySignature } from '../../../packages/core/test/mesh-confirm.
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
+const FAKE_SHARED = new URL('../../../packages/core/test/fixtures/fake-mesh-shared.mjs', import.meta.url).href;
 const BUILD_TIMEOUT_MS = 12 * 60_000;
 
 function daemonBinary(): { bin: string } | { skip: string } {
@@ -57,6 +59,7 @@ async function until<T>(what: string, probe: () => Promise<T | null | undefined 
 }
 
 interface Wrapper {
+  core: Core;
   send: (method: string, url: string, body?: unknown) => Promise<{ status: number; body: unknown; text: string }>;
   get: <T>(url: string) => Promise<T>;
 }
@@ -100,7 +103,7 @@ async function wrapper(name: string, bin: string): Promise<Wrapper> {
     return res.body as T;
   };
   await until(`${name}'s mesh running`, async () => (await get<MeshStatus>('/api/me')).availability === 'running');
-  return { send, get };
+  return { core, send, get };
 }
 
 /** A checkout of the repository, imported as a project, with the board each device has */
@@ -114,6 +117,26 @@ async function board(w: Wrapper, name: string, remote: string, titles: string[])
   return project;
 }
 
+/** One person on two devices: `first` creates them, `second` is enrolled by the code it shows, typed on the first */
+async function twoDevices(first: string, second: string, bin: string): Promise<{ a: Wrapper; b: Wrapper; person: string; bDevice: string }> {
+  const a = await wrapper(first, bin);
+  assert.equal((await a.send('POST', '/api/me', { personName: 'Jose', deviceName: first })).status, 201);
+  const person = (await a.get<MeshStatus>('/api/me')).identity?.person;
+  assert.ok(person);
+  const qr = await until(`${first} to show its QR payload`, async () => (await a.get<MeshStatus>('/api/me')).identity?.qr);
+  const b = await wrapper(second, bin);
+  assert.equal((await a.send('POST', '/api/devices/enrol/open', {})).status, 200);
+  const start = await b.send('POST', '/api/devices/enrol/start', { qr, deviceName: second });
+  assert.equal(start.status, 200, start.text);
+  const started = start.body as MeshEnrolStarted;
+  await until(`the request on ${first}`, async () => (await a.get<MeshEnrolRequest[]>('/api/devices/enrol/pending')).some((r) => r.device === started.deviceId));
+  const approved = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: started.code });
+  assert.equal(approved.status, 200, approved.text);
+  await until(`${second} enrolled`, async () => (await b.get<MeshStatus>('/api/me')).identity?.state === 'enrolled');
+  assert.equal((await b.get<MeshStatus>('/api/me')).identity?.person, person, 'one person, two devices');
+  return { a, b, person, bDevice: started.deviceId };
+}
+
 const code = (body: unknown): string | undefined => (body as { code?: string } | null)?.code;
 const titles = (items: WorkItem[]): string[] => items.map((i) => i.title).sort();
 
@@ -124,22 +147,7 @@ test("the owner's second device joins the owner's shared project with the owner'
     assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
   }
 
-  // ---- A creates the person; B is enrolled by the code it shows, typed on A
-  const a = await wrapper('A', found.bin);
-  assert.equal((await a.send('POST', '/api/me', { personName: 'Jose', deviceName: 'A' })).status, 201);
-  const person = (await a.get<MeshStatus>('/api/me')).identity?.person;
-  assert.ok(person);
-  const qr = await until('A to show its QR payload', async () => (await a.get<MeshStatus>('/api/me')).identity?.qr);
-  const b = await wrapper('B', found.bin);
-  assert.equal((await a.send('POST', '/api/devices/enrol/open', {})).status, 200);
-  const start = await b.send('POST', '/api/devices/enrol/start', { qr, deviceName: 'B' });
-  assert.equal(start.status, 200, start.text);
-  const started = start.body as MeshEnrolStarted;
-  await until('the request on A', async () => (await a.get<MeshEnrolRequest[]>('/api/devices/enrol/pending')).some((r) => r.device === started.deviceId));
-  const approved = await a.send('POST', '/api/devices/enrol/approve', { device: started.deviceId, code: started.code });
-  assert.equal(approved.status, 200, approved.text);
-  await until('B enrolled', async () => (await b.get<MeshStatus>('/api/me')).identity?.state === 'enrolled');
-  assert.equal((await b.get<MeshStatus>('/api/me')).identity?.person, person, 'one person, two devices');
+  const { a, b, person } = await twoDevices('A', 'B', found.bin);
 
   // ---- Both checkouts hold the same board; B has one item of its own
   const remote = join(scratch, 'board.git');
@@ -200,4 +208,68 @@ test("the owner's second device joins the owner's shared project with the owner'
   assert.deepEqual(titles(await b.get<WorkItem[]>(`/api/projects/${onB.id}/work-items`)), ['From A', 'From B', 'Only on B', 'Ship it', 'Write the docs'], "B's rows stay, its own");
   const still = (await a.get<SharedProjectView>(`/api/projects/${onA.id}/sharing`)).shared as SharedProject | null;
   assert.deepEqual(still?.members.map((m) => [m.person, m.role]), [[person, 'owner']], 'the membership is untouched');
+});
+
+/** A member's devices as `project.members` answers them: each field and its type, the revoked one last */
+function deviceShapes(devices: MeshProjectMember['devices']): Array<Record<string, string>> {
+  return [...devices]
+    .sort((x, y) => Number(x.revoked === true) - Number(y.revoked === true))
+    .map((d) => Object.fromEntries(Object.entries(d).sort(([x], [y]) => x.localeCompare(y)).map(([key, value]) => [key, key === 'revoked' ? String(value) : typeof value])));
+}
+
+/** The same owner with two devices, one revoked, as the fake the browser suite runs answers it */
+async function fakeOwnerDevices(): Promise<MeshProjectMember['devices']> {
+  const fake = (await import(FAKE_SHARED)) as {
+    ensureShared(dir: string): string;
+    createProject(dir: string, who: Record<string, unknown>): { id: string };
+    phantomJoin(dir: string, project: string, who: Record<string, unknown>): void;
+    phantomDeviceWrite(dir: string, who: Record<string, unknown>): void;
+    phantomDeviceRevoke(dir: string, device: string): void;
+    readProject(dir: string, project: string): unknown;
+    membersOf(p: unknown, dir: string): MeshProjectMember[];
+  };
+  const dir = join(scratch, 'fake-shared');
+  fake.ensureShared(dir);
+  const who = { person: 'a'.repeat(64), personName: 'Jose', device: 'b'.repeat(64), deviceName: 'C' };
+  fake.phantomDeviceWrite(dir, who);
+  const project = fake.createProject(dir, { name: 'Board', remote: null, ...who });
+  const lost = { ...who, device: 'c'.repeat(64), deviceName: 'D' };
+  fake.phantomJoin(dir, project.id, lost);
+  fake.phantomDeviceRevoke(dir, lost.device);
+  const owner = fake.membersOf(fake.readProject(dir, project.id), dir).find((m) => m.person === who.person);
+  assert.ok(owner);
+  return owner.devices;
+}
+
+// L5 of the own-devices review: the browser suite reads a revoked device off the fake, so the fake's
+// `project.members[].devices` must be what the real daemon answers
+test('the fake daemon marks a revoked device in project.members as the real daemon does', { timeout: BUILD_TIMEOUT_MS + 240_000, ...('skip' in found ? { skip: found.skip } : {}) }, async () => {
+  if (!('bin' in found)) return;
+  if (!process.env.CLAUDIO_MESH_TEST_BIN && !process.env[MESH_BIN_ENV]) {
+    const built = spawnSync('cargo', ['build', '--quiet', '--manifest-path', join(CRATE, 'Cargo.toml')], { encoding: 'utf8', timeout: BUILD_TIMEOUT_MS });
+    assert.equal(built.status, 0, `cargo build failed: ${built.error?.message ?? ''}\n${built.stderr}`);
+  }
+  const { a, b, person, bDevice } = await twoDevices('C', 'D', found.bin);
+  const remote = join(scratch, 'revoked.git');
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  const onA = await board(a, 'c', remote, ['Ship it']);
+  const onB = await board(b, 'd', remote, ['Ship it']);
+  assert.equal((await a.send('POST', `/api/projects/${onA.id}/sharing`, {})).status, 201);
+  const invite = (await a.send('POST', `/api/projects/${onA.id}/sharing/invites`, { person })).body as SharedProjectInvite;
+  assert.equal((await b.send('POST', '/api/shared-projects/join', { ticket: invite.ticket })).status, 201);
+  const view = await until('both devices listed on C', async () => {
+    const shown = (await a.get<SharedProjectView>(`/api/projects/${onA.id}/sharing`)).shared as SharedProject | null;
+    return shown?.members[0]?.devices.length === 2 ? shown : null;
+  });
+  assert.ok(onB.id);
+
+  const revoked = await a.send('DELETE', `/api/devices/${bDevice}?reason=lost`);
+  assert.equal(revoked.status, 200, revoked.text);
+  const devices = await until('the revoked device marked in project.members', async () => {
+    const answered = await a.core.mesh.projectService().project('project.members', { project: view.meshProject });
+    const owner = answered.members.find((m) => m.person === person);
+    return owner?.devices.some((d) => d.device === bDevice && d.revoked === true) ? owner.devices : null;
+  });
+
+  assert.deepEqual(deviceShapes(await fakeOwnerDevices()), deviceShapes(devices));
 });

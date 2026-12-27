@@ -8,7 +8,8 @@ import test from 'node:test';
 // answers for the owner's own ticket and for a member's revoked device, so e2e/specs/mesh-revocations
 // reads the People count and the own join page off it: an own ticket gives the owner's role and adds
 // nobody to the chain (an added owner would read back as a member), and `project.members` marks a
-// device its person revoked.
+// device its person revoked. That the shape is the real daemon's is held by
+// apps/api/test/own-devices-daemon.test.ts.
 
 interface Member {
   person: string;
@@ -70,11 +71,10 @@ test("a member's revoked device is marked in project.members, the other is not",
     const ruben = members.find((m) => m.person === person);
     assert.ok(ruben);
     assert.deepEqual(
-      ruben.devices.map((d) => [d.device, d.revoked === true]),
+      ruben.devices.map((d) => [d.device, d.revoked]),
       [
         [kept.device, false],
         [lost.device, true],
       ],
     );
-    assert.ok(!('revoked' in (ruben.devices[0] ?? {})), 'a device not revoked carries no flag, as the daemon leaves it out');
   }));

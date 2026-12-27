@@ -211,7 +211,7 @@ export function membersOf(p, dir) {
       .map(([device, d]) => {
         const known = readDevice(dir, device);
         // A device its person revoked, which the real daemon marks once the revocation record reached it
-        return { device, name: known?.name ?? d.name, seq: p.ops.filter((o) => o.device === device).length, ...(known?.revoked ? { revoked: true } : {}) };
+        return { device, name: known?.name ?? d.name, seq: p.ops.filter((o) => o.device === device).length, revoked: known?.revoked === true };
       }),
   }));
 }
