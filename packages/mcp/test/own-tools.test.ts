@@ -88,6 +88,26 @@ test('each own_* tool calls its route for the chat the server runs in, with only
   }
 });
 
+test("own_read's cut never drops a device: a device with many chats loses its own chats, not the others", async () => {
+  const chat = (device: string, i: number) => ({ chat: `${device}-chat-${String(i)}`, device, title: `A long title of an old orchestration task ${String(i)} `.repeat(3), live: false, working: false, item: null, branch: `feature/branch-${String(i)}`, orchestration: 'o-1', task: `t-${String(i)}` });
+  const device = (id: string, n: number, self: boolean) => ({ device: id, name: id, self, online: true, takesPart: 'yes', chats: Array.from({ length: n }, (_, i) => chat(id, i)) });
+  const view = {
+    projectId: 'p1',
+    scope: 's1',
+    threads: [],
+    next: null,
+    presence: { devices: [device('dy', 120, true), device('dr', 2, false), device('dz', 1, false)], claims: [], catchingUp: [] },
+    waiting: [],
+  };
+  const s = stub({ 'GET /chats/c1/my-devices': { body: view } });
+  const out = await s.call('own_read', {});
+  assert.equal(out.isError, false, out.text);
+  const answer = JSON.parse(out.text) as { result: { presence: { devices: Array<{ device: string; chats: unknown[] }> } }; truncated: unknown };
+  assert.ok(answer.truncated, 'the answer was over the budget');
+  assert.deepEqual(answer.result.presence.devices.map((d) => [d.device, d.chats.length > 0]), [['dy', true], ['dr', true], ['dz', true]]);
+  assert.equal(answer.result.presence.devices[1]?.chats.length, 2);
+});
+
 test('the refusals: no chat, arguments the schema refuses, device without toChat, and what the API refuses, each an error result', async () => {
   // Outside a chat Claudio started: nothing is sent
   const none = stub({}, '');

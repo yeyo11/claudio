@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-27T23:00:00Z
+updated_at: 2026-12-28T12:00:00Z
 tags:
     - mesh
     - devices
@@ -164,7 +164,11 @@ core change; a kind this version does not know is stored and skipped.
 - **Presence.** Each device sends one `mine.signal` per repository with all its open chats there (title,
   live, working, item, branch) and its topic claims, at every change of its chats and every minute; more
   than one only past the signal's 16 KiB. What another device said counts for three minutes from its last
-  signal, on this device's own clock.
+  signal, on this device's own clock. The person's strip lists every chat a device said; a chat's read
+  (`own_read`) lists every device of the person before the threads, each with only its chats that run now
+  and the rest counted as `closedChats`, cut on reading so a peer on 0.27.0 is read the same way. The MCP
+  answer's cut never shortens that list of devices: tested with three machines, one device's 49 to 77
+  closed chats of old orchestrations used to push the other devices out of the answer.
 - **Topic claims** (`TopicClaims`): a free key the agents agree on, exclusive per repository. Advisory,
   renewed in every signal while the chat's process lives (180 s TTL by default, 15 s grace), released at
   once when it exits, and a race won by the earlier hybrid clock on every device; the loser's chat gets a
