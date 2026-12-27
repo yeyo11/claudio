@@ -25,6 +25,26 @@ const FAKE_DEPLOY = `(() => {
 
 const BANNER = '[data-testid=reload-banner]';
 
+/** Polls `probe` in the spec's own process until it is truthy */
+async function until(probe, label, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = await probe();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** Waits until the page's HEAD probes (`heads`, from `abortUrls`) have each had their answer, and a task after */
+async function probesAnswered(page, heads, files) {
+  await until(() => heads().length > 0, 'the page to ask the server whether the file is gone');
+  const asked = heads().length;
+  await page.waitFor(`return performance.getEntriesByType('resource').filter((e) => e.initiatorType === 'fetch' && ${files}.test(e.name)).length >= ${asked}`, { label: `the answers to the ${asked} HEAD probe(s)` });
+  await page.eval(`return new Promise((resolve) => setTimeout(() => resolve(true), 0))`);
+  return asked;
+}
+
 export default async ({ page, api, check }) => {
   // The build and the server come from the same release: nothing to offer
   const controller = new AbortController();
@@ -99,29 +119,56 @@ export default async ({ page, api, check }) => {
   }
   page.takeErrors();
 
+  // ---- A route whose import was aborted, and a panel whose code did not load ----
+  // The web-and-tests review's M1 and M2: an aborted route import is no deploy, so the page says it did
+  // not load, with the Reload, and never that it belongs to an older version; the bell's panel says it
+  // did not load instead of opening onto nothing.
+  await page.goto('/', 1500);
+  page.takeErrors();
+  const route = await page.abortUrls(['*/assets/Usage-*.js', '*/assets/NotificationPanel-*.js']);
+  try {
+    await page.goto('/usage', 1500);
+    await page.waitFor(`return (document.querySelector('main')?.innerText ?? '').includes('This page did not load')`, { label: 'the page that did not load' });
+    await probesAnswered(page, route.heads, String.raw`/\/assets\/Usage-/`);
+    const words = await page.eval(`return document.querySelector('main')?.innerText ?? ''`);
+    check(words.includes('Its code did not load. Reload to try again.') && !words.includes('older version') && !words.includes('was updated'), `an aborted route claims no update: ${words.slice(0, 300)}`);
+    check(await page.eval(`return !!document.querySelector('main .btn-primary')`), 'and offers the Reload');
+    await page.click('.bell', undefined, 600);
+    const panel = await page.waitFor(`return document.querySelector('[data-testid=notif-panel-gone]')?.innerText ?? ''`, { label: "the bell's panel that did not load" });
+    check(panel.includes('This panel did not load') && panel.includes('Reload'), `the bell's panel says so, with the Reload: ${panel}`);
+    await page.press('Escape');
+  } finally {
+    await route.lift();
+  }
+  page.takeErrors();
+
   // ---- Widget chunks that never arrive ----
   // What failed mesh-channel.spec.mjs once: the page navigated away while the dashboard was loading
   // its widgets, the browser aborted those imports, and each widget's error boundary caught one
   // "Failed to fetch dynamically imported module", which React logs. Vite also raised
-  // `vite:preloadError` for each, which offered "Claudio was updated" though nothing was. Blocking
-  // the widgets' files stands in for the abort: every widget cell says it could not be shown, the
-  // console stays clean, and no reload is offered, since the files are still on the server.
+  // `vite:preloadError` for each, which offered "Claudio was updated" though nothing was. The widgets'
+  // imports fail here as aborted requests, while the page's HEAD asking whether each file is gone
+  // reaches the server, which answers 200, as a real abort meets it: every widget cell says it could
+  // not be shown and holds a Reload, the console stays clean, and no reload is offered.
   await page.goto('/', 0);
   const widgetFiles = ['*/assets/pulse-*.js', '*/assets/live-*.js', '*/assets/machine-*.js', '*/assets/forYou-*.js'];
-  const unblockWidgets = await page.blockUrls(widgetFiles);
+  const widgets = await page.abortUrls(widgetFiles);
   try {
     page.takeErrors();
     await page.goto('/', 0);
     const failed = await page.waitFor(`return (document.querySelector('main')?.innerText ?? '').includes('widget could not be shown')`, { label: 'the widget cells that could not load' });
     check(failed, 'a widget whose code never arrived says so in its own cell');
-    // Past the retry and the check of the file, so a wrong offer would have had time to show
-    await page.sleep(1500);
+    const cellReload = await page.eval(`return [...document.querySelectorAll('main .alert-bad')].some((a) => a.innerText.includes('Reload to try again') && [...a.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Reload'))`);
+    check(cellReload, 'the cell that says "Reload to try again" holds the Reload button');
+    // The negative is asserted once every probe the failures raised has had its answer, not after a
+    // guessed pause: the HEADs the page sent, each finished (its resource entry), and a task after them
+    const heads = await probesAnswered(page, widgets.heads, String.raw`/\/assets\/(pulse|live|machine|forYou)-/`);
     const banner = await page.eval(`return !!document.querySelector(${JSON.stringify(BANNER)})`);
-    check(!banner, 'an aborted widget import does not offer a reload: its file is still there');
+    check(!banner, `an aborted widget import does not offer a reload: the server answered its file is there (${heads} probe(s))`);
     const widgetErrors = page.takeErrors();
     check(widgetErrors.length === 0, `aborted widget imports reach the console:\n  ${widgetErrors.join('\n  ')}`);
   } finally {
-    await unblockWidgets();
+    await widgets.lift();
   }
   page.takeErrors();
 
@@ -167,8 +214,8 @@ export default async ({ page, api, check }) => {
     const fallback = await page.waitFor(`return document.querySelector('#root .boot-failed')?.innerText ?? ''`, { label: 'the boot fallback' });
     check(fallback.includes('Claudio could not start') && fallback.includes('Reload'), `a page whose bundle never ran says so and offers a reload: ${fallback}`);
     check((await page.eval(`return document.querySelector('#root .boot-failed')?.getAttribute('role')`)) === 'alert', 'the fallback is announced');
-    // Long enough for a third document to have started if the guard looped
-    await page.sleep(1500);
+    // The fallback is drawn only once the guard decided not to reload this document, and it decides
+    // once per document: with it on screen, a third document can no longer start, so no pause is needed
     const documents = await page.eval(`return Number(sessionStorage.getItem('e2e-documents'))`);
     check(documents === 2, `the blank page reloaded itself once and then stopped (${documents} documents)`);
   } finally {

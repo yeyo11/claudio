@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T10:00:00Z
-updated_at: 2026-12-26T12:00:00Z
+updated_at: 2026-12-27T20:00:00Z
 tags:
     - decision
     - sluice
@@ -233,7 +233,11 @@ rest.
 The Rust daemon (`crates/claudio-mesh`) had no gate: CI's `mesh` job ran its rustfmt, clippy and
 tests, and a push from here reached CI without them. The tests of the core and the API that start the
 real daemon take its binary from `CLAUDIO_MESH_TEST_BIN` and skip without one under `CI=1`, which
-every test gate sets, so they never ran here either. Two pre-push gates close both:
+every test gate sets, so they never ran here either. Under `CI=1` they skip unless the binary is handed
+over, whatever the worktree holds: a fallback to the debug build `mesh-daemon` leaves made `test-core-*`
+and `test-api` run them or not depending on that untracked file, and cache the pass either way (M6 of
+the 2026-12-27 web-and-tests review). `scripts/unit-tests.mjs --check` refuses a file that reads the
+variable without `if (process.env.CI) return { skip: ... }`. Two pre-push gates close both:
 
 | Gate | Runs | Scope | Weight |
 |---|---|---|---|

@@ -15,8 +15,10 @@ import type {
   SharedProjectMember,
 } from '@claudio/shared';
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
+import { LazyMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '@claudio/ui/components/controls/Tooltip';
 import { ToastProvider } from '@claudio/ui/components/Toast';
@@ -144,6 +146,16 @@ async function render(lang: 'en' | 'es', options: { role?: SharedProject['role']
     </QueryClientProvider>,
   );
 }
+
+// A post's text is drawn through LazyMarkdown, which shows the text as typed until the renderer's chunk
+// has loaded; load it once, so the synchronous renders below draw what a person sees after it
+test.before(async () => {
+  await prerender(
+    <Suspense fallback={null}>
+      <LazyMarkdown text="warm" />
+    </Suspense>,
+  );
+});
 
 test('Canal is a tab only of a shared project, beside Personas', () => {
   assert.ok(!projectViews(['board']).includes('channel'));

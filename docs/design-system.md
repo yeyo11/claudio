@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T16:27:30.6668753Z
-updated_at: 2026-12-26T22:00:00Z
+updated_at: 2026-12-27T20:00:00Z
 tags:
     - design-system
     - web
@@ -2978,6 +2978,13 @@ The one exception is the page that could not start (`apps/web/boot-guard.js`): i
 loaded, so neither React nor the illustrations exist. The guard writes the compact `Empty` by hand
 (`.state.state-empty`, `role="alert"`): a title, one sentence, and Reload as the primary, in the
 language the app would have used, with the words read from `shell.json` at build time.
+
+Code that would not load says so in its own place, in words, and speaks of an update only while the
+reload offer is up (its file answered 404): a route's page (`StalePage`, "This page did not load", the
+compact `Empty` with Reload as the primary), a widget's cell (its `ErrorBox` with the Reload beside the
+words), the bell's and the detail panel's place (`ChunkGone`), and the composer's options (one muted
+line, `OptionsGone`). Inside a piece that failed, `ReloadButton` is `quiet` (`btn btn-small`, no
+gradient): several cells may fail at once, and the banner already holds the primary.
 
 ---
 

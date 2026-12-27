@@ -21,11 +21,15 @@ const settle = (page) => page.eval(`await new Promise(r=>requestAnimationFrame((
 const reads = (page, since) =>
   page.eval(`return performance.getEntriesByType('resource').filter(e=>e.startTime>${since}&&e.name.split('?')[0].endsWith('/chats/${SESSION}')).map(e=>e.name.split('?')[1]||'')`);
 /**
- * Where a window of reads starts. The browser keeps 250 resource entries and drops every one after,
- * and reading 4,600 entries back with their chunks fills that before the windows below open, so each
- * window starts from an empty buffer: otherwise the reads it checks are never recorded.
+ * Where a window of reads starts. The browser keeps 250 resource entries by default and drops every
+ * one after; reading 4,600 entries back with their chunks came near that on main and went past it on
+ * the own-devices branch, so the reads a window checks were never recorded. The buffer is made large
+ * enough at the start instead of cleared, so every window keeps the history before it. Which requests
+ * the branch added to a chat page was not measured (the web-and-tests review's L1 asks for a run on
+ * both branches, logging the entries at the first window).
  */
-const startReads = (page) => page.eval('performance.clearResourceTimings();return performance.now()');
+const ROOMY_BUFFER = 10_000;
+const startReads = (page) => page.eval('return performance.now()');
 /** Out through the list of chats and back in, after the page has gone stale, so coming back reads its end again. */
 async function leaveAndReturn(page) {
   await page.waitFor(`const a=document.querySelector('a[href="/chats"]');if(!a)return false;a.click();return true`, { label: 'the chats list' });
@@ -39,6 +43,7 @@ export default async ({ page, api, check, dirs }) => {
   const file = seedTranscript(dirs.configDir, PROJECT, SESSION, TOTAL);
   try {
     await page.goto(`/chats/${SESSION}`, 300);
+    await page.eval(`performance.setResourceTimingBufferSize(${ROOMY_BUFFER});return true`);
     await page.waitFor(shows(mark(TOTAL - 1)), { label: 'the newest message is rendered' });
     // Letting go of the end takes the reader's own input: a wheel up, as a person would. Every scroll
     // up below starts with one too, since one made by nobody is taken back to the end
