@@ -220,7 +220,7 @@ export function mergeInProgress(dir: string): boolean {
  */
 export function merge(dir: string, branch: string, message: string): string[] | null {
   try {
-    git(dir, ['merge', '--no-ff', '--no-edit', '-m', message, branch], 120_000);
+    git(dir, [...identity(dir), 'merge', '--no-ff', '--no-edit', '-m', message, branch], 120_000);
     return null;
   } catch (err) {
     const paths = conflictedPaths(dir);
@@ -778,7 +778,7 @@ export async function branchHeadAsync(repo: string, branch: string): Promise<str
  */
 export async function mergeAsync(dir: string, branch: string, message: string): Promise<string[] | null> {
   try {
-    await gitAsyncText(dir, ['merge', '--no-ff', '--no-edit', '-m', message, branch], HOOK_TIMEOUT_MS);
+    await gitAsyncText(dir, [...(await identityAsync(dir)), 'merge', '--no-ff', '--no-edit', '-m', message, branch], HOOK_TIMEOUT_MS);
     return null;
   } catch (err) {
     const paths = await conflictedPathsAsync(dir);
