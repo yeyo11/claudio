@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MoreActions, Sheet, type MenuEntry } from '@claudio/ui/components/controls';
 import { useConfirm, type ConfirmOptions } from '@claudio/ui/components/Dialog';
+import { preloadMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { copyText } from '@claudio/ui/lib/clipboard';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
@@ -19,13 +20,17 @@ import { myDevicesSettingsApi, myDevicesSettingsKeys, useOwnDevicesWake } from '
 import { sharingApi, sharingKeys, useSharedProject } from '../../../lib/api/sharing';
 import { createDrafts, MIDDLE_LINE, plainText } from '../channel/model';
 import { StableLabel } from '../channel/Picker';
-import { focusRow, streamRow } from '../channel/rows';
+import { focusRow, holdPlacement, streamRow } from '../channel/rows';
 import { Composer } from './Composer';
 import { MyDevicesContext, type MyDevicesScope, type MyDevicesTarget } from './context';
 import { firstUnread, myDevicesRows, newestUnreadOf, pageHead, readingOrder } from './model';
 import { GapLine, HiddenLine, Post } from './Post';
 import { Strip } from './Strip';
 import { Thread } from './Thread';
+
+// Every post is drawn with LazyMarkdown: the renderer is fetched with the tab's own code, beside its
+// first page, rather than when the first post asks for it
+preloadMarkdown();
 
 /*
  * The My devices tab (docs/my-devices-channel.md, plan §6.3): the private space between the person's
@@ -219,6 +224,20 @@ export function clearBody(t: TFunction<'myDevices'>, projectName: string, size: 
   return t('menu.clearBody', { count: size.ops, n: formatNumber(size.ops), size: formatBytes(size.bytes), project: projectName });
 }
 
+/** A code fence's line, whose language ("bash") is no words of the post */
+const FENCE = /^\s*(?:```|~~~)/;
+/** A line with something to read once its marks go: not a rule, a bare heading or quote mark, a table's dashes */
+const WORDS = /[\p{L}\p{N}]/u;
+
+/**
+ * The line Publish's confirmation quotes: the first with words of its own once its Markdown goes, so the
+ * quote tells which post leaves even when it opens with a code fence, a rule or a bare mark
+ */
+function publishQuote(text: string): string {
+  const lines = text.split('\n').filter((line) => !FENCE.test(line)).map(plainText);
+  return lines.find((line) => WORDS.test(line)) ?? lines.find((line) => line !== '') ?? '';
+}
+
 /**
  * Publishing a post of the space to the shared project's channel: the one action of the tab that
  * leaves the person's own devices, and a channel post that reached other people's devices cannot be
@@ -226,7 +245,7 @@ export function clearBody(t: TFunction<'myDevices'>, projectName: string, size: 
  * nothing on Cancel. Explicit, not destructive: nothing here is deleted.
  */
 export async function confirmPublish(confirm: ConfirmFn, t: TFunction<'myDevices'>, projectName: string, text: string, send: (text: string) => void): Promise<void> {
-  const quote = truncate(plainText(text.split('\n').find((line) => line.trim() !== '') ?? ''), 120);
+  const quote = truncate(publishQuote(text), 120);
   const ok = await confirm({
     title: t('actions.publishTitle', { project: projectName }),
     body: t('actions.publishBody', { project: projectName, quote }),
@@ -326,6 +345,9 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
   const end = useRef<HTMLDivElement | null>(null);
   const newRow = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
+  /** Stops keeping the first placement while the posts settle (`holdPlacement`) */
+  const hold = useRef<(() => void) | null>(null);
+  useEffect(() => () => hold.current?.(), []);
   /** The thread a phone shows in the stream's place: closing it comes back to its post */
   const phoneThread = useRef<string | null>(null);
   const newest = threads[threads.length - 1]?.post.op ?? null;
@@ -340,13 +362,16 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
     const row = back && !thread ? streamRow(back) : null;
     if (row) {
       placed.current = true;
+      hold.current?.();
       row.scrollIntoView({ block: 'center' });
       focusRow(row);
       return;
     }
-    if (!placed.current) {
+    if (!placed.current && end.current.parentElement) {
       placed.current = true;
-      (newRow.current ?? end.current).scrollIntoView({ block: newRow.current ? 'center' : 'end' });
+      const place = () => (newRow.current ?? end.current)?.scrollIntoView({ block: newRow.current ? 'center' : 'end' });
+      place();
+      hold.current = holdPlacement(end.current.parentElement, place);
     }
   }, [newest, fresh, narrow, thread]);
 

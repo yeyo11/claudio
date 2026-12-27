@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
-import { CHUNK_BACKOFF_CAP_MS, CHUNK_RETRY_MS, chunkBackoff, chunkFile, isChunkLoadError, lazyChunk, loadChunk, setChunkPolicy } from '../src/lib/chunks.tsx';
+import { CHUNK_BACKOFF_CAP_MS, CHUNK_RETRY_MS, chunkBackoff, chunkFile, chunkRecovery, isChunkLoadError, lazyChunk, loadChunk, setChunkPolicy } from '../src/lib/chunks.tsx';
 
 // What Chrome says when the request for a chunk did not finish: the file was removed by a deploy,
 // or the page navigated away (or a service worker stopped) with the request in flight. The words
@@ -160,4 +160,24 @@ test('the wait between cycles stops doubling at its cap', () => {
   assert.equal(chunkBackoff(1), CHUNK_RETRY_MS * 2);
   assert.equal(chunkBackoff(2), CHUNK_RETRY_MS * 4);
   assert.equal(chunkBackoff(40), CHUNK_BACKOFF_CAP_MS);
+});
+
+// web-5 of the final review: a fallback on screen turns into the component when a later cycle loads it,
+// told through `chunkRecovery`. A fallback that rendered before the cycle loaded but subscribed after it
+// (its passive effect ran once the import had resolved, or its Suspense boundary was hidden) missed the
+// one call and stayed a fallback for the life of that mount. A subscriber that comes late is told at once
+test('a fallback that subscribes after the cycle that recovered the chunk is still told', () => {
+  const recovery = chunkRecovery<string>();
+  assert.equal(recovery.get(), null);
+  const early: (string | null)[] = [];
+  const stopEarly = recovery.subscribe(() => early.push(recovery.get()));
+  recovery.recover('Loaded');
+  assert.deepEqual(early, ['Loaded'], 'a fallback subscribed before the cycle loaded hears it');
+  const late: (string | null)[] = [];
+  const stopLate = recovery.subscribe(() => late.push(recovery.get()));
+  assert.deepEqual(late, ['Loaded'], 'one that subscribes after it is told at once, not left a fallback');
+  stopEarly();
+  stopLate();
+  recovery.recover('Again');
+  assert.deepEqual(early, ['Loaded'], 'unsubscribed, it hears nothing more');
 });

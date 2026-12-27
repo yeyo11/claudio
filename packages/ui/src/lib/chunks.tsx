@@ -112,6 +112,38 @@ export const CHUNK_BACKOFF_CAP_MS = 60_000;
 export const chunkBackoff = (failed: number): number => Math.min(CHUNK_RETRY_MS * 2 ** failed, CHUNK_BACKOFF_CAP_MS);
 
 /**
+ * What a later cycle loaded, and the fallbacks on screen waiting to be told. A fallback subscribes from
+ * its effect, which can run after the cycle loaded (an import served from cache resolves before the
+ * passive effects flush; a hidden Suspense boundary defers them), so one that subscribes once the chunk
+ * is back is told at once instead of waiting for a call that already happened.
+ */
+export interface ChunkRecovery<T> {
+  get(): T | null;
+  recover(value: T): void;
+  /** Returns what unsubscribes */
+  subscribe(listener: () => void): () => void;
+}
+
+export function chunkRecovery<T>(): ChunkRecovery<T> {
+  let recovered: T | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => recovered,
+    recover(value) {
+      recovered = value;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      if (recovered !== null) listener();
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/**
  * `React.lazy`, for code that may not load. A chunk that fails is asked for once more (the policy's
  * `load`); when it still fails, `fallback` is drawn with the same props instead of the error going
  * to a boundary (which React logs, and which took a widget, a tab or the whole page down), and the
@@ -136,20 +168,13 @@ export function lazyChunk<P extends object>(load: () => Promise<ComponentType<P>
   /** The attempt whose cycle failed, until the next one starts */
   let failedAttempt: ComponentType<P> | null = null;
   /** What a later cycle loaded, for the fallbacks still on screen */
-  let recovered: ComponentType<P> | null = null;
-  const listeners = new Set<() => void>();
+  const recovery = chunkRecovery<ComponentType<P>>();
 
   // In place of the component after a failed cycle; it turns into the component if a later cycle loads it
   const Missing = (props: P) => {
-    const [Loaded, setLoaded] = useState<ComponentType<P> | null>(() => recovered);
-    useEffect(() => {
-      if (recovered) return;
-      const listener = () => setLoaded(() => recovered);
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }, []);
+    const [Loaded, setLoaded] = useState<ComponentType<P> | null>(recovery.get);
+    // React skips the update when the state already holds the component it drew with
+    useEffect(() => recovery.subscribe(() => setLoaded(recovery.get)), []);
     return Loaded ? <Loaded {...props} /> : <Fallback {...props} />;
   };
 
@@ -164,8 +189,7 @@ export function lazyChunk<P extends object>(load: () => Promise<ComponentType<P>
       );
       if (loaded) {
         failedCycles = 0;
-        recovered = loaded;
-        for (const listener of [...listeners]) listener();
+        recovery.recover(loaded);
         return { default: loaded };
       }
       failedCycles += 1;

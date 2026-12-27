@@ -19,6 +19,7 @@ import {
   retentionNotice,
   settingsChange,
   rowLeft,
+  rowSettled,
   rowShown,
   shownValue,
   SUGGESTED,
@@ -146,18 +147,26 @@ test('the card uses the tokens only, in both themes', () => {
 });
 
 // M5 of the web-and-tests review: a number typed and then refused at the confirmation (or whose save
-// failed, or that another device changed meanwhile) must not stay on screen as if it were in force. The
-// draft lives only while the row is being edited; left, the row reads the stored value again
-test('a typed retention is a draft only while it is edited: left, the row shows what is in force', () => {
+// failed, or that another device changed meanwhile) must not stay on screen as if it were in force.
+// web-2 of the final review: nor may it snap back to the old number while its save is in flight (the
+// retention's preview, its confirmation, the PUT), which read as the edit undone. The draft outlives the
+// blur until its save settles, and then goes, unless the person has typed another number meanwhile
+test('a typed number stays on screen while its save is in flight, and the row shows what is in force once it settles', () => {
   const stored = 30;
   assert.equal(rowShown(null, stored, SUGGESTED.maxAgeDays), 30, 'not edited, it shows the stored value');
   assert.equal(rowShown(7, stored, SUGGESTED.maxAgeDays), 7, 'while typing, the draft');
   assert.equal(rowShown(undefined, stored, SUGGESTED.maxAgeDays), undefined, 'an emptied field stays empty while edited');
   const left = rowLeft(7, stored, SUGGESTED.maxAgeDays);
-  assert.deepEqual(left, { save: 7, draft: null }, 'leaving asks to save the draft, and drops it');
-  assert.equal(rowShown(left.draft, stored, SUGGESTED.maxAgeDays), 30, 'Cancel at the confirmation: 30 is in force, 30 is shown');
-  assert.equal(rowShown(left.draft, 14, SUGGESTED.maxAgeDays), 14, 'another device set 14: the row follows');
+  assert.deepEqual(left, { save: 7, draft: 7 }, 'leaving asks to save the draft, and keeps it while the save is in flight');
+  assert.equal(rowShown(left.draft, stored, SUGGESTED.maxAgeDays), 7, 'during the preview, the confirmation and the PUT, 7 is shown, not 30');
+  const settled = rowSettled(left.draft, 7);
+  assert.equal(settled, null, 'once the save settles the draft goes');
+  assert.equal(rowShown(settled, stored, SUGGESTED.maxAgeDays), 30, 'Cancel at the confirmation, or a failed save: 30 is in force, 30 is shown');
+  assert.equal(rowShown(settled, 14, SUGGESTED.maxAgeDays), 14, 'another device set 14: the row follows');
+  assert.equal(rowShown(settled, 7, SUGGESTED.maxAgeDays), 7, 'saved: the stored 7 is shown');
+  assert.equal(rowSettled(9, 7), 9, 'a number typed again while the first was saving is still being edited');
+  assert.equal(rowSettled(undefined, 7), undefined, 'and so is a field emptied meanwhile');
   assert.deepEqual(rowLeft(null, stored, SUGGESTED.maxAgeDays), { save: null, draft: null }, 'left untouched, nothing is saved');
   assert.deepEqual(rowLeft(30, stored, SUGGESTED.maxAgeDays), { save: null, draft: null }, 'the same number is no change');
-  assert.deepEqual(rowLeft(undefined, 14, SUGGESTED.maxAgeDays), { save: SUGGESTED.maxAgeDays, draft: null }, 'an emptied field saves the suggestion');
+  assert.deepEqual(rowLeft(undefined, 14, SUGGESTED.maxAgeDays), { save: SUGGESTED.maxAgeDays, draft: SUGGESTED.maxAgeDays }, 'an emptied field saves the suggestion, and shows it while saving');
 });

@@ -301,7 +301,7 @@ export function IntegrationsTab() {
               stored={currentTrackers.meshCalls ? currentTrackers.meshCalls[key] : SUGGESTED_TRACKER_CALLS[key]}
               suggested={SUGGESTED_TRACKER_CALLS[key]}
               max={100_000}
-              onSave={(value) => saveTrackers.mutate(withMeshCalls(currentTrackers, key, value))}
+              onSave={(value) => saveTrackers.mutateAsync(withMeshCalls(currentTrackers, key, value))}
               testid={`tracker-calls-${key}`}
             />
           ))}

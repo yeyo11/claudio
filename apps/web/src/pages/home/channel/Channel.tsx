@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { Sheet } from '@claudio/ui/components/controls';
+import { preloadMarkdown } from '@claudio/ui/components/LazyMarkdown';
 import { ICON_SM } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
@@ -18,8 +19,12 @@ import { ChannelContext, type ChannelScope, type ChannelTarget } from './context
 import { EventLine, Message } from './Message';
 import { channelInline, channelRows, createDrafts, firstUnread, MIDDLE_LINE, mentionables, newestUnreadOf, plainText, readingOrder } from './model';
 import { EmojiGrid, StableLabel } from './Picker';
-import { focusRow, streamRow } from './rows';
+import { focusRow, holdPlacement, streamRow } from './rows';
 import { Thread } from './Thread';
+
+// Every message is drawn with LazyMarkdown: the renderer is fetched with the tab's own code, beside its
+// first page, rather than when the first post asks for it
+preloadMarkdown();
 
 /*
  * The Canal tab of a shared project (docs/plans/project-channel.md, previews in
@@ -260,6 +265,9 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
   const newRow = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
   const atEnd = useRef(true);
+  /** Stops keeping the first placement while the messages settle (`holdPlacement`) */
+  const hold = useRef<(() => void) | null>(null);
+  useEffect(() => () => hold.current?.(), []);
   /** The thread a phone shows in the stream's place: closing it comes back to its message */
   const phoneThread = useRef<string | null>(null);
   const newest = entries[entries.length - 1];
@@ -288,13 +296,16 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     if (row) {
       placed.current = true;
       atEnd.current = false;
+      hold.current?.();
       row.scrollIntoView({ block: 'center' });
       focusRow(row);
       return;
     }
     if (!placed.current) {
       placed.current = true;
-      (newRow.current ?? end.current)?.scrollIntoView({ block: newRow.current ? 'center' : 'end' });
+      const place = () => (newRow.current ?? end.current)?.scrollIntoView({ block: newRow.current ? 'center' : 'end' });
+      place();
+      if (end.current.parentElement) hold.current = holdPlacement(end.current.parentElement, place);
       return;
     }
     if (atEnd.current) end.current?.scrollIntoView({ block: 'end' });
@@ -305,6 +316,7 @@ function ChannelScreen({ project, shared, person, device }: { project: Project; 
     const row = aim && fresh ? streamRow(aim.root) : null;
     if (!row) return;
     atEnd.current = false;
+    hold.current?.();
     row.scrollIntoView({ block: 'center' });
   }, [aim, fresh]);
 

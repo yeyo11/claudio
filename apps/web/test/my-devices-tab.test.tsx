@@ -26,6 +26,7 @@ import { ownChatPath, Post } from '../src/pages/home/my-devices/Post';
 import { Strip } from '../src/pages/home/my-devices/Strip';
 import { threadSeenOp } from '../src/pages/home/my-devices/Thread';
 import { createDrafts } from '../src/pages/home/channel/model';
+import { holdPlacement } from '../src/pages/home/channel/rows';
 
 // The My devices tab (plan docs/plans/my-devices-channel.md §6.3, W4b): the rows it draws from the
 // space's pages with the Canal tab's grouping, the lines of a cleared and of a revoked device, the
@@ -360,6 +361,34 @@ for (const lang of ['en', 'es'] as const) {
     assert.deepEqual(sent, [text], 'Publish sends the whole text, once');
   });
 
+  // web-3 of the final review: the quote is what tells the person which post leaves; a first line with
+  // no words of its own (a code fence, a rule, a bare heading or quote mark) quoted nothing at all
+  test(`publishing quotes the first words of the post, past a fence or a bare mark, in ${lang}`, async () => {
+    setLanguage(lang);
+    await i18n.changeLanguage(lang);
+    const t = i18n.getFixedT(lang, 'myDevices');
+    const quoted = async (text: string): Promise<string> => {
+      let body = '';
+      await confirmPublish(
+        async (options) => {
+          body = String(options.body);
+          return false;
+        },
+        t,
+        'scratch',
+        text,
+        () => {},
+      );
+      return body;
+    };
+    assert.ok((await quoted('```\nAWS_SECRET=abc123\n```')).includes('AWS_SECRET=abc123'), 'past an opening fence');
+    assert.ok((await quoted('```bash\nexport TOKEN=abc123\n```')).includes('export TOKEN=abc123'), 'past a fence with its language, not "bash"');
+    assert.ok((await quoted('~~~\nkey: abc123\n~~~')).includes('key: abc123'), 'past a tilde fence');
+    assert.ok((await quoted('#\n>\n\nDeploy key abc123')).includes('Deploy key abc123'), 'past bare heading and quote marks');
+    assert.ok((await quoted('---\nRelease notes')).includes('Release notes'), 'past a horizontal rule');
+    assert.ok((await quoted('## Staging token\nabc123')).includes('Staging token'), 'a heading with words is quoted, marks stripped');
+  });
+
   // L4: one post is not "1 posts"
   test(`Clear's confirmation counts one post in the singular in ${lang}`, async () => {
     setLanguage(lang);
@@ -369,3 +398,56 @@ for (const lang of ['en', 'es'] as const) {
     else assert.match(body, /Se borrará 1 publicación, respuesta o mensaje \(/);
   });
 }
+
+// web-1 of the final review: the stream's posts are drawn with LazyMarkdown, so on a cold load of the
+// tab each post shows as typed and then grows when the renderer's chunk lands, after the tab had placed
+// its end or its "new messages" line against the raw heights. Both stream tabs fetch the renderer with
+// their own code, and keep their first placement while the rows settle, until the person moves the page
+test('the My devices and Canal tabs fetch the Markdown renderer as their code loads', () => {
+  for (const file of ['../src/pages/home/my-devices/MyDevices.tsx', '../src/pages/home/channel/Channel.tsx']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(source, /^preloadMarkdown\(\);$/m, `${file} preloads the renderer at module scope`);
+  }
+});
+
+/** A stream whose growth the test drives, and the page the person moves */
+function fakeStream() {
+  const page = new EventTarget();
+  let resized: (() => void) | null = null;
+  let watching = 0;
+  const env = {
+    events: page,
+    observeResize: (_target: unknown, onResize: () => void) => {
+      resized = onResize;
+      watching += 1;
+      return () => {
+        resized = null;
+        watching -= 1;
+      };
+    },
+  };
+  return { page, env, grow: () => resized?.(), watching: () => watching };
+}
+
+test('a stream keeps its first placement while its posts grow, until the person moves the page', () => {
+  for (const move of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+    const stream = fakeStream();
+    let placed = 0;
+    const stop = holdPlacement({} as Element, () => (placed += 1), stream.env);
+    stream.grow();
+    stream.grow();
+    assert.equal(placed, 2, 'the renderer landed and the posts grew: placed again each time');
+    stream.page.dispatchEvent(new Event(move));
+    stream.grow();
+    assert.equal(placed, 2, `after a ${move} the person has the page: nothing moves it`);
+    assert.equal(stream.watching(), 0, 'and nothing watches any more');
+    stop();
+  }
+  const stream = fakeStream();
+  let placed = 0;
+  const stop = holdPlacement({} as Element, () => (placed += 1), stream.env);
+  stop();
+  stream.grow();
+  assert.equal(placed, 0, 'stopped (the tab left, a thread placed its own row), it places nothing');
+  assert.equal(stream.watching(), 0);
+});
