@@ -5,7 +5,9 @@
  * list to offer what can be added.
  */
 import type { Project, ProjectModule, WidgetType } from '@claudio/shared';
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import type { ComponentType } from 'react';
+import { lazyChunk } from '@claudio/ui/lib/chunks';
+import { WidgetGone } from './WidgetBoundary';
 import { layoutOf, validateLayout, type DashboardLayout, type DashboardScope, type WidgetRule, type WidgetScope, type WidgetSize } from './layout';
 
 export interface WidgetProps {
@@ -39,36 +41,42 @@ export interface WidgetDefinition extends WidgetRule {
   /**
    * Draws the widget, frame included, or nothing at all when it has nothing to say (the grid drops
    * an empty cell). Lazy: the widgets that share a module load together, the heavy ones on their own.
+   * A chunk that would not load draws `WidgetGone` in the cell instead of failing it (`lazyChunk`).
    */
-  component: LazyExoticComponent<ComponentType<WidgetProps>>;
+  component: ComponentType<WidgetProps>;
 }
 
-const live = <K extends keyof typeof import('./widgets/live')>(name: K) =>
-  lazy(() => import('./widgets/live').then((m) => ({ default: m[name] })));
-const pulse = <K extends keyof typeof import('./widgets/pulse')>(name: K) =>
-  lazy(() => import('./widgets/pulse').then((m) => ({ default: m[name] })));
-const usage = <K extends keyof typeof import('./widgets/usage')>(name: K) =>
-  lazy(() => import('./widgets/usage').then((m) => ({ default: m[name] })));
-const project = <K extends keyof typeof import('./widgets/project')>(name: K) =>
-  lazy(() => import('./widgets/project').then((m) => ({ default: m[name] })));
+/** The names a widget module exports that are widgets (a module also exports the pieces they share) */
+type WidgetsOf<M> = { [K in keyof M]: M[K] extends ComponentType<WidgetProps> ? K : never }[keyof M];
+
+const widget = (load: () => Promise<ComponentType<WidgetProps>>): ComponentType<WidgetProps> => lazyChunk(load, WidgetGone);
+
+const live = <K extends WidgetsOf<typeof import('./widgets/live')>>(name: K) =>
+  widget(() => import('./widgets/live').then((m) => m[name]));
+const pulse = <K extends WidgetsOf<typeof import('./widgets/pulse')>>(name: K) =>
+  widget(() => import('./widgets/pulse').then((m) => m[name]));
+const usage = <K extends WidgetsOf<typeof import('./widgets/usage')>>(name: K) =>
+  widget(() => import('./widgets/usage').then((m) => m[name]));
+const project = <K extends WidgetsOf<typeof import('./widgets/project')>>(name: K) =>
+  widget(() => import('./widgets/project').then((m) => m[name]));
 
 export const WIDGETS: readonly WidgetDefinition[] = [
   { type: 'kpis', titleKey: 'widgets.kpis.title', sizes: ['l'], defaultSize: 'l', scope: 'both', area: 'top', component: pulse('KpisWidget') },
   { type: 'limits', titleKey: 'widgets.limits.title', sizes: ['s'], defaultSize: 's', scope: 'both', area: 'top', component: pulse('LimitsWidget') },
-  { type: 'machine', titleKey: 'widgets.machine.title', sizes: ['s'], defaultSize: 's', scope: 'both', area: 'top', component: lazy(() => import('./widgets/machine').then((m) => ({ default: m.MachineWidget }))) },
+  { type: 'machine', titleKey: 'widgets.machine.title', sizes: ['s'], defaultSize: 's', scope: 'both', area: 'top', component: widget(() => import('./widgets/machine').then((m) => m.MachineWidget)) },
   { type: 'now', titleKey: 'widgets.now.title', sizes: ['l', 'full'], defaultSize: 'full', scope: 'both', area: 'main', component: live('NowWidget') },
   { type: 'orchestrations', titleKey: 'widgets.orchestrations.title', sizes: ['m', 'l', 'full'], defaultSize: 'l', scope: 'both', area: 'main', component: live('OrchestrationsWidget') },
   { type: 'pickUp', titleKey: 'widgets.pickUp.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'both', area: 'main', component: live('PickUpWidget') },
   { type: 'today', titleKey: 'widgets.today.title', sizes: ['m', 'l'], defaultSize: 'm', scope: 'both', area: 'side', component: usage('TodayWidget') },
   { type: 'schedules', titleKey: 'widgets.schedules.title', sizes: ['s', 'm'], defaultSize: 's', scope: 'both', area: 'side', component: live('SchedulesWidget') },
   { type: 'projects', titleKey: 'widgets.projects.title', sizes: ['m', 'l', 'full'], defaultSize: 'l', scope: 'global', area: 'side', component: live('ProjectsWidget') },
-  { type: 'quickStart', titleKey: 'widgets.quickStart.title', sizes: ['m', 'l', 'full'], defaultSize: 'l', scope: 'project', area: 'main', component: lazy(() => import('./widgets/QuickStart')) },
+  { type: 'quickStart', titleKey: 'widgets.quickStart.title', sizes: ['m', 'l', 'full'], defaultSize: 'l', scope: 'project', area: 'main', component: widget(() => import('./widgets/QuickStart').then((m) => m.default)) },
   { type: 'memory', titleKey: 'widgets.memory.title', sizes: ['s', 'm', 'l'], defaultSize: 's', scope: 'project', area: 'side', component: project('MemoryWidget') },
   { type: 'worktrees', titleKey: 'widgets.worktrees.title', sizes: ['s', 'm', 'l'], defaultSize: 's', scope: 'project', area: 'side', component: project('WorktreesWidget') },
   { type: 'resources', titleKey: 'widgets.resources.title', sizes: ['s', 'm'], defaultSize: 's', scope: 'project', area: 'side', component: project('ResourcesWidget') },
-  { type: 'flows', titleKey: 'widgets.flows.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['team', 'board'], component: lazy(() => import('./widgets/flows').then((m) => ({ default: m.FlowsWidget }))) },
-  { type: 'documents', titleKey: 'widgets.documents.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['documents'], component: lazy(() => import('./widgets/documents').then((m) => ({ default: m.DocumentsWidget }))) },
-  { type: 'forYou', titleKey: 'widgets.forYou.title', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'both', area: 'main', component: lazy(() => import('./widgets/forYou').then((m) => ({ default: m.ForYouWidget }))) },
+  { type: 'flows', titleKey: 'widgets.flows.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['team', 'board'], component: widget(() => import('./widgets/flows').then((m) => m.FlowsWidget)) },
+  { type: 'documents', titleKey: 'widgets.documents.title', sizes: ['m', 'l', 'full'], defaultSize: 'm', scope: 'project', area: 'main', needs: ['documents'], component: widget(() => import('./widgets/documents').then((m) => m.DocumentsWidget)) },
+  { type: 'forYou', titleKey: 'widgets.forYou.title', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'both', area: 'main', component: widget(() => import('./widgets/forYou').then((m) => m.ForYouWidget)) },
   { type: 'export', titleKey: 'widgets.export.title', sizes: ['m', 'l', 'full'], defaultSize: 'full', scope: 'project', area: 'main', component: project('ExportWidget') },
 ];
 

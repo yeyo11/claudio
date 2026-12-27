@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-25T14:26:57Z
-updated_at: 2026-10-19T12:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - plan
     - updates
@@ -299,6 +299,26 @@ found while building it.
   an older version" instead of breaking, and `vite:preloadError` and unhandled chunk rejections are
   caught too. Reload calls `registration.update()` and waits up to 5 s for `controllerchange` when a
   newer worker is coming, and reloads at once otherwise.
+- **Only a file that is gone offers the reload** (2026-12-27). A chunk that fails to load is not
+  always a deploy: a navigation that aborts the request, a service worker stopped with it in flight
+  or a network blip fail with the same words, and Vite raises `vite:preloadError` for every failed
+  import of a lazy module, even one its caller handles. Taking each of those for a new build showed
+  "Claudio was updated" with nothing updated. Now `noticeChunkFailure` sends a `HEAD` (no cache,
+  past the worker) for the file the error names, and offers the reload only when the server answers
+  404, which is what it says for a missing `/assets/` file. An aborted or unanswered request, any
+  other status, or an error that names no file of this origin (WebKit's "Importing a module script
+  failed.") offers nothing; a real new version still announces itself in the next `stream.hello`.
+- **Every lazy component goes through `lazyChunk`** (`packages/ui/src/lib/chunks.tsx`), not only
+  the routes. A bare `React.lazy` hands a chunk that would not load to the nearest error boundary,
+  and React's `createRoot` logs everything a boundary catches with `console.error`: a navigation
+  that aborted the dashboard's widget chunks failed `mesh-channel.spec.mjs` once that way (`pulse`,
+  `machine`, `forYou`, `live` and `flows`), and `origin/main` (0.26.1) has the same widgets. `lazyChunk`
+  asks once more, then draws the caller's fallback with the same props (`WidgetGone` for a widget,
+  the text as typed for Markdown through `LazyMarkdown`, the patch as text for the diff, nothing for
+  an optional panel or option, the stale page for a route through `lazyPage`) and tells the app's
+  policy, which `main.tsx` sets (`appChunkPolicy`: wait while the server is unreachable, then the
+  404 check above). `apps/web/test/dynamic-imports.test.ts` keeps `React.lazy` out of everything
+  but the helper.
 - **The Updates card and the indicator** (`update-ui`). The card is at the top of Settings →
   Account, where the CLI version already lived: there is no About tab. It shows the version in use,
   the newest release with its date and notes, when it was last checked and **Check for updates**,
@@ -398,8 +418,9 @@ Found while building or reviewing this work, and fixed in the same pull request:
   `xvfb-run` with a separate config folder: the bundle with electron-updater loads, the server starts
   with `CLAUDIO_DISTRIBUTION=appimage`, and the AppImage's `AppRun` honours
   `APPIMAGE_EXIT_AFTER_INSTALL`, so a silent install exits instead of starting the new version twice.
-- **More e2e, added while fixing the above:** `reload.spec.mjs` blocks the Usage chunk through a
-  new `page.blockUrls()` (CDP `Network.setBlockedURLs`, bypassing the service worker) and expects
+- **More e2e, added while fixing the above:** `reload.spec.mjs` has the Usage chunk answer 404
+  through `page.answerUrls()` (CDP `Fetch`, bypassing the service worker; it first blocked the file
+  with `page.blockUrls()`, which since the 404 check reads as an aborted request) and expects
   the stale page, the banner and the shell still working, which covers `lazyPage`'s fallback in a
   real browser. `updates-desktop.spec.mjs` puts a fake `claudioDesktop.updates` in front of the real
   card and walks Download with its progress bar, Restart, the live-work question with *Update when I

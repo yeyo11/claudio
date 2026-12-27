@@ -15,6 +15,12 @@ export function WidgetFailure({ title, error }: { title: string; error: unknown 
   return <ErrorBox error={isChunkLoadError(error) ? t('shell:reload.stalePageHint') : error} title={heading} />;
 }
 
+/** A widget whose code would not load, in its own cell: the same sentence as a chunk error caught below. */
+export function WidgetGone({ title }: { title: string }) {
+  const { t } = useTranslation(['home', 'shell']);
+  return <ErrorBox error={t('shell:reload.stalePageHint')} title={t('home:dashboard.widgetFailed', { title })} />;
+}
+
 /** One widget failing to render (or to load its chunk) takes its own cell down, not the dashboard. */
 export class WidgetBoundary extends Component<{ title: string; children: ReactNode }, { error: unknown }> {
   state = { error: null as unknown };
@@ -25,7 +31,7 @@ export class WidgetBoundary extends Component<{ title: string; children: ReactNo
 
   componentDidCatch(error: unknown) {
     // A side effect, so it lives here and not in render: the offer is what turns the cell's message into a Reload
-    if (isChunkLoadError(error)) noticeStaleChunk();
+    if (isChunkLoadError(error)) noticeStaleChunk(error);
     else telemetry.report(error);
   }
 

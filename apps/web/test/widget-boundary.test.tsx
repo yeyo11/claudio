@@ -49,17 +49,27 @@ test('any other error keeps its own message', async () => {
 test('the boundary raises the reload offer for a chunk error and for nothing else', async (t) => {
   // The offer is one per page; its hook reads the same snapshot on the server, so it can be probed
   const offer = () => renderToStaticMarkup(<Probe />);
-  // A chunk error is taken for a new version only once the server answers (D9): the probe gets an answer
+  // A chunk error is taken for a new version only once the server says its file is gone
   reachability.reset();
-  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 200 }));
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    asked.push(`${init?.method ?? 'GET'} ${url}`);
+    return new Response(null, { status: 404 });
+  });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const boundary = new WidgetBoundary({ title: 'Usage', children: null });
   assert.equal(offer(), '<i>none</i>');
   boundary.componentDidCatch(new Error('boom'));
   await settle();
   assert.equal(offer(), '<i>none</i>', 'a widget bug is not a deploy');
+  // WebKit's words name no file, so there is nothing to ask: no offer
   boundary.componentDidCatch(SAFARI);
   await settle();
+  assert.equal(offer(), '<i>none</i>');
+  assert.deepEqual(asked, []);
+  boundary.componentDidCatch(new TypeError('Failed to fetch dynamically imported module: http://claudio.invalid/assets/usage-Aa11.js'));
+  await settle();
+  assert.deepEqual(asked, ['HEAD http://claudio.invalid/assets/usage-Aa11.js']);
   assert.equal(offer(), '<i>stale</i>');
 });
 

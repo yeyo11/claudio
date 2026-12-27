@@ -1,6 +1,7 @@
 import type { FlowRun, WorkItemComment, WorkItemDetail, WorkItemHistoryEntry, WorkItemPriority, WorkItemStatus, WorkItemType } from '@claudio/shared';
 import { ArrowRight, ArrowUp, Check, GitPullRequest, Hourglass, Link2, MessageSquare, Pencil, Play, Plus, RotateCcw, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useState, type FormEvent } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { useWorkItemRuns } from '../../../api';
@@ -18,7 +19,6 @@ import { useAssigneesName } from './fields';
 import { RunStatusBadge, useFailureReason } from './RunParts';
 import { commentRun, failureCommentRun, retriesOf, runStep } from './runs';
 
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 const HISTORY_ICON: Record<HistoryLine['icon'], LucideIcon> = {
   created: Plus,

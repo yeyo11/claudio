@@ -321,6 +321,8 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
   };
   const errors = [];
   const network = networkRecorder();
+  /** The status `answerUrls` answers its patterns with */
+  const answered = { status: 404 };
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && pending.has(d.id)) {
@@ -332,6 +334,9 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
     } else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') {
       errors.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+    } else if (d.method === 'Fetch.requestPaused') {
+      // Only `answerUrls` turns interception on: what it paused is answered as the server would a gone file
+      void send('Fetch.fulfillRequest', { requestId: d.params.requestId, responseCode: answered.status, responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: Buffer.from('Not found').toString('base64') }).catch(() => {});
     } else if (d.method) {
       network.event(d.method, d.params);
     }
@@ -386,8 +391,23 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       return () => send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     },
     /**
-     * Makes every request whose URL matches one of `patterns` (`*` wildcards) fail, the way a file
-     * a deploy removed fails, and skips the service worker so its cache cannot answer instead.
+     * Has the server's answer to every request whose URL matches one of `patterns` (`*` wildcards)
+     * be `status` with no file, which is what it says for an `/assets/` file a deploy removed (a
+     * blocked request is an aborted one, not a gone file). Skips the service worker so its cache
+     * cannot answer instead. Returns what lifts it, which a spec must call before it finishes.
+     */
+    async answerUrls(patterns, status = 404) {
+      answered.status = status;
+      await send('Network.setBypassServiceWorker', { bypass: true });
+      await send('Fetch.enable', { patterns: patterns.map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) });
+      return async () => {
+        await send('Fetch.disable');
+        await send('Network.setBypassServiceWorker', { bypass: false });
+      };
+    },
+    /**
+     * Makes every request whose URL matches one of `patterns` (`*` wildcards) fail, the way an
+     * aborted or unreachable request fails, and skips the service worker so its cache cannot answer instead.
      * Returns what lifts the block, which a spec must call before it finishes.
      */
     async blockUrls(patterns) {

@@ -24,7 +24,7 @@ export function RouteError() {
   }, [title]);
   useEffect(() => {
     // A chunk deployed away has its own story (the reload offer); anything else is a bug worth a trace
-    if (stale) noticeStaleChunk();
+    if (stale) noticeStaleChunk(error);
     else {
       console.error('[claudio] the page failed to render:', error);
       telemetry.report(error);

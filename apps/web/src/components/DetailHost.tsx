@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useRef } from 'react';
+import { Suspense, useCallback, useRef } from 'react';
+import { lazyChunk, Nothing } from '@claudio/ui/lib/chunks';
 import { useDetailPanel } from '../lib/detail';
 
 // The transcript renderer, the follow-scroll logic and the readers it needs: none of it is worth
 // shipping to someone who never opens a panel
-const DetailPanel = lazy(() => import('./DetailPanel'));
+const DetailPanel = lazyChunk(() => import('./DetailPanel').then((m) => m.default), Nothing);
 
 /** Mounted once in the shell: shows the panel named by `?detail=…`, whatever page it is on. */
 export function DetailHost() {
