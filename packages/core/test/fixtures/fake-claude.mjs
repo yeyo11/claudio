@@ -30,6 +30,7 @@
 //   FAKE_CLAUDE_INTEGRATOR_GIVES_UP=1 the integrator answers without merging anything
 //   FAKE_CLAUDE_INTEGRATOR_OURS=1 the integrator "resolves" each branch with `git merge -s ours`: the
 //                                 branch is contained, and none of its changes survive
+//   FAKE_CLAUDE_INTEGRATOR_OURS=last  the same for the last branch only; the others are merged taking theirs
 //   FAKE_CLAUDE_LIMIT_ONCE_IF=<re> the same as FAKE-LIMIT-ONCE for a session whose first prompt matches the
 //                                 regular expression: a graph's integrator, synthesis, fixer or reviewer
 //
@@ -339,6 +340,21 @@ lines.on('line', async (line) => {
   }
   if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_OURS === '1') {
     for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) git('merge', '-s', 'ours', '--no-edit', branch);
+  } else if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_OURS === 'last') {
+    const branches = [...prompt.matchAll(/^- (worktree-[\w-]+)$/gm)].map((m) => m[1]);
+    for (const [i, branch] of branches.entries()) {
+      if (i === branches.length - 1) {
+        git('merge', '-s', 'ours', '--no-edit', branch);
+        continue;
+      }
+      try {
+        git('merge', '--no-ff', '--no-edit', branch);
+      } catch {
+        git('checkout', '--theirs', '.');
+        git('add', '-A');
+        git('commit', '--no-edit', '-q');
+      }
+    }
   } else if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP !== '1') {
     for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) {
       try {

@@ -4,7 +4,7 @@ import { ClockSkewError, type HybridClock } from './hlc.ts';
 import type { MeshInbox, MeshOutbox } from './inbox.ts';
 import { meshEnvelope } from './envelope.ts';
 import { COORDINATION_VERSION, MY_SPACE_PROJECT, type MeshSigner, type MeshTransport, type ReceivedMessage, type WakeMessage } from './transport.ts';
-import { decideWake, type WakeChatState, type WakeDecision, type WakeRole } from './wake-policy.ts';
+import { CHAT_WIDE_QUEUE_REASONS, decideWake, type WakeChatState, type WakeDecision, type WakeRole } from './wake-policy.ts';
 
 /*
  * Messages between agents, both ways (docs/mesh-coordination.md). Sending: the outbox keeps each
@@ -67,7 +67,7 @@ export interface WakeDeps {
   tickMs?: number;
 }
 
-/** What one evaluation did with the head of a chat's queue */
+/** What one evaluation did with the last message of a chat's queue it asked about */
 export type WakeOutcome = { message: MeshInboxMessage; decision: WakeDecision } | null;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -171,8 +171,9 @@ export class WakeService {
   }
 
   /**
-   * Decides the head of the chat's queue, and the ones behind it while the head is refused for good.
-   * At most one message is delivered: it starts a turn, and the next waits for the chat to be idle again.
+   * Decides the head of the chat's queue, and the ones behind it while the head is refused for good or
+   * waits for a reason of its own (`CHAT_WIDE_QUEUE_REASONS`). At most one message is delivered: it
+   * starts a turn, and the next waits for the chat to be idle again.
    */
   evaluate(chatId: string): WakeOutcome {
     const queued = this.deps.inbox.queued(chatId);
@@ -189,7 +190,9 @@ export class WakeService {
       if (decision.action === 'queue') {
         this.deps.inbox.waiting(message.id, decision.reason);
         this.retryLater(chatId, decision.retryInMs);
-        break;
+        // A verdict about this message alone leaves the next one to be asked
+        if (CHAT_WIDE_QUEUE_REASONS.has(decision.reason)) break;
+        continue;
       }
       outcome = { message, decision: this.deliver(chatId, message, decision) };
       moved = moved || outcome.decision.action !== 'queue';
@@ -215,7 +218,7 @@ export class WakeService {
       mySpace: ownDevice && sender.project.startsWith(MY_SPACE_PROJECT),
       ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
       chat: view ? { state: view.state, permissionMode: view.permissionMode, role: view.role, anyCommand: view.anyCommand } : { state: 'gone', permissionMode: 'manual', role: 'other', anyCommand: false },
-      // The head is asked first, so nothing waits ahead of it
+      // Asked in order, and only past messages held for reasons of their own, which never wake it
       queuedAhead: 0,
       // The person's own devices have a budget of their own, which counts only their wakes
       wokenToday: ownDevice ? this.deps.inbox.wokenFromOwnSince(this.self.person, iso(dayStart(now))) : this.deps.inbox.wokenSince(this.self.person, iso(dayStart(now))),

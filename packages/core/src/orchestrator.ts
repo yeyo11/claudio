@@ -62,11 +62,13 @@ import {
   gitAsyncText,
   conflictedPaths,
   conflictedPathsAsync,
+  conflictsAsync,
   containsAsync,
   deleteBranch,
   git,
   headCommit,
   headCommitAsync,
+  isAncestorAsync,
   isGitRepo,
   isIgnored,
   isIgnoredAsync,
@@ -3200,17 +3202,18 @@ ${quoted}
         state.conflicts.push({ taskId: task.id, paths });
         unmerged.push(task);
       }
-      // What the integrator resolved is checked, not trusted: a resolution that kept none of a task's
-      // changes (`git merge -s ours`, `--ours` on every path) contains its branch and delivers nothing of it (M3)
+      if (unmerged.length > 0) await this.resolveConflicts(orch, state, unmerged);
+      // A resolution is checked, not trusted: one that kept none of a task's changes (`git merge -s ours`,
+      // `--ours` on every path) contains its branch and delivers nothing of it (M3). Every contained branch is
+      // judged by the merge that brought it in, on every integration: a second integration finds it contained
+      // and would otherwise call it merged, and another task's merge of the same path says nothing of this one
       const dropped = new Set<string>();
-      if (unmerged.length > 0) {
-        const before = await headCommitAsync(path);
-        await this.resolveConflicts(orch, state, unmerged);
-        for (const t of unmerged) {
-          // A branch the resolution did not take in is left out as such below
-          if ((await containsAsync(path, t.branch as string)) && (await this.droppedByResolution(path, orch.baseCommit ?? before, before, t.branch as string))) dropped.add(t.id);
-        }
+      for (const t of tasks) {
+        if (uncommitted.has(t.id) || !t.branch || !(await branchExistsAsync(root, t.branch))) continue;
+        // A branch the resolution did not take in is left out as such below
+        if ((await containsAsync(path, t.branch)) && (await this.droppedByResolution(path, orch.baseCommit ?? null, t.branch))) dropped.add(t.id);
       }
+      state.merged = state.merged.filter((id) => !dropped.has(id));
 
       const left: OrchestrationTaskState[] = [];
       const present: OrchestrationTaskState[] = [];
@@ -3227,7 +3230,7 @@ ${quoted}
       const why = (t: OrchestrationTaskState): string => {
         const own = uncommitted.get(t.id);
         if (own !== undefined) return own;
-        if (dropped.has(t.id)) return `the conflict was resolved with none of its changes in ${branch}`;
+        if (dropped.has(t.id)) return `the conflict was resolved with none of its changes in ${branch}: check the resolution, and run the task again if its work is missing`;
         const hook = refused.get(t.id);
         if (hook !== undefined) return `the repository's hooks refused its merge commit: ${hook}`;
         const paths = state.conflicts.find((c) => c.taskId === t.id)?.paths ?? [];
@@ -3264,16 +3267,27 @@ ${quoted}
   }
 
   /**
-   * Whether the integrator's resolution left none of a task's changes: no path the task changed from the
-   * base differs between the integration's head before the resolution and after it. Unreadable is no
-   * verdict (false): the containment check still stands.
+   * Whether the merge that brought a task's branch into the integration branch kept none of its changes:
+   * the oldest commit on the branch's first-parent line that contains the task's tip, when it is a merge
+   * that conflicted (a merge git made alone keeps both sides, even when both made the same change), and no
+   * path the task changed differs between its first parent and it. A resolution that rightly kept the
+   * merged side on every such path reads the same as `-s ours`: the attention asks the person to look.
+   * Unreadable is no verdict (false): the containment check still stands.
    */
-  private async droppedByResolution(dir: string, base: string, before: string, taskBranch: string): Promise<boolean> {
+  private async droppedByResolution(dir: string, base: string | null, taskBranch: string): Promise<boolean> {
     try {
-      const own = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', `${base}...${taskBranch}`])).split('\n').filter(Boolean);
+      const tip = await gitAsyncText(dir, ['rev-parse', '--verify', `${taskBranch}^{commit}`]);
+      const [line] = (await gitAsyncText(dir, ['rev-list', '--first-parent', '--ancestry-path', '--reverse', '--parents', `^${tip}`, 'HEAD'])).split('\n');
+      const [merge, first, ...others] = (line ?? '').split(' ').filter(Boolean);
+      // Not a merge: its own commits came in by a fast-forward, nothing was resolved
+      if (!merge || !first || others.length === 0) return false;
+      // Already in before that commit, through the branch's own line
+      if (await isAncestorAsync(dir, tip, first)) return false;
+      if (!(await conflictsAsync(dir, first, tip))) return false;
+      const own = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', `${base ?? first}...${tip}`])).split('\n').filter(Boolean);
       if (own.length === 0) return false;
-      const resolved = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', before, 'HEAD', '--', ...own])).split('\n').filter(Boolean);
-      return resolved.length === 0;
+      const kept = (await gitAsyncText(dir, ['diff', '--no-textconv', '--no-ext-diff', '--name-only', first, merge, '--', ...own])).split('\n').filter(Boolean);
+      return kept.length === 0;
     } catch {
       return false;
     }
