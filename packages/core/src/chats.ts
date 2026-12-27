@@ -17,7 +17,7 @@ import { activityKey } from './chat-activity.ts';
 import { executionOutcome } from './chat-model.ts';
 import { foldEvent, goIdle, idleTimeoutMs, NOT_READ, recordEntry } from './chat-fold.ts';
 import { ScheduledFires, type PendingFire } from './scheduled-fires.ts';
-import { CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, type ClaudioMcpToolset } from '@claudio/mcp';
+import { allowedToolsFor, CLAUDIO_MCP_READ_TOOLS, CLAUDIO_MCP_SERVER, type ClaudioMcpToolset } from '@claudio/mcp';
 import { coordinationToolsets, shellOf, type MeshAccess, type MeshRunRef } from './coordination/toolset.ts';
 import { EnvironmentIndex } from './environments.ts';
 import type { AssistantChatOptions, ChatMcpLaunch, ClaudioMcpIdentity } from './claudio-mcp.ts';
@@ -424,10 +424,10 @@ export class ChatManager extends EventEmitter {
   taskWakeRole: ((orchestrationId: string, taskId: string) => WakeRole) | null = null;
   /**
    * The `claudio` server a live process is handed with `mcp_set_servers`: all of Claudio's tools when
-   * `claudio`, else null.
+   * `claudio`, beside the coordination toolsets the chat's process gets at a launch; null for neither.
    * Throws when the server cannot be built here (no API address). Core sets it.
    */
-  claudioServer: ((chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity) => Record<string, unknown> | null) | null = null;
+  claudioServer: ((chat: { dir: string; permissionMode: PermissionMode; claudio: boolean; coordination: readonly ClaudioMcpToolset[] } & ClaudioMcpIdentity) => Record<string, unknown> | null) | null = null;
   /** Where chats with `permissionPrompts: 'host'` send what they ask; null means nobody answers */
   permissions: PermissionBroker | null = null;
   /** Files attached to messages; every chat may read them */
@@ -2268,7 +2268,13 @@ export class ChatManager extends EventEmitter {
 
   private claudioEntry(chat: LiveChat, claudio: boolean, identity: ClaudioMcpIdentity): Record<string, unknown> | null {
     if (!this.claudioServer) throw new Error("Claudio's MCP server is not available here");
-    return this.claudioServer({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, claudio, ...identity });
+    return this.claudioServer({ dir: chat.workingDir ?? chat.cwd, permissionMode: chat.permissionMode, claudio, coordination: this.coordinationOf(chat), ...identity });
+  }
+
+  /** The coordination toolsets a process of the chat gets at a launch, which switching Claudio's own tools leaves as they are */
+  private coordinationOf(chat: LiveChat): ClaudioMcpToolset[] {
+    const access = this.coordinationAccess(chat.id);
+    return coordinationToolsets(access.mesh, access.own);
   }
 
   /** The server with all of Claudio's tools, or null when it cannot be built here */
@@ -2318,7 +2324,7 @@ export class ChatManager extends EventEmitter {
     else {
       this.claudioRefusals.delete(chat.id);
       this.storeClaudioMcp(chat, enabled);
-      await this.allowClaudioReads(chat, session, enabled);
+      await this.allowClaudioReads(chat, session, enabled, entry ? this.coordinationOf(chat) : []);
     }
     return this.mcpServers(id);
   }
@@ -2327,13 +2333,15 @@ export class ChatManager extends EventEmitter {
    * The reads of Claudio's server, allowed ahead of time in the live process as `--allowedTools`
    * allows them in its next ones: without them a read is denied in a chat whose prompts go nowhere or
    * under `dontAsk`. The process is given the rules in its flag layer (the CLI's
-   * `apply_flag_settings`); switched off, the rules go with the server. A CLI that refuses the request
+   * `apply_flag_settings`); switched off, the rules go with the server, but for those of the coordination
+   * toolsets (`coordination`), which stay. A CLI that refuses the request
    * keeps the server, whose reads then ask as the chat's mode says, and the chat says so.
    */
-  private async allowClaudioReads(chat: LiveChat, session: NonNullable<LiveChat['session']>, enabled: boolean): Promise<void> {
+  private async allowClaudioReads(chat: LiveChat, session: NonNullable<LiveChat['session']>, enabled: boolean, coordination: readonly ClaudioMcpToolset[]): Promise<void> {
     if (!session.applyFlagSettings) return;
     try {
-      await session.applyFlagSettings({ permissions: { allow: enabled ? [...CLAUDIO_MCP_READ_TOOLS] : [] } });
+      const allow = [...new Set([...(enabled ? CLAUDIO_MCP_READ_TOOLS : []), ...allowedToolsFor(coordination)])];
+      await session.applyFlagSettings({ permissions: { allow } });
     } catch (err) {
       if (!enabled) return;
       const why = errorMessage(err);

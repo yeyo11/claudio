@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -173,4 +174,40 @@ test('the assistant chat is not offered the switch: it already has the server, c
   const chat = await core.startClaudioAssistantChat({ prompt: 'hello' });
   await core.runtime.waitForResult(chat.id);
   assert.equal((await servers(chat.id)).claudio?.unavailable, 'assistant');
+});
+
+// §6.1 of docs/plans/my-devices-channel.md: an interactive chat gets the own_* tools where the private
+// space is there (a remote, another device of the person's), whether or not all of Claudio's server is
+// switched on. A chat `POST /chats` starts has the switch off: it starts with them, and switching the
+// rest of Claudio's tools on and off in the live process leaves them, with own_read still allowed
+test('a chat POST /chats starts in a repository the space covers has the own_* tools, and keeps them when the switch goes off', async () => {
+  const dir = join(root, 'scoped');
+  mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'first');
+  git('remote', 'add', 'origin', 'https://example.invalid/acme/scoped.git');
+  const scoped = (await app.inject({ method: 'POST', url: '/api/projects/import', ...json({ path: dir, name: 'Scoped', modules: ['board'] }) })).json<Project>();
+  const hadOther = core.myDevices.hasOtherDevice;
+  core.myDevices.hasOtherDevice = () => true;
+  try {
+    const before = logged().filter((l) => l.event === 'started').length;
+    const id = await liveChat({ cwd: scoped.path });
+    const argv = (logged().filter((l) => l.event === 'started')[before]?.argv ?? []) as string[];
+    const file = argv.find((a) => a.startsWith('--mcp-config='))?.slice('--mcp-config='.length);
+    assert.ok(file, `the chat starts with Claudio's server for the space (${argv.join(' ')})`);
+    const config = JSON.parse(readFileSync(file, 'utf8')) as { mcpServers: Record<string, { env: Record<string, string> }> };
+    assert.equal(config.mcpServers.claudio?.env.CLAUDIO_MCP_TOOLSETS, 'own-ask', "the space's tools, not all of Claudio's");
+    assert.equal((await servers(id)).claudio?.on, false, 'the switch stays off');
+
+    assert.equal((await turn(id, true)).statusCode, 200);
+    const off = await turn(id, false);
+    assert.equal(off.statusCode, 200, off.body);
+    assert.equal(off.json<ChatMcpServers>().claudio?.on, false);
+    assert.deepEqual(logged().filter((l) => l.event === 'mcp-set-servers').at(-1)?.names, ['claudio'], 'the own_* tools stay in the live process');
+    const allow = (logged().filter((l) => l.event === 'apply-flag-settings').at(-1)?.settings as { permissions?: { allow?: string[] } } | undefined)?.permissions?.allow ?? [];
+    assert.deepEqual(allow, ['mcp__claudio__own_read'], 'only the space read stays allowed ahead of time');
+  } finally {
+    core.myDevices.hasOtherDevice = hadOther;
+  }
 });

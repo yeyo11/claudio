@@ -217,3 +217,32 @@ test('an interactive chat with Claudio switched on gets the own_* tools only in 
     core.shutdown();
   }
 });
+
+// §6.1 of the plan, the contract: interactive chats get the five, every write asking. A chat started
+// through `POST /chats`, or from the web without the switch, has Claudio's server off, and on 0.27.0 got
+// no own_* tool until someone called `PUT /chats/:id/claudio-mcp`. The coordination toolset does not
+// hang on that switch: it is offered wherever the space is there, and nothing else of Claudio's with it
+test("an interactive chat without Claudio's server gets the own_* tools where the space is there, and only those", async () => {
+  const { core, devices, spawns } = setup();
+  try {
+    const dir = repo();
+    await core.importProject({ path: dir, name: 'shop' });
+    const local = repo(null);
+    await core.importProject({ path: local, name: 'local' });
+    const chatIn = async (cwd: string) => {
+      const chat = await core.chats.create({ prompt: 'FAKE-RESULT hello', cwd });
+      const argv = await until(() => spawns().find((a) => a.includes(chat.id)), (a) => !!a, 'its process');
+      return { claudio: claudioOf(argv ?? []), access: core.runtime.coordinationAccess(chat.id) };
+    };
+    const scoped = await chatIn(dir);
+    assert.equal(scoped.claudio?.toolsets, 'own-ask', "the space's tools, not all of Claudio's");
+    assert.ok(scoped.claudio?.allowed.includes('mcp__claudio__own_read'));
+    for (const tool of OWN_WRITES) assert.ok(!scoped.claudio?.allowed.includes(tool), `${tool} asks the person`);
+    assert.equal(scoped.access.own, 'ask', 'the routes hold the chat to the same answer');
+    assert.equal((await chatIn(local)).claudio, null, 'no server in a repository without a remote');
+    devices.other = false;
+    assert.equal((await chatIn(dir)).claudio, null, 'none when the person has no other device');
+  } finally {
+    core.shutdown();
+  }
+});
