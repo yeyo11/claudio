@@ -187,6 +187,7 @@
   "POST /openai/client-tools/:id/mcp": "El servidor MCP de las herramientas del cliente de un chat",
   "POST /orchestrations": "Lanzar una orquestación",
   "POST /orchestrations/:id/integrate": "Volver a integrar las ramas de las tareas",
+  "POST /orchestrations/:id/tasks/:taskId/accept-resolution": "Aceptar la resolución del integrador de una tarea",
   "POST /orchestrations/:id/pull-request": "Subir la rama de integración y abrir una pull request",
   "POST /orchestrations/:id/relaunch": "Relanzar un grafo con correcciones como una orquestación nueva",
   "POST /orchestrations/:id/resume": "Reanudar una orquestación detenida",

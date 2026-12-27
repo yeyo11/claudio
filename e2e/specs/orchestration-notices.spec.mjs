@@ -1,5 +1,5 @@
 // The notices a worktree graph shows when its work is not in, in the browser, on real repositories
-// and the fake CLI (docs/orchestrations.md). Four graphs run at once:
+// and the fake CLI (docs/orchestrations.md). Five graphs run at once:
 //
 // 1. Hooks: the repository's pre-commit hook refuses Claudio's commit of what the worker left
 //    uncommitted. The task's failed box says so once, with the hook's words, and no other notice repeats it.
@@ -10,6 +10,10 @@
 //    they say nothing about the tasks' work.
 // 4. Checks: the tasks commit, the checks fail on a graph launched to fail with them; the top notice
 //    says the checks failed it (not the integration).
+// 5. Kept: two tasks write the same file and the integrator (scripted) keeps the merged side with
+//    `merge -s ours`, which reads the same as a resolution that rightly did. The integration card
+//    names the task and the merge with Accept resolution; the confirmation says what is accepted, and
+//    accepting it merges the task, completes the integration and records who accepted it.
 //
 // Each notice is read in English and Spanish, dark and light, at 1280 px and on a phone (390 px, no
 // sideways scroll), with axe at full contrast on the dark wide page.
@@ -39,12 +43,16 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
   writeFileSync(
     fakeCli.scripts,
     JSON.stringify({
+      // Only the kept graph's integrator is told its branch conflicted in kept.txt, and it comes before the other integrator
+      ': kept.txt': "run: git merge -s ours --no-edit $(git branch --format='%(refname:short)' --list 'worktree-*' --no-merged)\nsay: I kept the merged side of kept.txt.",
       'You are integrating the work': 'say: I could not resolve the conflict in conflict.txt.',
       'Write the hooked file': 'run: printf "hooked \\n" > hooked.txt\nsay: done, left for Claudio to commit',
       'Write the left side': 'run: echo left > conflict.txt && git add conflict.txt && git commit -qm "feat: left"\nsay: done',
       'Write the right side': 'run: echo right > conflict.txt && git add conflict.txt && git commit -qm "feat: right"\nsay: done',
       'Leave the code as it is': 'say: nothing needed changing',
       'Write the checked file': 'run: echo checked > checked.txt && git add checked.txt && git commit -qm "feat: checked"\nsay: done',
+      'Keep the first version': 'run: echo first > kept.txt && git add kept.txt && git commit -qm "feat: first"\nsay: done',
+      'Keep the second version': 'run: echo second > kept.txt && git add kept.txt && git commit -qm "feat: second"\nsay: done',
     }),
   );
   const repository = (name) => {
@@ -108,7 +116,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
   };
 
   try {
-    // ---------- the four graphs, at once ----------
+    // ---------- the five graphs, at once ----------
     const hooked = repository('e2e-notices-hooks');
     // Installed after the first commit, as a repository's own lint would be: it refuses every commit
     writeFileSync(join(hooked, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\necho "${HOOK_WORDS}" >&2\nexit 1\n`);
@@ -129,6 +137,10 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
       maxAttempts: 1,
       failGraph: true,
     });
+    const kept = await launch('e2e-notices-kept', repository('e2e-notices-kept'), [
+      { id: 'first', name: 'First', prompt: 'Keep the first version' },
+      { id: 'second', name: 'Second', prompt: 'Keep the second version' },
+    ]);
 
     // ---------- 1. the hooks refused Claudio's commit ----------
     const refused = await until(hooks, (s) => s.tasks[0]?.attention?.kind === 'commit-refused', "the hook's refusal on the task");
@@ -214,6 +226,42 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
         await page.shot('notices-checks-failed');
       }
     });
+
+    // ---------- 5. a resolution that kept the merged side, accepted by the person ----------
+    const droppedGraph = await until(kept, (s) => s.status === 'failed' && s.integration?.status === 'conflicted' && s.integration?.droppedByResolution?.length === 1, 'the resolution to leave a task out');
+    const [dropped] = droppedGraph.integration.droppedByResolution;
+    const droppedName = droppedGraph.tasks.find((t) => t.id === dropped.taskId).name;
+    const acceptWord = { en: 'Accept resolution', es: 'Aceptar resolución' };
+    const acceptButton = (language) => `[...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === ${JSON.stringify(acceptWord[language])})`;
+    await everyLook(`/orchestration/${kept}?step=integration`, `return [...document.querySelectorAll('main button')].some((b) => /^(Accept resolution|Aceptar resolución)$/.test(b.textContent.trim()))`, async (language, label) => {
+      const text = await words('main .card .meta');
+      check(
+        language === 'es' ? text.includes(`no conservó ninguno de los cambios de ${droppedName}`) : text.includes(`kept none of the changes of ${droppedName}`),
+        `${label}: the card names the task the resolution left out (${text})`,
+      );
+      check(await page.eval(`return [...document.querySelectorAll('main .card .meta .mono')].some((m) => m.textContent === ${JSON.stringify(dropped.merge.slice(0, 8))})`), `${label}: and its merge commit, in mono`);
+      check(await page.eval(`return !${acceptButton(language)}.classList.contains('btn-primary')`), `${label}: Accept resolution is not the zone's gradient action`);
+      if (label.startsWith('en dark 1280')) {
+        await scan('the resolution to accept');
+        await page.shot('notices-resolution-to-accept');
+      }
+    });
+    await page.goto(`/orchestration/${kept}?step=integration`, 1500);
+    await page.waitFor(`return !!${acceptButton('en')}`, { label: 'Accept resolution on the integration card' });
+    await page.eval(`${acceptButton('en')}.click(); return true`);
+    await page.waitFor(`return !!document.querySelector('[role=dialog]')`, { label: 'the confirmation of the acceptance' });
+    const asked = await words('[role=dialog]');
+    check(asked.includes(`Accept the resolution of ${droppedName}?`), `the confirmation names the task (${asked})`);
+    check(asked.includes(dropped.merge.slice(0, 8)) && asked.includes(droppedGraph.integration.branch), `and the merge and the branch (${asked})`);
+    check(asked.includes('A later merge of the task is judged again'), 'and that the acceptance holds for this merge only');
+    if (asked) await page.shot('notices-resolution-confirm');
+    await page.eval(`[...document.querySelector('[role=dialog]').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Accept resolution').click(); return true`);
+    const accepted = await until(kept, (s) => s.integration?.status === 'merged' && s.status === 'completed', 'the integration to complete after the acceptance');
+    check(accepted.integration.merged.includes(dropped.taskId), `the task counts as merged (${JSON.stringify(accepted.integration.merged)})`);
+    const record = accepted.integration.acceptedResolutions?.[0];
+    check(record?.taskId === dropped.taskId && record?.merge === dropped.merge && typeof record?.by === 'string' && !Number.isNaN(Date.parse(record?.at)), `the acceptance is recorded with the merge, who and when (${JSON.stringify(record)})`);
+    await page.waitFor(`return document.querySelector('main').textContent.includes(${JSON.stringify(`Resolution of ${droppedName} accepted by`)})`, { label: 'the card says who accepted the resolution' });
+    check(await page.eval(`return !${acceptButton('en')}`), 'and offers Accept resolution no more');
   } finally {
     await page.eval(`localStorage.removeItem('claudio-language'); localStorage.removeItem('claudio-theme'); return true`).catch(() => {});
     await page.viewport(1280, 800).catch(() => {});

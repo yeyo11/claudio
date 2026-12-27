@@ -122,6 +122,7 @@ test('the classes C1 names: what a chat may never do, and what is its work', () 
     'POST /work-items/:itemId/pull-request',
     'POST /chats/:id/supervisor/:proposalId/send',
     'POST /orchestrations/:id/review/accept',
+    'POST /orchestrations/:id/tasks/:taskId/accept-resolution',
     'POST /orchestrations/:id/spend-pass',
     'DELETE /chats/:id',
     'DELETE /projects/:id',
