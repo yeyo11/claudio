@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
+import { ConfigRefusal } from '@claudio/shared';
 import { acquireDataDirLock, Core, DataDirLockedError, dataDirFrom, headlessStartProblems, installProcessGuards, loadConfig, MCP_ENTRY_ENV, reportStartFailure, RESTART_EXIT_CODE, tapConsole, type LanRequestHandler, type LanUpgradeHandler } from '@claudio/core';
 import { buildApp } from './app.ts';
 import { deliberate } from './errors.ts';
@@ -79,7 +80,7 @@ export class AdoptedPortTakenError extends Error {
 }
 
 /** What a person has to fix, not a fault: another server on the data directory or the port, or a setting refused */
-const refusedStart = (err: unknown): boolean => err instanceof DataDirLockedError || (err instanceof Error && (deliberate(err) || ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'].includes(String((err as NodeJS.ErrnoException).code))));
+export const refusedStart = (err: unknown): boolean => err instanceof DataDirLockedError || (err instanceof Error && (deliberate(err, 'start') || ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'].includes(String((err as NodeJS.ErrnoException).code))));
 
 /** The one line a headless Claudio has instead of a screen with a notice (docs/plans/telemetry.md, Q2) */
 const telemetryBanner = (usage: boolean): string =>
@@ -97,6 +98,19 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   }
 }
 
+/**
+ * The configuration from the environment. What it refuses there (`CLAUDIO_LAN_PORT: '…' is not a
+ * port`) is the person's to fix, and says so; anything else it throws is ours.
+ */
+function settings(): ReturnType<typeof loadConfig> {
+  try {
+    return loadConfig();
+  } catch (err) {
+    if (err instanceof Error && deliberate(err)) throw new ConfigRefusal(err.message, { cause: err });
+    throw err;
+  }
+}
+
 async function start(opts: StartServerOptions): Promise<RunningServer> {
   const host = opts.host ?? '127.0.0.1';
   // Before anything reads or writes the data directory: a second server on it (one an agent started
@@ -104,7 +118,7 @@ async function start(opts: StartServerOptions): Promise<RunningServer> {
   const lock = acquireDataDirLock(dataDirFrom());
   let core: Core;
   try {
-    core = new Core(loadConfig());
+    core = new Core(settings());
   } catch (err) {
     lock.release();
     throw err;
@@ -121,7 +135,7 @@ async function start(opts: StartServerOptions): Promise<RunningServer> {
     if (problems.length > 0) {
       await core.shutdown();
       lock.release();
-      throw new Error(`a headless Claudio does not start: ${problems.join('; ')}`);
+      throw new ConfigRefusal(`a headless Claudio does not start: ${problems.join('; ')}`);
     }
   }
   // Read into the guard by now. Every chat, command and check the server starts inherits

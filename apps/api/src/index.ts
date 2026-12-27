@@ -1,12 +1,28 @@
 // First, before anything can use libuv's thread pool
 import './threadpool.ts';
 import { rmSync, writeFileSync } from 'node:fs';
-import { DataDirLockedError, resolveUserPath } from '@claudio/core';
-import { DATA_DIR_LOCKED_EXIT_CODE } from '@claudio/core/launcher/protocol';
-import { startServer } from './server.ts';
+import { DataDirLockedError, dataDirFrom, resolveUserPath } from '@claudio/core';
+import { DATA_DIR_LOCKED_EXIT_CODE, leaveExitReason, type ExitReason } from '@claudio/core/launcher/protocol';
+import { refusedStart, startServer } from './server.ts';
+
+/**
+ * The container's launcher reports a server that ended itself with 1, and has nothing but the code
+ * unless the server says why first (CLAUDIO-1: one such report, and nothing to tell its cause by)
+ */
+const leaving = (reason: ExitReason): void => {
+  if (process.env.CLAUDIO_LAUNCHER !== '1') return;
+  try {
+    leaveExitReason(dataDirFrom(), reason);
+  } catch {
+    // The error on its way out is the one that matters
+  }
+};
 
 // The terminal's PATH, also when this was started from a service or a desktop session
-process.env.PATH = await resolveUserPath();
+process.env.PATH = await resolveUserPath().catch((err: unknown) => {
+  leaving('pre-start');
+  throw err;
+});
 
 const port = Number(process.env.PORT ?? 8797);
 // Loopback by default: the API runs commands on this machine and starts with no credential, so
@@ -21,7 +37,11 @@ const server = await startServer({ port, host, portFallback: false }).catch((err
     console.error(err.message);
     process.exit(DATA_DIR_LOCKED_EXIT_CODE);
   }
-  if (err.code !== 'EADDRINUSE') throw err;
+  if (err.code !== 'EADDRINUSE') {
+    leaving(!refusedStart(err) ? 'start-failed' : /^E[A-Z0-9]{2,30}$/.test(String(err.code)) ? `refused:${String(err.code)}` : 'refused:deliberate');
+    throw err;
+  }
+  leaving('port-taken');
   console.error(
     `port ${String(port)} on ${host} is taken. Stop what holds it (ss -ltnp 'sport = :${String(port)}'), ` +
       'or run with PORT=<free port> and, for the web dev server, VITE_API_TARGET=http://127.0.0.1:<that port>.',

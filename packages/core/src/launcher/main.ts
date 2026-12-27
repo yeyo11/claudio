@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NODE_FILES, TRIAL_MS, run, type Boot, type Running } from './machine.ts';
 import { installProcessGuards } from './process-guards.ts';
-import { VERSION, compareVersions, imageBase, loadKeys, readImageInfo, recordServerExit, withServerThreadpool, type ImageInfo } from './protocol.ts';
+import { EXIT_OUTPUT_LINES, VERSION, compareVersions, imageBase, loadKeys, plannedExit, readImageInfo, recordServerExit, takeExitReason, withServerThreadpool, type ImageInfo } from './protocol.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const POLL_MS = 1000;
@@ -54,6 +54,30 @@ const exited = (child: ChildProcess): Promise<number> =>
     if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode ?? 128 + (SIGNALS[child.signalCode ?? ''] ?? 1));
     else child.once('exit', (code, signal) => resolve(code ?? 128 + (SIGNALS[signal ?? ''] ?? 1)));
   });
+
+/** A line the server never ends, kept no longer than this while it is written */
+const PARTIAL_LINE_CHARS = 4_000;
+
+/**
+ * The server's stderr goes on to the launcher's, which is the container's log, and its last lines are
+ * kept for the report of a crash: the only place its own words about the end were left before.
+ */
+function keepTail(stream: NodeJS.ReadableStream | null): { lines: () => string[]; closed: Promise<void> } {
+  let partial = '';
+  let lines: string[] = [];
+  const closed = new Promise<void>((resolve) => {
+    if (!stream) return resolve();
+    stream.once('close', () => resolve());
+    stream.once('end', () => resolve());
+  });
+  stream?.on('data', (chunk: Buffer) => {
+    process.stderr.write(chunk);
+    const parts = (partial + chunk.toString('utf8')).split('\n');
+    partial = (parts.pop() ?? '').slice(-PARTIAL_LINE_CHARS);
+    lines = [...lines, ...parts.map((line) => line.trim()).filter((line) => line !== '')].slice(-EXIT_OUTPUT_LINES);
+  });
+  return { lines: () => [...lines, partial.trim()].filter((line) => line !== '').slice(-EXIT_OUTPUT_LINES), closed };
+}
 
 async function healthy(port: string, until: number, pollMs: number, gone: () => boolean): Promise<boolean> {
   while (Date.now() < until && !gone()) {
@@ -104,8 +128,9 @@ export async function launch(options: LauncherOptions): Promise<number> {
         if (image) collectCli(join(o.dataDir, 'cli'), image, o.log);
       },
       start: (boot: Boot): Running => {
+        const startedAt = Date.now();
         const running = spawn(o.node, [join(boot.dir, 'api.mjs')], {
-          stdio: 'inherit',
+          stdio: ['inherit', 'inherit', 'pipe'],
           env: {
             ...withServerThreadpool(env),
             CLAUDIO_LAUNCHER: '1',
@@ -116,15 +141,25 @@ export async function launch(options: LauncherOptions): Promise<number> {
           },
         });
         child = running;
+        const stderr = keepTail(running.stderr);
         // A trial that did not answer is stopped by the launcher, which records it as a rollback
         let asked = false;
         const end = (signal: NodeJS.Signals): void => {
           asked = true;
           running.kill(signal);
         };
-        const ended = exited(running).then((code) => {
+        const ended = exited(running).then(async (code) => {
           if (child === running) child = null;
-          if (!stopping && !asked) recordServerExit(o.dataDir, { version: boot.version, code, at: new Date().toISOString() });
+          if (stopping || asked || plannedExit(code)) return code;
+          const at = new Date();
+          const uptimeMs = at.getTime() - startedAt;
+          // Its last lines may still be in the pipe; a grandchild holding it open is not waited for
+          await Promise.race([stderr.closed, sleep(1_000)]);
+          const seconds = Math.round(uptimeMs / 1000);
+          const line = `the server exited with code ${String(code)} after ${seconds < 1000 ? `${String(seconds)} seconds` : seconds < 60_000 ? `${String(Math.round(seconds / 60))} minutes` : `${String(Math.round(seconds / 3600))} hours`}`;
+          o.log(line);
+          const reason = takeExitReason(o.dataDir, running.pid);
+          recordServerExit(o.dataDir, { version: boot.version, code, at: at.toISOString(), uptimeMs, ...(reason ? { reason } : {}), output: [...stderr.lines(), line] });
           return code;
         });
         return { exited: ended, stop: () => end('SIGTERM'), kill: () => end('SIGKILL') };

@@ -500,7 +500,7 @@
   "effort [COSTLY_EFFORTS, EFFORT_LEVELS, Effort, EffortReason, EffortRecommendation, EffortUse, effortRecommendation, isEffort, recommendedEffort]",
   "engine [ENGINE_SIZE, PieceEngine, PieceFrame, createPieceEngine, poseFrame]",
   "envelope [RawEnvelope, TelemetryEnvelope, TelemetryItem, rebuildEnvelope]",
-  "errors [NotFoundError, errorMessage]",
+  "errors [ConfigRefusal, NotFoundError, errorMessage]",
   "evals [EVAL_CALL_SCOPES, EVAL_CASE_ID_PATTERN, EVAL_DIR, EVAL_FILE_VERSIONS, EVAL_INSTRUCTION_PATHSPECS, EVAL_KINDS, EVAL_LIMITS, EVAL_NAME_PATTERN, EVAL_OUTCOMES, EVAL_PIN_PATTERN, EVAL_PRESSURES, EVAL_REF_PATTERN, EVAL_REGEX_FLAGS, EVAL_SCOPES, EVAL_STAGES, EVAL_VARIANTS, EXPECTATION_KINDS, EXPECTATION_KINDS_V2]",
   "evals [Evals]",
   "event [AREAS, BREADCRUMB_CATEGORIES, COMPONENTS, Component, DISTRIBUTIONS, Distribution, ENVIRONMENTS, LEVELS, MAX_BREADCRUMBS, OPERATIONS, Rebuild, RebuildOptions, TelemetryArea, TelemetryBreadcrumb, TelemetryContexts, TelemetryEnvironment, TelemetryErrorEvent, TelemetryEvent, TelemetryException, TelemetryFrame, TelemetryIdentity, TelemetrySpan, TelemetryTags, TelemetryTransaction, createRebuilder, fingerprint, toTelemetryEvent]",

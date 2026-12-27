@@ -6,7 +6,7 @@ import type { ChatProject, ProjectPathConflict } from '@claudio/shared';
 import { writeAtomic } from './config/files.ts';
 import type { CoreConfig } from './paths.ts';
 import { bareImportPath, coreConfigOf, type Place } from './repos.ts';
-import { errorMessage, NotFoundError } from '@claudio/shared';
+import { ConfigRefusal, errorMessage, NotFoundError } from '@claudio/shared';
 
 /** The repository a project lives in, as `projects.json` keeps it: what identifies it, and its remote. */
 export interface ProjectRepoRecord {
@@ -166,7 +166,7 @@ export class ProjectStore {
       doc = JSON.parse(readFileSync(this.file, 'utf8')) as typeof doc;
     } catch {
       // A document that does not parse would otherwise be overwritten by the next import
-      throw new Error(`${this.file} is not valid JSON; fix or remove it`);
+      throw new ConfigRefusal(`${this.file} is not valid JSON; fix or remove it`);
     }
     if (!Array.isArray(doc.projects)) return [];
     let changed = doc.version !== DOCUMENT_VERSION;

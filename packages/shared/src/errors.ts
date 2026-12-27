@@ -10,3 +10,10 @@ export function errorMessage(error: unknown): string {
 export class NotFoundError extends Error {
   readonly statusCode = 404;
 }
+
+/**
+ * A refusal over the person's own configuration: a variable of the environment, or a file of theirs in
+ * the data directory that does not read. Thrown bare it reads like a mistake of ours; this says it is
+ * theirs to fix, which a server's start needs to know before it reports one (CLAUDIO-1).
+ */
+export class ConfigRefusal extends Error {}
