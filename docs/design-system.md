@@ -2982,7 +2982,7 @@ language the app would have used, with the words read from `shell.json` at build
 Code that would not load says so in its own place, in words, and speaks of an update only while the
 reload offer is up (its file answered 404): a route's page (`StalePage`, "This page did not load", the
 compact `Empty` with Reload as the primary), a widget's cell (its `ErrorBox` with the Reload in
-`.alert-action`, at the row's end and its own height), the bell's and the detail panel's place (`ChunkGone`), and the composer's options (one muted
+`.alert-action`, `.callout-action` in `claudio-ds.css`, at the row's end and its own height), the bell's and the detail panel's place (`ChunkGone`), and the composer's options (one muted
 line, `OptionsGone`). Inside a piece that failed, `ReloadButton` is `quiet` (`btn btn-small`, no
 gradient): several cells may fail at once, and the banner already holds the primary.
 
