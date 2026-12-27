@@ -9,6 +9,8 @@
 //   FAKE-SLEEP <ms>               waits that long before the turn goes on, so a test can act while it works
 //   FAKE-WAIT-FOR <file>          waits until <file> exists before the turn goes on: a turn that is
 //                                 still working whatever the test does first, however loaded the machine
+//   FAKE-HOLD-LATER <file>        every later turn of the session waits until <file> exists before it goes
+//                                 on: a continuation still at work whatever the test does meanwhile
 //   FAKE-FAIL <message>           ends the turn with an error result
 //   FAKE-FAIL-ONCE <message>      fails like that, and every later turn of the session succeeds and
 //                                 answers `retried: <the prompt it got>`
@@ -26,6 +28,8 @@
 //   FAKE-EMPTY-ONCE               the session's first turn ends as a "success" with nothing in it and no
 //                                 limit said; later turns go on as usual
 //   FAKE_CLAUDE_INTEGRATOR_GIVES_UP=1 the integrator answers without merging anything
+//   FAKE_CLAUDE_INTEGRATOR_OURS=1 the integrator "resolves" each branch with `git merge -s ours`: the
+//                                 branch is contained, and none of its changes survive
 //   FAKE_CLAUDE_LIMIT_ONCE_IF=<re> the same as FAKE-LIMIT-ONCE for a session whose first prompt matches the
 //                                 regular expression: a graph's integrator, synthesis, fixer or reviewer
 //
@@ -333,7 +337,9 @@ lines.on('line', async (line) => {
   if (prompt.startsWith('You are the review fixer')) {
     for (const [, file, text] of prompt.matchAll(/^FAKE-REVIEW-FIX (\S+) (.*)$/gm)) writeFileSync(join(dir, file), `${text}\n`);
   }
-  if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP !== '1') {
+  if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_OURS === '1') {
+    for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) git('merge', '-s', 'ours', '--no-edit', branch);
+  } else if (prompt.includes('You are integrating the work') && process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP !== '1') {
     for (const [, branch] of prompt.matchAll(/^- (worktree-[\w-]+)$/gm)) {
       try {
         git('merge', '--no-ff', '--no-edit', branch);
@@ -345,6 +351,20 @@ lines.on('line', async (line) => {
     }
   }
 
+  // What a session's later turns wait for outlives the process, as its history does
+  const holdLater = join(tmpdir(), `fake-claude-hold-later-${sessionId}`);
+  const holdFirst = /^FAKE-HOLD-LATER (\S+)$/m.exec(prompt);
+  if (holdFirst) writeFileSync(holdLater, holdFirst[1]);
+  else if (existsSync(holdLater)) {
+    const file = readFileSync(holdLater, 'utf8');
+    await new Promise((resolve) => {
+      const wait = setInterval(() => {
+        if (!existsSync(file)) return;
+        clearInterval(wait);
+        resolve();
+      }, 20);
+    });
+  }
   const nap = /^FAKE-SLEEP (\d+)$/m.exec(prompt);
   if (nap) await new Promise((resolve) => setTimeout(resolve, Number(nap[1])));
   const gate = /^FAKE-WAIT-FOR (\S+)$/m.exec(prompt);

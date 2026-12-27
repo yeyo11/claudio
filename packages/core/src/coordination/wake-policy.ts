@@ -48,7 +48,9 @@ export type WakeChatState = 'idle' | 'no-process' | 'busy' | 'starting' | 'leavi
 
 /**
  * What the chat is, for waking: a chat a person opened (`interactive`); a graph worker whose task still
- * runs (`worker`), whose task ended (`worker-finished`), or whose coordination the person switched off
+ * runs (`worker`), whose task runs but waits between two of its own turns (`worker-between-turns`: a
+ * decision on its result, its next attempt on its way, a limit's wait, its commit's hooks), whose task
+ * ended (`worker-finished`), or whose coordination the person switched off
  * (`worker-tools-off`, `meshTools: false` on the task, the graph or the project); a stage of the flow;
  * the review gate's chats; what runs after the workers; the workflow engine's; or any other run Claudio
  * starts by itself (`other`: the planner, a schedule, housekeeping).
@@ -56,6 +58,7 @@ export type WakeChatState = 'idle' | 'no-process' | 'busy' | 'starting' | 'leavi
 export type WakeRole =
   | 'interactive'
   | 'worker'
+  | 'worker-between-turns'
   | 'worker-finished'
   | 'worker-tools-off'
   | 'flow-refine'
@@ -76,6 +79,8 @@ export type WakeRole =
 export const WAKE_ROLE_TABLE: Readonly<Record<WakeRole, 'wake' | 'inbox'>> = {
   interactive: 'wake',
   worker: 'wake',
+  // A turn started there would be the one the orchestrator waits for next (H1 of the 2026-12-27 review)
+  'worker-between-turns': 'inbox',
   'worker-finished': 'inbox',
   'worker-tools-off': 'inbox',
   'flow-refine': 'inbox',
@@ -95,6 +100,12 @@ export interface WakeInput {
     member: boolean;
     /** The signing device was revoked */
     revoked: boolean;
+    /**
+     * Who drives the sending chat, as the sender's Claudio says: a person (`person`), or a run Claudio
+     * started by itself (`claudio`: a graph's worker, a flow run, any other). Absent when the sender
+     * did not say (a shared project's message, which travels as the daemon's op; a device on 0.26.1)
+     */
+    run?: 'person' | 'claudio';
   };
   /** The sender is the recipient person, on another of their devices: a member, and listed, by definition */
   ownDevice: boolean;
@@ -141,7 +152,7 @@ export type WakeDecision =
   | { action: 'wake'; respawn: boolean };
 
 export type WakeRejectReason = 'revoked' | 'not-member' | 'not-listed' | 'chat-gone';
-export type WakeQueueReason = 'policy-off' | 'role' | 'bypass' | 'busy' | 'queued-ahead' | 'daily-cap' | 'interval' | 'no-slot' | 'quota';
+export type WakeQueueReason = 'policy-off' | 'role' | 'sender' | 'bypass' | 'busy' | 'queued-ahead' | 'daily-cap' | 'interval' | 'no-slot' | 'quota';
 
 /**
  * The order is the order of the checks: who sent it, whether the person lets them wake this chat,
@@ -160,6 +171,9 @@ export function decideWake(input: WakeInput): WakeDecision {
   if (!own && input.policy.mode === 'listed' && !input.policy.people.includes(sender.person)) return { action: 'reject', reason: 'not-listed' };
   // Only the chats the table says: elsewhere a turn would become a task's result, a stage's, or a verdict
   if (WAKE_ROLE_TABLE[chat.role] !== 'wake') return { action: 'queue', reason: 'role' };
+  // A run Claudio started never wakes a chat the person drives (the owner's ruling on M2 of the 2026-12-27
+  // review): one prompt-injected worker would otherwise reach every interactive chat on every device
+  if (sender.run === 'claudio' && chat.role === 'interactive') return { action: 'queue', reason: 'sender' };
   // Another agent's words never start a turn in a chat that runs any command unasked, whether by
   // `bypassPermissions` or by `Bash` whole in its allow list (the owner's ruling 3), unless the person
   // said so with that one switch. The envelope frames the text, but framing is advice to the model

@@ -2241,6 +2241,8 @@ export class Core {
           const state = wakeHost.view(id)?.state;
           return state === 'busy' || state === 'starting';
         },
+        // A chat this device does not hold sends nothing from here; unknown reads as Claudio's, never as a person's
+        drivenByPerson: (id) => this.runtime.drivenByPerson(id) === true,
         workOf: (id) => {
           const link = this.workItems.linksOfChat(id).find((l) => l.role === 'work' || l.role === 'refine' || l.role === 'verify');
           const item = link ? this.workItems.find(link.itemId) : null;

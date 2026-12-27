@@ -926,6 +926,38 @@ test('wake budgets set through setWakePolicy are kept across a reopen, in a file
   }
 });
 
+// L4 of the 2026-12-27 review: 0.26.1 refuses a policy with a field it does not know and falls back to off,
+// so a downgrade lost every policy this branch wrote. A field at its default is left out of the file (it
+// reads as its default here), and only what the person changed away from it is written
+test('a wake file keeps only the fields 0.26.1 reads unless the person changed a newer one, and reads back the same', async () => {
+  const known = ['mode', 'people', 'dailyCap', 'minIntervalMs', 'quotaGuard', 'allowBypass'];
+  const dataDir = mkdtempSync(join(tmpdir(), 'claudio-coordination-'));
+  const stored = () => (JSON.parse(readFileSync(join(dataDir, MESH_WAKE_FILE), 'utf8')) as { projects: Record<string, Record<string, unknown>> }).projects['local-1'] ?? {};
+  const r = rig(dataDir);
+  try {
+    await r.coordination.setWakePolicy('local-1', { mode: 'members', dailyCap: 20, minIntervalMs: 600_000 });
+    assert.deepEqual(Object.keys(stored()).filter((k) => !known.includes(k)), [], '0.26.1 reads it whole');
+  } finally {
+    await r.close();
+  }
+  const again = rig(dataDir);
+  try {
+    const one = again.coordination.wakePolicy('local-1');
+    assert.deepEqual([one.mode, one.dailyCap, one.minIntervalMs, one.bellRings, one.claimsPerPerson], ['members', 20, 600_000, 10, 256]);
+    await again.coordination.setWakePolicy('local-1', { bellRings: 5 });
+    assert.equal(stored().bellRings, 5, 'what the person changed is kept');
+    assert.equal('claimsPerPerson' in stored(), false);
+  } finally {
+    await again.close();
+  }
+  const third = rig(dataDir);
+  try {
+    assert.deepEqual([third.coordination.wakePolicy('local-1').bellRings, third.coordination.wakePolicy('local-1').claimsPerPerson], [5, 256]);
+  } finally {
+    await third.close();
+  }
+});
+
 // The owner's ruling 1: once waking is open to other members its budgets protect the account from
 // their agents, so a file of the old version keeps the budgets it holds, 20 and 10 minutes included
 test('a version 1 wake file keeps the budgets it holds', async () => {

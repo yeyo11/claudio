@@ -13,6 +13,8 @@ import { ReviewGateSection } from './ReviewGateSection';
 function VerificationBadge({ status }: { status: VerificationStatus }) {
   const { t } = useTranslation('orchestrationV2');
   if (status === 'passed' || status === 'fixed') return <Tag tone="ok">{t(`verification.status.${status}`)}</Tag>;
+  // A pass over a branch with no change: never good news, and not a failure either
+  if (status === 'inconclusive') return <Tag tone="warn">{t('verification.status.inconclusive')}</Tag>;
   // running, pending and failed have a shape and a word of their own already
   return <StatusBadge status={status} />;
 }
@@ -51,6 +53,8 @@ export function FailedByChecksNotice({ orch }: { orch: Orchestration }) {
                     i18nKey={
                       task.attention?.kind === 'commit-refused'
                         ? 'verification.leftOutRefused'
+                        : task.attention?.kind === 'uncommitted'
+                          ? 'verification.leftOutUncommitted'
                         : (task.attention?.paths?.length ?? 0) > 0
                           ? 'verification.leftOutConflict'
                           : 'verification.leftOut'

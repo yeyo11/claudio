@@ -69,6 +69,7 @@
     "previousFailed": "Previous attempt failed:",
     "attentionCommitRefused": "The repository's hooks refused Claudio's commit, so the work is still uncommitted in the worktree.",
     "attentionMergeConflict": "Its branch was not merged, so the graph is not complete.",
+    "attentionUncommitted": "Claudio could not commit work in its worktree, so that work is not in its branch.",
     "prompt": "Prompt",
     "result": "Result",
     "chat": "Chat",

@@ -101,6 +101,11 @@ export interface MyDevicesChats {
   summaryOf?(chatId: string): { title: string; updatedAt: string } | null;
   /** A turn runs in it now */
   working?(chatId: string): boolean;
+  /**
+   * Whether a person drives the chat (one they opened), or a run Claudio started by itself does: what a
+   * message it sends says, so the receiving device never wakes an interactive chat for the latter (M2)
+   */
+  drivenByPerson?(chatId: string): boolean;
   /** What it works on: the item's key, its branch, and for a worker its orchestration and task */
   workOf?(chatId: string): { item: string | null; branch: string | null; orchestration: string | null; task: string | null };
 }
@@ -570,7 +575,9 @@ export class MyDevicesSpace {
     const toChat = b.toChat;
     if (toChat === chatId) bad('toChat is this chat: write to another of your chats');
     const toDevice = this.deviceFor(scope, toChat, b.device, self);
-    const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'message', toChat, toDevice, text: message, ...(agent ? { agent } : {}) }, chatId);
+    // Who drives this chat travels with the message: the receiving device's wake policy reads it (M2)
+    const run = this.opts.chats.drivenByPerson ? (this.opts.chats.drivenByPerson(chatId) ? 'person' : 'claudio') : null;
+    const op = await this.append(scope, { v: PAYLOAD_VERSION, kind: 'message', toChat, toDevice, text: message, ...(agent ? { agent } : {}), ...(run ? { run } : {}) }, chatId);
     if (!op) return { id: null, delivered: false, audience: 'my-devices', held: true };
     this.wokeEachOther(scope, chatId, toChat);
     await this.fold(scope);
@@ -1007,7 +1014,7 @@ export class MyDevicesSpace {
         id: messageIdOf(row.op),
         project: `my-devices:${row.scope}`,
         to: { person: self.person, chat: toChat },
-        from: { chat: row.chat ?? '', agent: row.payload.agent },
+        from: { chat: row.chat ?? '', agent: row.payload.agent, ...(row.payload.run ? { run: row.payload.run } : {}) },
         text: row.payload.text,
         hlc: { wall: row.atMs, counter: 0, node: row.device },
       },

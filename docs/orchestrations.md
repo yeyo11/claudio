@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-27T12:00:00Z
+updated_at: 2026-12-27T18:00:00Z
 tags:
     - orchestration
     - planner
@@ -304,9 +304,32 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   the task's: the chat is at its limit, and the task follows the turn the rotation replays, on
   another account or after the reset. Before, it read `failed` ("the process ended without a
   result") while the chat went on and committed the work by itself.
-- **Checks over an unchanged branch say so.** When the integration branch has no change from the
-  graph's base commit, `verification.unchanged` is true and the report starts by saying that the
-  checks ran over the base; the verification card shows it as a warning.
+- **Checks over an unchanged branch are inconclusive.** When the integration branch has no change from
+  the graph's base commit, `verification.unchanged` is true, the report starts by saying that the
+  checks ran over the base, and checks that passed read `inconclusive`, never `passed` (the owner's
+  ruling on M4 of the 2026-12-27 review). Under `failGraph` an inconclusive verification fails the
+  graph and holds its pull request, as a failed one does; without it the graph's status is its tasks'.
+  The verification card shows it as a warning, "inconclusive".
+- **Only the task's own turn settles it.** A running task waits for its chat's next result between two
+  of its own turns: a decision on its result, its next attempt on its way, a limit's wait, its commit's
+  hooks. A turn another agent's message opened in that window is not that result
+  (`ChatManager.nextResult(…, { skipAgentTurns: true })`, H1 of the 2026-12-27 review), and the chat
+  reads `worker-between-turns` for waking, so such a message waits in its inbox
+  ([mesh-coordination.md](mesh-coordination.md)). A finished worker's turn of that kind changes nothing
+  of the task but the graph's cost, which counts it (the person pays for it either way); what it wrote
+  is never committed as the task's work: a later integration leaves it uncommitted and marks the task
+  `attention: { kind: 'uncommitted' }` naming the files.
+- **A stale result never completes a resumed task.** Recording a result waits for the commit's hooks
+  (up to ten minutes). A stop and a resume meanwhile start a new attempt: that attempt waits for the
+  commit before its process writes in the worktree, and the old result, no longer its attempt's, is
+  dropped (H2 of the 2026-12-27 review).
+- **Work git could not commit is no delivery.** A commit that fails for a reason that is not a hook's
+  (a lock left by a killed worker, an unfinished merge with conflicts, a signing key, a full disk)
+  fails the task with `attention: { kind: 'uncommitted', message }` and git's words, as a refusal does,
+  and is never reported as the hooks' (the owner's ruling on H3 and L1): a failed `git commit` reads as
+  the hooks' only when a commit hook is installed and git itself did not say `fatal:`. A task that 0.26.1
+  or an earlier build recorded completed with its own work loose (`task.error` "the work was left
+  uncommitted: …") has that work committed by the next integration, or is left out of the merge.
 - **Claudio's commits pass the repository's hooks.** The commit of what a worker left uncommitted,
   the integration's merges and the fixers' commits run the repository's `pre-commit`,
   `commit-msg` and `pre-merge-commit` hooks, never `--no-verify`. A refusal is not bypassed: the
@@ -329,7 +352,11 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   its own words (the task's id and its paths as literals, never the server's English sentence). On
   the board such a task is drawn as failing the graph: a bad "Not merged" badge and box, counted as
   failed in its stage's count, bar and step, and that box says why once, naming the paths; the
-  integration card does not repeat the error in warn. A task whose commit the hooks refused says it
+  integration card does not repeat the error in warn. An integrator's resolution that kept none of a
+  task's changes (`git merge -s ours`, `--ours` on every path) contains the branch and delivers nothing
+  of it: the integration compares the paths the task changed before and after the resolution, and a
+  task none of whose paths changed is left out with "the conflict was resolved with none of its
+  changes" (M3). A task whose commit the hooks refused says it
   once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
   the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
   marks. A branch with no change from the base: the verification card says so in the page's words,

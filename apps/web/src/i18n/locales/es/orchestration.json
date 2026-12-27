@@ -69,6 +69,7 @@
     "previousFailed": "El intento anterior falló:",
     "attentionCommitRefused": "Los hooks del repositorio rechazaron el commit de Claudio, así que el trabajo sigue sin commit en el worktree.",
     "attentionMergeConflict": "Su rama no se ha fusionado, así que el grafo no está completo.",
+    "attentionUncommitted": "Claudio no pudo hacer commit de trabajo de su worktree, así que ese trabajo no está en su rama.",
     "prompt": "Prompt",
     "result": "Resultado",
     "chat": "Chat",
