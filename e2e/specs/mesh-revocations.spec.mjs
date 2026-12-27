@@ -32,10 +32,13 @@ async function confirmInPage(page, label) {
   return kind;
 }
 
-const look = (page, language, theme) =>
-  page.eval(
+const look = async (page, language, theme) => {
+  // A fresh tab sits on about:blank, whose opaque origin has no storage: open the app first
+  if (await page.eval(`return location.protocol === 'about:'`)) await page.goto('/', 600);
+  return page.eval(
     `${language === 'es' ? "localStorage.setItem('claudio-language', 'es')" : "localStorage.removeItem('claudio-language')"}; localStorage.setItem('claudio-theme', ${JSON.stringify(theme)}); return true`,
   );
+};
 
 async function scan(page, check, label) {
   await page.reduceMotion(true);
