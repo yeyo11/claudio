@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import test, { beforeEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Orchestration, OrchestrationIntegration } from '@claudio/shared';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n, { setLanguage } from '../src/i18n';
 import { DroppedResolutions, resolutionConfirm } from '../src/components/DroppedResolutions';
@@ -40,6 +41,8 @@ const orch = (over: Partial<OrchestrationIntegration> = {}): Orchestration =>
     integration: integration(over),
   }) as unknown as Orchestration;
 
+const markup = (node: ReactNode) => renderToStaticMarkup(<>{node}</>);
+
 const render = (o: Orchestration, idle = true) => renderToStaticMarkup(<DroppedResolutions orch={o} idle={idle} pending={false} onAccept={() => undefined} />);
 
 test('a task a resolution left out says so, names the merge in mono and offers Accept resolution, never as the gradient action', () => {
@@ -58,18 +61,25 @@ test('nothing to accept and nothing accepted: no block at all', () => {
   assert.equal(render(orch({ droppedByResolution: undefined, status: 'merged' })), '');
 });
 
-test('an accepted resolution says who accepted it and when, with no button', () => {
-  const html = render(orch({ status: 'merged', droppedByResolution: undefined, acceptedResolutions: [{ taskId: 'right', merge: MERGE, by: 'local', at: '2026-12-27T20:00:00Z' }] }));
-  assert.match(html, /Resolution of Right side accepted by local/);
+test("an accepted resolution says who accepted it, in the audit's words, and when, with no button", () => {
+  const accepted = (by: string) => render(orch({ status: 'merged', droppedByResolution: undefined, acceptedResolutions: [{ taskId: 'right', merge: MERGE, by, at: '2026-12-27T20:00:00Z' }] }));
+  const html = accepted('local');
+  assert.match(html, /Resolution of Right side accepted: <span>Local access<\/span>, /);
   assert.ok(!html.includes('<button'));
+  // An id is a literal: in mono, never worded
+  assert.match(accepted('token:ab12'), /accepted: <span class="mono[^"]*"[^>]*>token:ab12<\/span>/);
+  setLanguage('es');
+  assert.match(accepted('local'), /Resolución de Right side aceptada: <span>Acceso local<\/span>/);
 });
 
 test('the confirmation names the task, the merge and the branch, and what accepting does', () => {
   const words = resolutionConfirm(i18n.getFixedT(null, 'config'), { task: 'Right side', merge: MERGE, branch: 'claudio/split-1234' });
   assert.equal(words.title, 'Accept the resolution of Right side?');
-  assert.match(String(words.body), /merge 3f9a1c27 keeping none of the changes Right side made/);
-  assert.match(String(words.body), /not in claudio\/split-1234/);
-  assert.match(String(words.body), /A later merge of the task is judged again/);
+  const body = markup(words.body);
+  assert.match(body, /merge <span class="mono">3f9a1c27<\/span> keeping none of the changes Right side made/);
+  assert.match(body, /not in <span class="mono">claudio\/split-1234<\/span>/);
+  assert.match(body, /in the integration&#x27;s changes or its integrator chat/);
+  assert.match(body, /A later merge of the task is judged again/);
   assert.equal(words.confirmLabel, 'Accept resolution');
   assert.notEqual(words.danger, true);
 });
@@ -80,7 +90,7 @@ test('the Spanish copy uses the infinitive button and the glossary word for merg
   assert.match(html, />Aceptar resolución<\/button>/);
   const words = resolutionConfirm(i18n.getFixedT(null, 'config'), { task: 'Lado derecho', merge: MERGE, branch: 'claudio/split-1234' });
   assert.equal(words.title, '¿Aceptar la resolución de Lado derecho?');
-  assert.match(String(words.body), /fusión 3f9a1c27/);
+  assert.match(markup(words.body), /fusión <span class="mono">3f9a1c27<\/span>/);
 });
 
 test('the integration card mounts the block and calls the route through the client', () => {

@@ -260,7 +260,7 @@ export default async ({ page, api, check, dirs, fakeCli }) => {
     check(accepted.integration.merged.includes(dropped.taskId), `the task counts as merged (${JSON.stringify(accepted.integration.merged)})`);
     const record = accepted.integration.acceptedResolutions?.[0];
     check(record?.taskId === dropped.taskId && record?.merge === dropped.merge && typeof record?.by === 'string' && !Number.isNaN(Date.parse(record?.at)), `the acceptance is recorded with the merge, who and when (${JSON.stringify(record)})`);
-    await page.waitFor(`return document.querySelector('main').textContent.includes(${JSON.stringify(`Resolution of ${droppedName} accepted by`)})`, { label: 'the card says who accepted the resolution' });
+    await page.waitFor(`return document.querySelector('main').textContent.includes(${JSON.stringify(`Resolution of ${droppedName} accepted:`)})`, { label: 'the card says who accepted the resolution' });
     check(await page.eval(`return !${acceptButton('en')}`), 'and offers Accept resolution no more');
   } finally {
     await page.eval(`localStorage.removeItem('claudio-language'); localStorage.removeItem('claudio-theme'); return true`).catch(() => {});

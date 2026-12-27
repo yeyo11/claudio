@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 import type { ConfirmOptions } from '@claudio/ui/components/Dialog';
 import { formatDateTime } from '@claudio/ui/lib/format';
+import { ActorName } from '../pages/config/security/ActorName';
 
 /** A merge commit as the page shows one: its first eight characters, in mono where it stands alone */
 const short = (sha: string): string => sha.slice(0, 8);
@@ -15,7 +16,7 @@ const short = (sha: string): string => sha.slice(0, 8);
 export function resolutionConfirm(t: TFunction<'config'>, words: { task: string; merge: string; branch: string }): ConfirmOptions {
   return {
     title: t('detail.acceptResolutionTitle', { task: words.task }),
-    body: t('detail.acceptResolutionBody', { task: words.task, merge: short(words.merge), branch: words.branch }),
+    body: <Trans t={t} i18nKey="detail.acceptResolutionBody" values={{ task: words.task, merge: short(words.merge), branch: words.branch }} components={{ mono: <span className="mono" /> }} />,
     confirmLabel: t('detail.acceptResolutionConfirm'),
   };
 }
@@ -47,7 +48,8 @@ export function DroppedResolutions({ orch, idle, pending, onAccept }: { orch: Or
       ))}
       {accepted.map((a) => (
         <p key={`${a.taskId}-${a.merge}`} className="muted small">
-          {t('detail.resolutionAccepted', { task: nameOf(a.taskId), by: a.by, at: formatDateTime(a.at) })}
+          {/* Who, as the audit words it: a known actor in the reader's language, an id in mono */}
+          <Trans t={t} i18nKey="detail.resolutionAccepted" values={{ task: nameOf(a.taskId), at: formatDateTime(a.at) }} components={{ who: <ActorName actor={a.by} /> }} />
         </p>
       ))}
     </>
