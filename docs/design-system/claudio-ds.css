@@ -3299,6 +3299,7 @@ button.agent-msg-name { min-height: 24px; color: var(--accent); }
 .chat-waiting-icon { color: var(--idle); }
 .crow-waiting { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-full); background: var(--idle-soft); color: var(--idle); font-variant-numeric: tabular-nums; }
 .me-wake-item { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.me-wake-error { display: flex; align-items: center; gap: 8px; max-width: 75%; min-width: 0; margin: 0; color: var(--fg-3); font-size: var(--fs-small); }
 
 /* ---------- The channel of a shared project (mesh-channel.md; decisions C1–C5, mesh-previews/channel.html) ---------- */
 .ch-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }

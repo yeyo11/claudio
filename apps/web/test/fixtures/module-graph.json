@@ -412,7 +412,7 @@
   "WaitLine [WaitActions, WaitLine, WaitView, WaitWhen, ruleWords]",
   "Waiting [BounceMark, WaitingBadge, WaitingState, verifierOf]",
   "WaitingNotice [WaitingNotice]",
-  "WakeCard [SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, WakeBudget, WakeCard, budgetValue, memberLimit, wakeBudgets, wakeErrorWords, wakeSummary]",
+  "WakeCard [SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, WakeBudget, WakeCard, WakeRow, budgetValue, memberLimit, retryWake, wakeBudgets, wakeErrorWords, wakeSummary]",
   "WebhooksSection [WebhooksSection]",
   "WhatIsSent [PRIVACY_DOCS, WhatIsSent]",
   "WidgetBoundary [WidgetBoundary, WidgetFailure, WidgetGone]",

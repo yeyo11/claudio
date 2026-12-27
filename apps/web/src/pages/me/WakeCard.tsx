@@ -1,7 +1,7 @@
 import type { MeshWakeMode, MeshWakePolicy, SharedProject, UpdateMeshWakePolicyRequest } from '@claudio/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 import { NumberInput } from '@claudio/ui/components/controls/NumberInput';
@@ -14,6 +14,7 @@ import { ErrorBox, Segmented } from '@claudio/ui/components/ui';
 import { formatNumber, formatPercent } from '@claudio/ui/lib/format';
 import { NARROW, useMediaQuery } from '@claudio/ui/lib/media';
 import { sharingApi, sharingKeys, useSharedProjects, useWakePolicy } from '../../lib/api/sharing';
+import { ApiRequestError } from '../../api';
 import { sharingErrorWords } from '../sharing/codes';
 import { waitStates } from './WaitLabel';
 
@@ -232,25 +233,82 @@ function WakeEditor({ shared, policy, onClose }: { shared: SharedProject; policy
   );
 }
 
-function WakeRow({ shared }: { shared: SharedProject }) {
+/** Why the rule did not load, in the person's words: a refusal the sharing routes know, else whether the server answered at all (status 0 is no answer) */
+function wakeLoadWords(t: TFunction<'me'>, tSharing: TFunction<'sharing'>, error: unknown): string {
+  const answered = error instanceof ApiRequestError && error.status > 0;
+  return sharingErrorWords(tSharing, error) ?? (answered ? t('wake.loadFailedServer') : t('wake.loadFailedOffline'));
+}
+
+/** Read the rule again: the row's query, by its key, so whatever shows it follows */
+export function retryWake(client: QueryClient, projectId: string): Promise<void> {
+  return client.refetchQueries({ queryKey: sharingKeys.wake(projectId), exact: true });
+}
+
+export function WakeRow({ shared }: { shared: SharedProject }) {
   const { t } = useTranslation('me');
+  const { t: tSharing } = useTranslation('sharing');
+  const queryClient = useQueryClient();
   const policy = useWakePolicy(shared.projectId, true);
   const [open, setOpen] = useState(false);
+  const [lastError, setLastError] = useState<unknown>(null);
+  const retried = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (policy.error) setLastError(policy.error);
+  }, [policy.error]);
+  // A retry that brought the rule back hands focus to the trigger that replaced the retry button
+  useEffect(() => {
+    if (policy.data && retried.current) {
+      retried.current = false;
+      trigger.current?.focus();
+    }
+  }, [policy.data]);
   const names = (person: string) => shared.members.find((m) => m.person === person)?.name ?? null;
   const summary = policy.data ? wakeSummary(t, policy.data, names) : null;
+  const error = policy.error ?? lastError;
+  // A failed read ends here, with why and a retry, and stays while the retry reads again (a query with
+  // no data goes back to pending then): the row keeps its height and the button its focus
+  if (!policy.data && error && (policy.isError || policy.isFetching)) {
+    const busy = policy.isFetching;
+    return (
+      <li className="me-wake-item" data-testid="me-wake-row" data-project={shared.projectId}>
+        <span className="me-wake-project">{shared.name}</span>
+        <p className="me-wake-error" role="status" data-testid="me-wake-error">
+          <span>{t('wake.loadFailed', { why: wakeLoadWords(t, tSharing, error) })}</span>
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-busy={busy || undefined}
+            aria-label={t('wake.retryLabel', { project: shared.name })}
+            onClick={() => {
+              if (busy) return;
+              retried.current = true;
+              void retryWake(queryClient, shared.projectId);
+            }}
+            data-testid="me-wake-retry"
+          >
+            {t('wake.retry')}
+          </button>
+        </p>
+      </li>
+    );
+  }
+  const shown = summary ?? t('wake.loading');
   return (
     <li className="me-wake-item" data-testid="me-wake-row" data-project={shared.projectId}>
       <span className="me-wake-project">{shared.name}</span>
       <button
         type="button"
+        ref={trigger}
         className="select-trigger me-wake-trigger"
         disabled={!policy.data}
         aria-haspopup="dialog"
-        aria-label={summary ? t('wake.rowLabel', { project: shared.name, rule: summary }) : shared.name}
+        // The name starts with the words on the button (WCAG 2.5.3), then says which project it changes
+        aria-label={t(summary ? 'wake.rowLabel' : 'wake.loadingLabel', { project: shared.name, rule: shown })}
         onClick={() => setOpen(true)}
         data-testid="me-wake-open"
       >
-        <span className="select-value">{summary ?? t('wake.loading')}</span>
+        <span className="select-value">{shown}</span>
         <ChevronDown {...ICON_SM} aria-hidden />
       </button>
       {open && policy.data && <WakeEditor shared={shared} policy={policy.data} onClose={() => setOpen(false)} />}
