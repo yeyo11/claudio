@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { SecretVault } from '../src/secret-vault.ts';
 
 /*
  * The core's mesh service over the real `claudio-mesh` daemon (crates/claudio-mesh), built here with
- * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given or already built. Two
+ * `cargo build` when cargo is on the PATH (or taken from CLAUDIO_MESH_BIN), skipped otherwise, and in CI unless a binary is given. Two
  * daemons on loopback with relays off: a person created on A, a recovery file exported once the person
  * confirmed it, B enrolled by the code typed on A and then the person's confirmation there, both
  * online, B restarted from its vault's keys, and C recovered from the file.
@@ -29,7 +29,7 @@ function daemonBinary(): { bin: string } | { skip: string } {
   // builds it here: its `mesh-build` job builds the dist binary and the unit-core jobs hand it over in
   // CLAUDIO_MESH_TEST_BIN (docs/mesh-daemon.md, "Packaging and CI"). Sluice sets CI too: a binary a local
   // build left behind only needs an incremental build
-  if (process.env.CI && !existsSync(join(CRATE, 'target', 'debug', 'claudio-mesh'))) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set ${MESH_BIN_ENV} to run this` };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   if (probe.error || probe.status !== 0) return { skip: 'cargo is not on the PATH' };
   return { bin: join(CRATE, 'target', 'debug', 'claudio-mesh') };

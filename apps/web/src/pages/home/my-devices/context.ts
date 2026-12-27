@@ -24,8 +24,8 @@ export interface MyDevicesScope {
   openThread: (root: string) => void;
   openSheet: (target: MyDevicesTarget) => void;
   copy: (text: string) => void;
-  /** Posts the text to the shared project's channel as the person; null when the project is not shared */
-  publish: ((text: string) => void) | null;
+  /** Asks, then posts the text to the shared project's channel as the person; settles once answered. Null when the project is not shared */
+  publish: ((text: string) => Promise<void>) | null;
 }
 
 export const MyDevicesContext = createContext<MyDevicesScope | null>(null);

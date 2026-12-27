@@ -105,18 +105,56 @@ export function setChunkPolicy(next: ChunkPolicy): () => void {
 /** The fallback of a piece the screen does without: a panel that does not open, an option that does not show. */
 export const Nothing = (): null => null;
 
+/** The longest wait between two cycles of a chunk that keeps failing */
+export const CHUNK_BACKOFF_CAP_MS = 60_000;
+
+/** How long after its `failed`-th failed cycle a chunk is left alone: doubling, from twice the retry, capped */
+export const chunkBackoff = (failed: number): number => Math.min(CHUNK_RETRY_MS * 2 ** failed, CHUNK_BACKOFF_CAP_MS);
+
 /**
  * `React.lazy`, for code that may not load. A chunk that fails is asked for once more (the policy's
  * `load`); when it still fails, `fallback` is drawn with the same props instead of the error going
  * to a boundary (which React logs, and which took a widget, a tab or the whole page down), and the
- * policy is told. `React.lazy` keeps whatever it resolved for good, so after a fallback the next
- * mount starts a load of its own rather than finding the fallback cached for the session. Any
- * other failure is thrown as before.
+ * policy is told. Any other failure is thrown as before.
+ *
+ * `React.lazy` keeps whatever it resolved for good, so after a fallback a later mount starts a load of
+ * its own rather than finding the fallback cached for the session, but not at once: a mount within a
+ * wait after the failed cycle draws the fallback without asking, and the wait doubles with every cycle
+ * that fails (`chunkBackoff`), so a transcript scrolling past messages drawn with `LazyMarkdown` does not
+ * start a cycle (two imports, a probe) per message. A cycle that loads it later also swaps the fallbacks
+ * still on screen for the component.
+ *
+ * Which attempt a mount uses is read when it mounts, not changed while a tree suspends: React drops the
+ * state of a tree that suspended on its first render and mounts it again once the promise settles, and
+ * that second mount must find the attempt that just failed (its wait has only begun), or it would ask
+ * for the chunk without end.
  */
 export function lazyChunk<P extends object>(load: () => Promise<ComponentType<P>>, fallback: ComponentType<P>): ComponentType<P> {
   const Fallback = fallback;
+  let failedCycles = 0;
+  let retryAt = 0;
+  /** The attempt whose cycle failed, until the next one starts */
+  let failedAttempt: ComponentType<P> | null = null;
+  /** What a later cycle loaded, for the fallbacks still on screen */
+  let recovered: ComponentType<P> | null = null;
+  const listeners = new Set<() => void>();
+
+  // In place of the component after a failed cycle; it turns into the component if a later cycle loads it
+  const Missing = (props: P) => {
+    const [Loaded, setLoaded] = useState<ComponentType<P> | null>(() => recovered);
+    useEffect(() => {
+      if (recovered) return;
+      const listener = () => setLoaded(() => recovered);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }, []);
+    return Loaded ? <Loaded {...props} /> : <Fallback {...props} />;
+  };
+
   const attempt = (): ComponentType<P> => {
-    const Loaded: ComponentType<P> = lazy(async () => {
+    const Attempt: ComponentType<P> = lazy(async () => {
       let failure: unknown;
       const loaded = await policy.load(() =>
         load().catch((error: unknown) => {
@@ -124,29 +162,31 @@ export function lazyChunk<P extends object>(load: () => Promise<ComponentType<P>
           throw error;
         }),
       );
-      if (loaded) return { default: loaded };
+      if (loaded) {
+        failedCycles = 0;
+        recovered = loaded;
+        for (const listener of [...listeners]) listener();
+        return { default: loaded };
+      }
+      failedCycles += 1;
+      retryAt = Date.now() + chunkBackoff(failedCycles);
+      failedAttempt = Attempt;
       policy.failed(failure);
-      // This mount shows the fallback, and its unmount readies a load of its own for the next one.
-      // The attempt is not replaced here, while the tree still suspends: React drops the state of a
-      // tree that suspended on its first render and mounts it again once the promise settles, so a
-      // wrapper reading the attempt at mount would pick a fresh one and ask for the chunk without end.
-      const Missing = (props: P) => {
-        useEffect(
-          () => () => {
-            if (current === Loaded) current = attempt();
-          },
-          [],
-        );
-        return <Fallback {...props} />;
-      };
       return { default: Missing };
     });
-    return Loaded;
+    return Attempt;
   };
   let current = attempt();
+  const pick = (): ComponentType<P> => {
+    if (current === failedAttempt && Date.now() >= retryAt) {
+      failedAttempt = null;
+      current = attempt();
+    }
+    return current;
+  };
   return function LazyChunk(props: P) {
-    // Read once per mount: a mount after a fallback picks up the fresh attempt
-    const [Loaded] = useState(() => current);
+    // Read once per mount: a mount after the wait picks up a fresh attempt
+    const [Loaded] = useState(pick);
     return <Loaded {...props} />;
   };
 }

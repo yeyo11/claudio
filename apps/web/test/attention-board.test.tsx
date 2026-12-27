@@ -8,7 +8,8 @@
 // does not repeat in English that the branch had no change.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Orchestration, OrchestrationTaskState } from '@claudio/shared';
+import { unchangedNote, type Orchestration, type OrchestrationTaskState } from '@claudio/shared';
+import { readFileSync } from 'node:fs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -105,9 +106,13 @@ test("the top notice lists the tasks left out in the page's words", async () => 
 });
 
 test("the verification card does not repeat in English that the branch had no change", () => {
-  const report = "The branch claudio/g has no change from the graph's base commit 412bba04: the checks ran over the base, so their outcome says nothing about the tasks' work.\n\nAll 1 checks passed.";
+  // L5 of the web-and-tests review: the sentence comes from the shared code the server writes it with,
+  // so a reword of it cannot bring the English back under the Spanish notice with every test green
+  const report = `${unchangedNote('claudio/g', '412bba04cafe0000')}\n\nAll 1 checks passed.`;
   assert.equal(withoutUnchangedNote(report, true), 'All 1 checks passed.');
   assert.equal(withoutUnchangedNote(report, false), report, 'kept whole when the branch changed');
   assert.equal(withoutUnchangedNote('All 1 checks passed.', true), 'All 1 checks passed.');
   assert.equal(withoutUnchangedNote(null, true), '');
+  const server = readFileSync(new URL('../../../packages/core/src/orchestrator.ts', import.meta.url), 'utf8');
+  assert.ok(server.includes('unchangedNote(') && !server.includes("has no change from the graph's base commit"), 'the server writes the note with the shared function, not a copy of its words');
 });

@@ -38,12 +38,6 @@ export const ROUTES = [
   // The Me page as the suite's wrapper has it: the mesh off (no daemon binary, no vault key), with its
   // note and the entry quietened (decision X5 B). Its enrolled screens are e2e/specs/me-page.spec.mjs's
   { path: '/me' },
-  // A project's My devices tab (docs/my-devices-channel.md); `{project}` is a project's id, which
-  // ui-check and the spec fill in. The tab exists only on an enrolled device whose person has another
-  // one, in a repository with a remote: the suite's wrapper has no mesh, so there it falls back to the
-  // project's Resumen. `node scripts/mesh-dev.mjs` seeds it for a review
-  // (`node scripts/ui-check.mjs --base http://localhost:5191 --route '/?project={project}&view=my-devices'`)
-  { path: '/?project={project}&view=my-devices' },
   { path: '/schedules' },
   // General on a desktop, the eight groups on a phone
   { path: '/settings' },

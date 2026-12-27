@@ -21,7 +21,7 @@ import { projectViews } from '../src/pages/dashboard/views';
 import { postRefusal } from '../src/pages/home/my-devices/Composer';
 import { MyDevicesContext, type MyDevicesScope } from '../src/pages/home/my-devices/context';
 import { chatWhere, firstUnread, myDevicesRows, newestUnreadOf, orderDevices, readingOrder, unreadReplies } from '../src/pages/home/my-devices/model';
-import { clearBody, ProjectMyDevices, Unavailable } from '../src/pages/home/my-devices/MyDevices';
+import { clearBody, confirmPublish, ProjectMyDevices, Unavailable } from '../src/pages/home/my-devices/MyDevices';
 import { ownChatPath, Post } from '../src/pages/home/my-devices/Post';
 import { Strip } from '../src/pages/home/my-devices/Strip';
 import { threadSeenOp } from '../src/pages/home/my-devices/Thread';
@@ -283,7 +283,7 @@ test('Publish to the project channel is offered only in a shared project', async
   const t = i18n.getFixedT('en', 'myDevices');
   const target = { op: op(1), root: op(1), text: 'x', author: 'Jose', at: ago(1) };
   assert.deepEqual(postEntries(t, target, () => undefined, null).map((e) => e.id), ['copy']);
-  assert.deepEqual(postEntries(t, target, () => undefined, () => undefined).map((e) => e.id), ['copy', 'publish']);
+  assert.deepEqual(postEntries(t, target, () => undefined, async () => undefined).map((e) => e.id), ['copy', 'publish']);
   const shared = await render('en', { shared: true });
   const alone = await render('en');
   assert.ok(shared.includes('data-testid="my-devices-stream"') && alone.includes('data-testid="my-devices-stream"'));
@@ -327,3 +327,45 @@ test('the stylesheet of the tab uses tokens only, in both themes', () => {
   assert.ok(!/#[0-9a-f]{3,8}\b|rgb\(|\d+ms\b/i.test(css), 'no colour or duration by hand');
   assert.ok(!/border-radius:\s*\d/.test(css), 'no radius by hand');
 });
+
+// H1 of the web-and-tests review: publishing is the one action of the tab that leaves the person's own
+// devices, and a channel post cannot be taken back from other people's: it asks first, naming who will
+// read it and quoting what goes out, and sends nothing on Cancel
+for (const lang of ['en', 'es'] as const) {
+  test(`publishing a private post to the channel asks first in ${lang}, naming the audience and quoting the text`, async () => {
+    setLanguage(lang);
+    await i18n.changeLanguage(lang);
+    const t = i18n.getFixedT(lang, 'myDevices');
+    const asked: { title: string; body?: unknown; confirmLabel?: string; danger?: boolean }[] = [];
+    const sent: string[] = [];
+    const text = 'Token for staging: abc123\nSecond line that is not quoted';
+    let answer = false;
+    const confirm = async (options: (typeof asked)[number]) => {
+      asked.push(options);
+      return answer;
+    };
+    await confirmPublish(confirm, t, 'scratch', text, (x) => sent.push(x));
+    assert.equal(sent.length, 0, 'Cancel sends nothing');
+    const [first] = asked;
+    assert.ok(first);
+    const body = String(first.body);
+    assert.ok(body.includes('Token for staging: abc123'), 'the first line of the text is quoted');
+    assert.ok(!body.includes('Second line'), 'one line, not the whole post');
+    const audience = lang === 'en' ? 'every member of scratch' : 'todos los miembros de scratch';
+    assert.ok(first.title.includes('scratch') && body.includes(audience), `${lang}: the audience is named`);
+    assert.equal(first.confirmLabel, lang === 'en' ? 'Publish' : 'Publicar');
+    assert.ok(!first.danger, 'explicit, not destructive');
+    answer = true;
+    await confirmPublish(confirm, t, 'scratch', text, (x) => sent.push(x));
+    assert.deepEqual(sent, [text], 'Publish sends the whole text, once');
+  });
+
+  // L4: one post is not "1 posts"
+  test(`Clear's confirmation counts one post in the singular in ${lang}`, async () => {
+    setLanguage(lang);
+    await i18n.changeLanguage(lang);
+    const body = clearBody(i18n.getFixedT(lang, 'myDevices'), 'scratch', { bytes: 900, ops: 1 });
+    if (lang === 'en') assert.match(body, /drops 1 post, reply or message \(/);
+    else assert.match(body, /Se borrará 1 publicación, respuesta o mensaje \(/);
+  });
+}

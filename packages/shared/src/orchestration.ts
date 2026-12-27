@@ -117,3 +117,20 @@ export function canRerun(orch: Orchestration): boolean {
 export function canRelaunch(orch: Orchestration): boolean {
   return orch.status !== 'running';
 }
+
+const noteOf = (branch: string, shortBase: string): string =>
+  `The branch ${branch} has no change from the graph's base commit ${shortBase}: the checks ran over the base, so their outcome says nothing about the tasks' work.`;
+
+/**
+ * The report's first paragraph when the integration branch had no change from the graph's base: the
+ * checks ran over the base, so their outcome says nothing of the tasks' work. The server writes it
+ * (for the synthesis and the graph's error, which read the report); the web, which says it in the
+ * person's language, strips it with `isUnchangedNote`, so a reword here reaches both.
+ */
+export const unchangedNote = (branch: string, baseCommit: string): string => noteOf(branch, baseCommit.slice(0, 8));
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const UNCHANGED_NOTE = new RegExp(`^${noteOf('\u0000', '\u0000').split('\u0000').map(escapeRegExp).join('\\S+')}$`);
+
+/** Whether a paragraph of a verification report is `unchangedNote`'s, for any branch and base */
+export const isUnchangedNote = (paragraph: string): boolean => UNCHANGED_NOTE.test(paragraph.trim());

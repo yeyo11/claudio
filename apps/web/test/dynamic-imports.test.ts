@@ -37,3 +37,23 @@ test('no lazy component skips lazyChunk', () => {
 test('the helper itself is still where React.lazy is called', () => {
   assert.match(readFileSync(path.join(ROOT, HELPER), 'utf8'), IMPORTS_LAZY);
 });
+
+// L9 of the web-and-tests review: a screen that imports the Markdown renderer itself fails its whole
+// route chunk when the renderer's chunk does not load, where `LazyMarkdown` leaves the text as typed
+const IMPORTS_RENDERER = /import\s+\w+\s+from\s+'(?:@claudio\/ui\/components|\.{1,2}(?:\/\.\.)*)\/Markdown'/;
+/** The one place the renderer is imported, lazily */
+const RENDERER_HELPER = 'packages/ui/src/components/LazyMarkdown.tsx';
+
+test('no screen imports the Markdown renderer statically', () => {
+  const offenders = SOURCES.flatMap(sources).filter((file) => file.split(path.sep).join('/') !== RENDERER_HELPER && IMPORTS_RENDERER.test(readFileSync(path.join(ROOT, file), 'utf8')));
+  assert.deepEqual(offenders, [], 'draw Markdown with LazyMarkdown inside a Suspense whose fallback is the text as typed');
+});
+
+// M3 of the web-and-tests review: over plain HTTP `navigator.clipboard` is undefined and a direct call
+// throws inside the menu's handler, before either toast; `copyText` falls back to a selection
+const CLIPBOARD_HELPER = 'packages/ui/src/lib/clipboard.ts';
+
+test('nothing writes to the clipboard except through copyText', () => {
+  const offenders = SOURCES.flatMap(sources).filter((file) => file.split(path.sep).join('/') !== CLIPBOARD_HELPER && /navigator\.clipboard\.writeText/.test(readFileSync(path.join(ROOT, file), 'utf8')));
+  assert.deepEqual(offenders, [], 'use copyText from @claudio/ui/lib/clipboard');
+});

@@ -303,4 +303,8 @@ test('the probe asks the server with a HEAD past every cache, and reads a failed
     throw new TypeError('Failed to fetch');
   });
   assert.equal(await probeFile('http://claudio.invalid/assets/a.js'), null);
+  // L7 of the web-and-tests review: behind a login proxy (Cloudflare Access) the HEAD is redirected to
+  // a sign-in page that answers 200; that is no word from Claudio about the file
+  t.mock.method(globalThis, 'fetch', async () => Object.defineProperty(new Response(null, { status: 200 }), 'redirected', { value: true }));
+  assert.equal(await probeFile('http://claudio.invalid/assets/a.js'), null, 'a redirected answer is no answer');
 });

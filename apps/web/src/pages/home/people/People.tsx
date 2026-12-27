@@ -154,7 +154,7 @@ function SharedPeople({ project, shared, holdsKey }: { project: Project; shared:
           {members.map((member) => (
             <MemberRow key={member.person} project={project} shared={shared} member={member} canEdit={owner && holdsKey} holdsKey={holdsKey} onOwnDevices={() => setOwnDevices(true)} />
           ))}
-          {owner && (invites.data?.invites ?? []).filter((i) => !members.some((m) => m.person === i.person && m.devices.length > 0)).map((invite) => (
+          {owner && (invites.data?.invites ?? []).filter((i) => !members.some((m) => m.person === i.person && m.devices.some((d) => !d.revoked))).map((invite) => (
             <InviteRow key={invite.person} project={project} invite={invite} canEdit={holdsKey} />
           ))}
         </ul>
@@ -189,9 +189,11 @@ function RoleNote({ shared }: { shared: SharedProject }) {
 
 function MemberRow({ project, shared, member, canEdit, holdsKey, onOwnDevices }: { project: Project; shared: SharedProject; member: SharedProjectMember; canEdit: boolean; holdsKey: boolean; onOwnDevices: () => void }) {
   const { t } = useTranslation('sharing');
-  const devices = t('people.devices', { count: member.devices.length, n: formatNumber(member.devices.length) });
-  // Devices the member revoked and this device shuts out (replicated revocations)
+  // The devices that take part, and apart from them those the member revoked and this device shuts out
+  // (replicated revocations): "1 device · 1 revoked and shut out", never "2 devices" for one usable
   const revoked = member.devices.filter((d) => d.revoked).length;
+  const active = member.devices.length - revoked;
+  const devices = t('people.devices', { count: active, n: formatNumber(active) });
   const facts = [t('people.since', { date: formatDate(member.addedAt) }), devices, ...(revoked > 0 ? [t('people.revokedDevices', { count: revoked, n: formatNumber(revoked) })] : [])].join(' · ');
   return (
     <li className="people-row" data-testid="people-member" data-person={member.person}>

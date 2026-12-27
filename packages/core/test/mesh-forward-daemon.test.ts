@@ -24,7 +24,8 @@ import { confirmEverySignature } from './mesh-confirm.ts';
  *
  * The binary: CLAUDIO_MESH_TEST_BIN, then CLAUDIO_MESH_BIN, else `cargo build` when cargo is on the
  * PATH, else a local build newer than the crate's sources. In CI (Sluice's gates set CI too) only a
- * given binary or such a local build runs it: a cold build outlasts the per-file timeout.
+ * given binary runs it: a cold build outlasts the per-file timeout, and a build another gate left in
+ * the worktree must not decide what a gate runs (the `mesh-daemon` gate hands the binary over).
  */
 
 const CRATE = resolve(fileURLToPath(new URL('../../../crates/claudio-mesh', import.meta.url)));
@@ -50,7 +51,7 @@ function daemonBinary(): { bin: string; build: boolean } | { skip: string } {
   if (given) return { bin: given, build: false };
   const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8' });
   const cargo = !probe.error && probe.status === 0;
-  if (process.env.CI) return freshLocalBuild() ? { bin: LOCAL_BIN, build: false } : { skip: `CI builds no claudio-mesh binary; set CLAUDIO_MESH_TEST_BIN or ${MESH_BIN_ENV} to run this` };
+  if (process.env.CI) return { skip: `CI builds no claudio-mesh binary; set CLAUDIO_MESH_TEST_BIN or ${MESH_BIN_ENV} to run this` };
   if (cargo) return { bin: LOCAL_BIN, build: true };
   return freshLocalBuild() ? { bin: LOCAL_BIN, build: false } : { skip: 'cargo is not on the PATH and no fresh local build of claudio-mesh exists' };
 }

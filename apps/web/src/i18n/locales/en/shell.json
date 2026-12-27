@@ -144,7 +144,10 @@
     "dismiss": "Dismiss",
     "stalePage": "This page belongs to an older version of Claudio",
     "stalePageHint": "The server was updated. Reload to open the current version.",
-    "chunkFailedHint": "Its code did not load. Reload to try again."
+    "chunkFailedHint": "Its code did not load. Reload to try again.",
+    "pageFailed": "This page did not load",
+    "panelFailed": "This panel did not load",
+    "optionsFailed": "The chat options did not load, so the defaults apply. Reload to try again."
   },
   "unreachable": {
     "offlineTitle": "No connection",

@@ -1,6 +1,7 @@
+import * as Popover from '@radix-ui/react-popover';
 import { Bell } from 'lucide-react';
-import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { lazyChunk, Nothing } from '@claudio/ui/lib/chunks';
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { lazyChunk } from '@claudio/ui/lib/chunks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -23,13 +24,53 @@ import {
 import { takeNotificationParam } from '../lib/notification-open';
 import { openPushedPath, pushIsActive, syncPush, usePushPresence } from '../lib/push';
 import '../notifications.css';
+import { LAYER_ATTR, layerCollisionPadding } from '@claudio/ui/components/controls/layer';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 import { ICON } from '@claudio/ui/components/icons';
 import { useToast } from '@claudio/ui/components/Toast';
 import { useOtherDevicesWaiting } from './devices/OtherDevicesWaiting';
+import { ChunkGone } from './ReloadOffer';
+
+/**
+ * The panel's place when its code would not load: the bell says it is open, so something must be there
+ * to read and to focus, with why and the Reload, and Escape still hands focus back to the bell.
+ */
+function NotificationPanelGone({ id, anchor, onClose }: { id: string; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+  const { t } = useTranslation('components');
+  const closedBy = useRef<'escape' | null>(null);
+  return (
+    <Popover.Root open onOpenChange={(next) => !next && onClose()}>
+      <Popover.Anchor virtualRef={anchor} />
+      <Popover.Portal>
+        <Popover.Content
+          {...LAYER_ATTR}
+          id={id}
+          role="dialog"
+          aria-label={t('notificationPanel.title')}
+          className="popover notif-panel"
+          align="end"
+          sideOffset={8}
+          collisionPadding={layerCollisionPadding()}
+          onInteractOutside={(e) => anchor.current?.contains(e.target as Node) && e.preventDefault()}
+          onEscapeKeyDown={() => {
+            closedBy.current = 'escape';
+          }}
+          // As the working panel: Escape hands focus back to the bell, which has no Radix trigger to do it
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (closedBy.current === 'escape') anchor.current?.focus();
+          }}
+          data-testid="notif-panel-gone"
+        >
+          <ChunkGone />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
 
 // The panel (list, preferences, motion) loads on the first click; the shell only carries the bell
-const NotificationPanel = lazyChunk(() => import('./NotificationPanel').then((m) => m.NotificationPanel), Nothing);
+const NotificationPanel = lazyChunk(() => import('./NotificationPanel').then((m) => m.NotificationPanel), NotificationPanelGone);
 
 /** Bell with the unread count. Opens the notification panel under it. */
 export function NotificationBell() {

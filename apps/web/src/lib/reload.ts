@@ -119,13 +119,14 @@ export const noticeServerVersion = (server: unknown, remote: boolean = activeSer
 /**
  * What the server answers for a file now: its status, or null when no answer came (offline, the
  * request blocked or aborted). A HEAD, past every cache: the worker answers only GETs, and a
- * response the browser kept from before says nothing about the server today.
+ * response the browser kept from before says nothing about the server today. A redirected answer is
+ * none either: behind a login proxy (Cloudflare Access) the HEAD lands on a sign-in page's 200.
  */
 export type FileProbe = (url: string) => Promise<number | null>;
 
 export const probeFile: FileProbe = (url) =>
   fetch(url, { method: 'HEAD', cache: 'no-store' }).then(
-    (res) => res.status,
+    (res) => (res.redirected ? null : res.status),
     () => null,
   );
 
