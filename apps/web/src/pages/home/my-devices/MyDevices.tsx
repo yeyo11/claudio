@@ -14,7 +14,10 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { Empty, Segmented, Skeleton } from '@claudio/ui/components/ui';
 import { formatBytes, formatDate, formatNumber, timeAgo, truncate } from '@claudio/ui/lib/format';
 import { COARSE, NARROW, useMediaQuery } from '@claudio/ui/lib/media';
-import { isEnrolled, useMeshStatus } from '../../../lib/api/me';
+import { activeDeviceId } from '@claudio/ui/lib/server-scope';
+import { ApiRequestError } from '../../../api';
+import { isEnrolled, useMeshStatus, useMyDevices } from '../../../lib/api/me';
+import { codeKey, deviceUnreached } from '../../../lib/devices-model';
 import { myDevicesApi, myDevicesKeys, myDevicesUnavailable, useMyDevicesPages, type MyDevicesUnavailable } from '../../../lib/api/my-devices';
 import { myDevicesSettingsApi, myDevicesSettingsKeys, useOwnDevicesWake } from '../../../lib/api/my-devices-settings';
 import { sharingApi, sharingKeys, useSharedProject } from '../../../lib/api/sharing';
@@ -61,6 +64,21 @@ export function ProjectMyDevices({ project }: { project: Project }) {
       me={{ person: identity?.person ?? null, personName: identity?.personName ?? null, device: identity?.deviceId ?? null }}
     />
   );
+}
+
+/**
+ * Why the stream could not be read, worded: on another device's page, whose project is read there
+ * through the mesh, a refusal that says the device could not be reached names it and why; anything
+ * else is the plain "could not be read".
+ */
+function useLoadFailure(error: unknown): string {
+  const { t } = useTranslation(['myDevices', 'devices']);
+  const device = activeDeviceId();
+  const devices = useMyDevices(device !== null);
+  const name = devices.data?.find((d) => d.device === device)?.name ?? null;
+  const code = error instanceof ApiRequestError ? deviceUnreached(error.code) : null;
+  if (!device || !name || !code) return t('errors.loadFailed');
+  return t('errors.deviceUnreachable', { device: name, reason: t(`devices:codes.${codeKey(code)}`) });
 }
 
 /** Marks as seen the newest unread post on screen while the tab is in view; the position never goes back */
@@ -278,6 +296,7 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
   const { observe, markOne } = useSeen(project.id, threads, fresh && filter === 'all');
   const [drafts] = useState(createDrafts);
   const menu = useTabMenu(project.id, project.name, head?.size ?? null);
+  const loadFailure = useLoadFailure(pages.error);
 
   const setThread = useCallback(
     (op: string | null) => {
@@ -406,8 +425,8 @@ function MyDevicesScreen({ project, shared, me }: { project: Project; shared: bo
   else if (pages.isError)
     stream = (
       <div className="ch-problem-row">
-        <p className="ch-problem tone-bad" role="alert">
-          {t('errors.loadFailed')}
+        <p className="ch-problem tone-bad" role="alert" data-testid="my-devices-load-failed">
+          {loadFailure}
         </p>
         <button type="button" className="btn btn-small" onClick={() => void pages.refetch()}>
           {t('errors.retry')}

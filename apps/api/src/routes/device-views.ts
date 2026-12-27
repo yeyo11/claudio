@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { DeviceAutoUpdater, DeviceAutoUpdateError, MeshError, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
+import { DeviceAutoUpdater, DeviceAutoUpdateError, MeshError, devicesChats, devicesNotifications, devicesOrchestrations, readJsonAnswer, retryWhenLost, updateDevices, type Core, type DeviceAnswer, type DeviceCall, type DeviceCaller } from '@claudio/core';
 import type { DeviceAutoUpdateView, MyDevice, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
 import { gatewayCallerRefusal } from './forward.ts';
 import { askHere, type InProcessClaimStore } from './forwarded.ts';
@@ -76,15 +76,19 @@ export const deviceViewRoutes: FastifyPluginAsync<{ core: Core; root: FastifyIns
   const callerAs = (actor: string): DeviceCaller => {
     const fetch = async (device: MyDevice, call: DeviceCall, signal: AbortSignal): Promise<DeviceAnswer> => {
       if (device.self) return askHere(root, claims, actor, { ...call, signal });
-      const res = await mesh.forwardClient().request(device.device, {
-        method: call.method,
-        path: call.path,
-        headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
-        ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-        signal,
+      // A read whose connection to the device was lost on the way, head or body, is asked once more
+      return retryWhenLost({ method: call.method, body: call.body, signal }, async () => {
+        const res = await mesh.forwardClient().request(device.device, {
+          method: call.method,
+          path: call.path,
+          headers: { accept: 'application/json', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
+          ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+          signal,
+          retry: false,
+        });
+        const read = await readJsonAnswer(res.body, call.maxBytes, signal);
+        return { status: res.status, ...read };
       });
-      const read = await readJsonAnswer(res.body, call.maxBytes, signal);
-      return { status: res.status, ...read };
     };
     return (device, call) => {
       if (call.method !== 'GET') return fetch(device, call, call.signal);

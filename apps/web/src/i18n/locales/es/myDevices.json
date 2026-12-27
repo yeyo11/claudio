@@ -123,6 +123,7 @@
   },
   "errors": {
     "loadFailed": "No se ha podido leer Mis dispositivos.",
+    "deviceUnreachable": "No se ha podido contactar con {{device}}: {{reason}}.",
     "retry": "Reintentar",
     "forked": "El historial de este dispositivo se bifurcó en este repositorio y ya no escribe aquí: vuelve a vincularlo como dispositivo nuevo.",
     "tooLong": "El texto es demasiado largo: divídelo en varias publicaciones.",

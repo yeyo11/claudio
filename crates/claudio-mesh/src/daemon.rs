@@ -62,6 +62,13 @@ macro_rules! log {
 /// transfer with it.
 pub const RELAY_OFFLINE_AFTER: Duration = Duration::from_secs(15);
 
+/// How long a device whose connection the other side closed as a duplicate has to come back on the
+/// connection that won before it counts as offline. Two devices that dial each other at once each
+/// keep the connection the lower id dialled; one side may see its own closed before the winner is
+/// registered there, and taking the device offline in that instant closed its forwarding connection
+/// with every request in flight on it.
+pub const REJOIN_GRACE: Duration = Duration::from_secs(3);
+
 /// When a device was last heard from. A frame on the control stream counts, and so does any
 /// datagram on any connection with it (plan §7.6d): on a relay path the control frames wait behind
 /// a forwarded transfer, whose data shows the device is there all the same.
@@ -412,6 +419,9 @@ pub struct Daemon {
     /// Lock order: `peers` before `id`, never the other way round
     peers: Mutex<HashMap<String, Peer>>,
     dialing: Mutex<HashMap<String, Option<Backoff>>>,
+    /// Devices whose connection was closed as a duplicate, waiting for the one that won
+    /// ([`REJOIN_GRACE`]); still online for whoever asks the presence events
+    rejoining: Mutex<HashSet<String>>,
     enrolments: Mutex<Enrolments>,
     limiter: Mutex<RateLimiter>,
     unadmitted: Arc<Semaphore>,
@@ -544,6 +554,7 @@ impl Daemon {
             events,
             peers: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashMap::new()),
+            rejoining: Mutex::new(HashSet::new()),
             enrolments: Mutex::new(Enrolments::default()),
             limiter: Mutex::new(RateLimiter::default()),
             unadmitted: Arc::new(Semaphore::new(MAX_UNADMITTED)),
@@ -2457,7 +2468,8 @@ impl Daemon {
             log!("refused {}: revoked after its admission", &device[..8.min(device.len())]);
             return false;
         }
-        let mut was_online = false;
+        // A device coming back on the connection that won a duplicate never went offline
+        let mut was_online = self.rejoining.lock().unwrap().remove(device);
         if let Some(old) = peers.get(device)
             && old.conn.close_reason().is_none()
         {
@@ -2597,9 +2609,27 @@ impl Daemon {
         };
         if let Some(p) = removed {
             self.mine_peers.lock().unwrap().remove(&device);
-            self.went_offline(&device, &p.name, &reason);
-            let id = self.id.lock().unwrap();
-            self.persist(&id);
+            if closed_as_duplicate(&conn) {
+                // The device dialled this one too, and the other side kept that connection: it is
+                // on its way. Its forwarding connections and the requests on them stay; the device
+                // counts as offline only if no session comes back within the grace
+                self.rejoining.lock().unwrap().insert(device.clone());
+                let d = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(REJOIN_GRACE).await;
+                    let back = d.peers.lock().unwrap().contains_key(&device);
+                    if !back && d.rejoining.lock().unwrap().remove(&device) {
+                        d.went_offline(&device, &p.name, &reason);
+                        let id = d.id.lock().unwrap();
+                        d.persist(&id);
+                    }
+                });
+            } else {
+                self.rejoining.lock().unwrap().remove(&device);
+                self.went_offline(&device, &p.name, &reason);
+                let id = self.id.lock().unwrap();
+                self.persist(&id);
+            }
         }
         // Let a queued close flush; the writer ends once every sender is gone
         drop(tx);
@@ -3977,6 +4007,14 @@ pub(crate) fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr 
         addr = addr.with_relay_url(r);
     }
     addr
+}
+
+/// Whether the other side closed this connection because it keeps another one with this device.
+fn closed_as_duplicate(conn: &Connection) -> bool {
+    matches!(
+        conn.close_reason(),
+        Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == close::DUPLICATE.into()
+    )
 }
 
 fn bad_state(e: impl std::fmt::Display) -> RpcError {
