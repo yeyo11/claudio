@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/yeyo11/claudio/compare/v0.26.1...v0.27.0) (2026-12-27)
+
+
+### Features
+
+* **mesh:** own devices in the shared project, mesh tools for workers, and My devices ([#367](https://github.com/yeyo11/claudio/issues/367)) ([45f0256](https://github.com/yeyo11/claudio/commit/45f0256613b667ab788256244169e429d3b755f8))
+
 ## [0.26.1](https://github.com/yeyo11/claudio/compare/v0.26.0...v0.26.1) (2026-12-25)
 
 
