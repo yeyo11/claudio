@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-27T18:00:00Z
+updated_at: 2026-12-27T21:00:00Z
 tags:
     - mesh
     - agents
@@ -149,6 +149,14 @@ no process). The checks, in order:
     since a wake keeps a slot that long; null is none) → queue with `retryInMs`;
 11. a respawn finds no run slot → queue;
 12. the account the turn would run on is out or at the quota guard (0.85 by default) → queue.
+
+`WakeService.evaluate` asks a chat's waiting messages in the order they arrived and delivers at most
+one. A message waiting for a reason that holds for the whole chat (`CHAT_WIDE_QUEUE_REASONS`: `role`,
+`busy`, `no-slot`, a message ahead) stops it there, so the ones behind keep their order. Any other reason
+is about that message alone (who sent it, its project's policy, the budget of the policy that decides
+it), so the next one is asked: one worker's message held with `sender`, or a shared project's held with
+`policy-off`, never keeps a person's chat from waking the same chat later (wake-sender-head-of-line of
+the 2026-12-27 review). Messages from one sending chat get the same answer, so they stay in order.
 
 **Which chats a message may wake.** The owner's ruling 2 on H4 of the security review. One table in the
 code, `WAKE_ROLE_TABLE` (`wake-policy.ts`), with a test that holds it; this is it:

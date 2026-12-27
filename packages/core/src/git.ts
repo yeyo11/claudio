@@ -1008,6 +1008,21 @@ export async function isAncestorAsync(dir: string, ancestor: string, descendant:
   }
 }
 
+/**
+ * Whether merging `theirs` into `ours` conflicts, asked of git without touching any worktree or index
+ * (`merge-tree --write-tree`: exit 1 is a conflict, 0 a clean merge). Throws when git cannot tell.
+ */
+export function conflictsAsync(dir: string, ours: string, theirs: string): Promise<boolean> {
+  const args = ['merge-tree', '--write-tree', '--no-messages', '--name-only', ours, theirs];
+  return new Promise((resolveOut, reject) => {
+    execFile('git', ['-C', dir, ...args], { timeout: 60_000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (!err) return resolveOut(false);
+      if (err.code === 1) return resolveOut(true);
+      reject(gitFailure(args, Object.assign(err, { stdout, stderr })));
+    });
+  });
+}
+
 export async function resolveCommitAsync(dir: string, sha: string): Promise<string | null> {
   if (!/^[0-9a-f]{4,64}$/i.test(sha)) return null;
   try {

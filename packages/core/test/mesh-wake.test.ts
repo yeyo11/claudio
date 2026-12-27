@@ -13,7 +13,7 @@ import { chatWakeHost } from '../src/coordination/chat-host.ts';
 import { MESH_MESSAGE_PREFIX, meshEnvelope } from '../src/coordination/envelope.ts';
 import { HybridClock } from '../src/coordination/hlc.ts';
 import { MeshInbox, MeshOutbox } from '../src/coordination/inbox.ts';
-import { COORDINATION_VERSION, type WakeMessage } from '../src/coordination/transport.ts';
+import { COORDINATION_VERSION, MY_SPACE_PROJECT, type WakeMessage } from '../src/coordination/transport.ts';
 import { WakeService, type WakeChatView, type WakeHost } from '../src/coordination/wake.ts';
 import { DEFAULT_WAKE_POLICY } from '../src/coordination/wake-policy.ts';
 import { Db, MESH_INBOX_SCHEMA_VERSION, MESH_SENDER_RUN_SCHEMA_VERSION, migrate } from '../src/db.ts';
@@ -230,6 +230,54 @@ test('the minimum interval and the daily cap hold a second wake back', async () 
     r.advance(60_000);
     const third = await r.send('three');
     assert.equal(r.inbox.get(third.id)?.reason, 'daily-cap');
+  } finally {
+    r.close();
+  }
+});
+
+/** A message from another of Jose's own devices, through the My devices space, from a chat `run` drives */
+function ownWake(id: string, run: 'person' | 'claudio'): WakeMessage {
+  return { ...wake(id, `from a ${run} chat`), project: `${MY_SPACE_PROJECT}repo`, from: { chat: `c-${run}`, agent: null, run } };
+}
+
+test("a message held for who sent it does not hold back the next one to the same chat (wake-sender-head-of-line)", () => {
+  const r = rig();
+  try {
+    // A worker on Jose's other device writes to his interactive chat: kept for the chat to read, never a turn
+    r.jose.receive({ message: ownWake('m-worker', 'claudio'), signer: signer('jose', 'd3') });
+    assert.equal(r.inbox.get('m-worker')?.reason, 'sender');
+    // His own interactive chat there writes next: that one wakes the chat, behind the held one
+    r.jose.receive({ message: ownWake('m-person', 'person'), signer: signer('jose', 'd3') });
+    assert.deepEqual(r.delivered.map((d) => d.messageId), ['m-person']);
+    assert.equal(r.inbox.get('m-person')?.state, 'delivered');
+    assert.equal(r.inbox.get('m-worker')?.state, 'queued', 'the held one stays in the inbox for the agent to read');
+    assert.equal(r.inbox.get('m-worker')?.reason, 'sender');
+  } finally {
+    r.close();
+  }
+});
+
+test("a message held by its shared project's policy does not hold back one from the person's own devices", async () => {
+  const r = rig({ policy: DEFAULT_WAKE_POLICY });
+  try {
+    const shared = await r.send('fyi');
+    assert.equal(r.inbox.get(shared.id)?.reason, 'policy-off');
+    r.jose.receive({ message: ownWake('m-own', 'person'), signer: signer('jose', 'd3') });
+    assert.deepEqual(r.delivered.map((d) => d.messageId), ['m-own']);
+    assert.equal(r.inbox.get(shared.id)?.state, 'queued');
+  } finally {
+    r.close();
+  }
+});
+
+test('a reason that holds for the whole chat still keeps every message in order behind the first', async () => {
+  const r = rig({ view: { role: 'worker-finished' } });
+  try {
+    r.jose.receive({ message: ownWake('m-person', 'person'), signer: signer('jose', 'd3') });
+    const later = await r.send('two');
+    assert.equal(r.inbox.get('m-person')?.reason, 'role');
+    assert.equal(r.inbox.get(later.id)?.reason, null, 'not asked: the chat refuses every message for the same reason');
+    assert.equal(r.delivered.length, 0);
   } finally {
     r.close();
   }
