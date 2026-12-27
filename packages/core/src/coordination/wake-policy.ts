@@ -161,6 +161,16 @@ export type WakeRejectReason = 'revoked' | 'not-member' | 'not-listed' | 'chat-g
 export type WakeQueueReason = 'policy-off' | 'role' | 'sender' | 'bypass' | 'busy' | 'queued-ahead' | 'daily-cap' | 'interval' | 'no-slot' | 'quota';
 
 /**
+ * The queue verdicts that hold for every message to the chat, whoever sent it: what the chat is, whether
+ * it can take a turn now, a free slot. A message waiting for one of these holds back the ones behind it,
+ * which keeps them in order. Every other reason is about this one message, as who sent it, its project's
+ * policy or the budget of the policy that decides it (own devices or a shared project's): a message behind
+ * it may be allowed, and stopping there would leave the chat unwoken for as long as the first one waits,
+ * which for `sender` or `policy-off` is for good (wake-sender-head-of-line of the 2026-12-27 review).
+ */
+export const CHAT_WIDE_QUEUE_REASONS: ReadonlySet<WakeQueueReason> = new Set<WakeQueueReason>(['role', 'busy', 'queued-ahead', 'no-slot']);
+
+/**
  * The order is the order of the checks: who sent it, whether the person lets them wake this chat,
  * whether the chat can take a turn now, then the budgets.
  */
