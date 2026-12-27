@@ -110,8 +110,7 @@
       "failed": "Fallida",
       "pending": "Aún no ha empezado",
       "stopped": "Detenida antes de terminar",
-      "interrupted": "Interrumpida por un reinicio",
-      "notMerged": "Terminada, pero sin fusionar en la rama del grafo"
+      "interrupted": "Interrumpida por un reinicio"
     },
     "badgeNotMerged": "Sin fusionar",
     "attentionPaths_one": "Conflicto en",

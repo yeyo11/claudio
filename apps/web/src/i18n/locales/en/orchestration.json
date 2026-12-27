@@ -110,8 +110,7 @@
       "failed": "Failed",
       "pending": "Not started yet",
       "stopped": "Stopped before it finished",
-      "interrupted": "Interrupted by a restart",
-      "notMerged": "Completed, but not merged into the graph's branch"
+      "interrupted": "Interrupted by a restart"
     },
     "badgeNotMerged": "Not merged",
     "attentionPaths_one": "Conflict in",

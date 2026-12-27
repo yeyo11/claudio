@@ -671,7 +671,7 @@ function TaskSummaryLine({ orch, task }: { orch: Orchestration; task: Orchestrat
   switch (task.status) {
     case 'completed':
       tone = notMerged(task) ? 'bad' : 'ok';
-      text = notMerged(task) ? t('board.box.notMerged') : (attempt ?? t('board.box.completed'));
+      text = notMerged(task) ? t('board.badgeNotMerged') : (attempt ?? t('board.box.completed'));
       break;
     case 'failed':
       tone = 'bad';
