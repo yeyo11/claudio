@@ -1,7 +1,8 @@
 import type { Project } from '@claudio/shared';
 import { BookText, ChevronRight, Contact, FileText, FolderX, GitFork, Hash, LayoutDashboard, Layers, LockKeyhole, Package, Pencil, SlidersHorizontal, SquareKanban, Users, type LucideIcon } from 'lucide-react';
 import { ALL_PROJECTS_LAYOUT } from '@claudio/shared';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazyPage } from '../components/ReloadOffer';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useDocuments, useOpenTaskCount, useTeam } from '../api';
@@ -28,18 +29,18 @@ import { useProjectResourceCount } from './home/resources/data';
 import { asProjectView, legacyTabRedirect, projectViews, type ProjectViewId } from './dashboard/views';
 
 // The dashboard is what most visits are for; the project's other tabs load when opened
-const ProjectSettings = lazy(() => import('./home/ProjectSettings').then((m) => ({ default: m.ProjectSettings })));
-const ProjectMemory = lazy(() => import('./home/ProjectMemory').then((m) => ({ default: m.ProjectMemory })));
-const ProjectResources = lazy(() => import('./home/ProjectResources').then((m) => ({ default: m.ProjectResources })));
-const ProjectHarness = lazy(() => import('./home/harness/ProjectHarness').then((m) => ({ default: m.ProjectHarness })));
-const ProjectDocuments = lazy(() => import('./documents/Documents').then((m) => ({ default: m.ProjectDocuments })));
-const ProjectWorktrees = lazy(() => import('./home/ProjectWorktrees').then((m) => ({ default: m.ProjectWorktrees })));
+const ProjectSettings = lazyPage(() => import('./home/ProjectSettings').then((m) => m.ProjectSettings));
+const ProjectMemory = lazyPage(() => import('./home/ProjectMemory').then((m) => m.ProjectMemory));
+const ProjectResources = lazyPage(() => import('./home/ProjectResources').then((m) => m.ProjectResources));
+const ProjectHarness = lazyPage(() => import('./home/harness/ProjectHarness').then((m) => m.ProjectHarness));
+const ProjectDocuments = lazyPage(() => import('./documents/Documents').then((m) => m.ProjectDocuments));
+const ProjectWorktrees = lazyPage(() => import('./home/ProjectWorktrees').then((m) => m.ProjectWorktrees));
 // The Tasks board itself: it reads the selected project, which on this page is the one shown
-const ProjectBoard = lazy(() => import('./tasks/Board').then((m) => ({ default: m.Board })));
-const ProjectTeam = lazy(() => import('./team/Team').then((m) => ({ default: m.ProjectTeam })));
-const ProjectPeople = lazy(() => import('./home/people/People').then((m) => ({ default: m.ProjectPeople })));
-const ProjectChannel = lazy(() => import('./home/channel/Channel').then((m) => ({ default: m.ProjectChannel })));
-const ProjectMyDevices = lazy(() => import('./home/my-devices/MyDevices').then((m) => ({ default: m.ProjectMyDevices })));
+const ProjectBoard = lazyPage(() => import('./tasks/Board').then((m) => m.Board));
+const ProjectTeam = lazyPage(() => import('./team/Team').then((m) => m.ProjectTeam));
+const ProjectPeople = lazyPage(() => import('./home/people/People').then((m) => m.ProjectPeople));
+const ProjectChannel = lazyPage(() => import('./home/channel/Channel').then((m) => m.ProjectChannel));
+const ProjectMyDevices = lazyPage(() => import('./home/my-devices/MyDevices').then((m) => m.ProjectMyDevices));
 
 type TabId = 'summary' | ProjectViewId;
 

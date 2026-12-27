@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyPage } from '../../../components/ReloadOffer';
 import { useTranslation } from 'react-i18next';
 import { Loading } from '@claudio/ui/components/ui';
 import { EvalsSettings, RunsSettings, SpendSettings } from '../AppSettingsCards';
@@ -6,7 +7,7 @@ import { sectionLabel, settingsHref } from '../settingsGroups';
 import { SettingsRowSection, SettingsSection, type GroupScreenProps } from './Section';
 
 // Its own chunk: the charts and their stylesheet are for the one screen that draws them
-const MachinePage = lazy(() => import('../MachinePage').then((m) => ({ default: m.MachinePage })));
+const MachinePage = lazyPage(() => import('../MachinePage').then((m) => m.MachinePage));
 
 /**
  * Settings → Runs & spend (docs/plans/settings-ia.md §6.7): what a new run gets, what all of it may

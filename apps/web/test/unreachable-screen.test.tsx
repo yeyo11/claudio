@@ -12,6 +12,9 @@ import i18n from '../src/i18n';
 import { dismissReloadOffer, noticeChunkFailure, ReloadOffers } from '../src/lib/reload.ts';
 import { reachability } from '../src/lib/reachability.ts';
 
+// Outside a browser there is no page address: the files a chunk error names resolve against this origin
+const GONE_CHUNK = new TypeError('Failed to fetch dynamically imported module: http://claudio.invalid/assets/Usage-Aa11.js');
+
 const realFetch = globalThis.fetch;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -134,7 +137,8 @@ test('the countdown never reads zero while a wait is on', () => {
 
 test('the reload banner steps aside while the server cannot be reached, and comes back with it', async () => {
   network(() => new Response('{}', { status: 200 }));
-  await noticeChunkFailure();
+  // The server says the file is gone: a new version
+  await noticeChunkFailure(GONE_CHUNK, async () => 404);
   assert.match(renderToStaticMarkup(<ReloadBanner />), /data-testid="reload-banner"/, 'a chunk that is gone with the server there is a new version');
   network(down);
   await reachability.suspect(true);
@@ -146,9 +150,10 @@ test('the reload banner steps aside while the server cannot be reached, and come
 
 test('a chunk that failed because the network did is not a new version', async () => {
   const offers = new ReloadOffers('1.0.0');
-  await noticeChunkFailure({ suspect: async () => false }, offers);
+  // No answer at all: offline, or the request was blocked or aborted
+  await noticeChunkFailure(GONE_CHUNK, async () => null, offers);
   assert.equal(offers.current(), null);
-  await noticeChunkFailure({ suspect: async () => true }, offers);
+  await noticeChunkFailure(GONE_CHUNK, async () => 404, offers);
   assert.deepEqual(offers.current(), { reason: 'stale' });
 });
 

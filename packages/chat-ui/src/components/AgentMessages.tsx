@@ -1,5 +1,6 @@
 import { ArrowRight, Bot, CalendarClock, CircleCheck, CircleX, Info } from 'lucide-react';
-import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import type { TFunction } from 'i18next';
 import type { RemoteAgentEnd, SystemMessage } from '@claudio/shared';
 import { useTranslation } from 'react-i18next';
@@ -18,8 +19,6 @@ import { deliveryWords, type MeshReceivedView, type MeshSentView } from '../lib/
  * D5 and Design): an agent message card, `sender → receiver`, and a system row with Claudio's mark.
  * Neither is a bubble, because neither was typed by the person following the chat.
  */
-
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 /**
  * Who the agents in a transcript are: the subagent whose transcript it is (none on the lead's), the

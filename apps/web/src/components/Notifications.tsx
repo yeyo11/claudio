@@ -1,5 +1,6 @@
 import { Bell } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazyChunk, Nothing } from '@claudio/ui/lib/chunks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -28,7 +29,7 @@ import { useToast } from '@claudio/ui/components/Toast';
 import { useOtherDevicesWaiting } from './devices/OtherDevicesWaiting';
 
 // The panel (list, preferences, motion) loads on the first click; the shell only carries the bell
-const NotificationPanel = lazy(() => import('./NotificationPanel').then((m) => ({ default: m.NotificationPanel })));
+const NotificationPanel = lazyChunk(() => import('./NotificationPanel').then((m) => m.NotificationPanel), Nothing);
 
 /** Bell with the unread count. Opens the notification panel under it. */
 export function NotificationBell() {

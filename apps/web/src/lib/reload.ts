@@ -4,8 +4,9 @@
 // being current, so all this module does is raise an offer the shell shows as a banner, and carry
 // out the reload once the person presses it.
 import { useSyncExternalStore } from 'react';
+import { chunkFile, isChunkLoadError } from '@claudio/ui/lib/chunks';
 import { activeServerId, LOCAL_SERVER_ID } from '@claudio/ui/lib/server-scope';
-import { reachability, useUnreachable, type Reachability } from './reachability';
+import { useUnreachable } from './reachability';
 
 // Replaced by Vite's `define` with the root package.json's version (vite.config.ts). Under the unit
 // tests nothing replaces it, and `typeof` is the one way to read an undeclared name without throwing.
@@ -24,26 +25,8 @@ export function serverVersionChange(build: string, server: unknown): string | nu
   return server;
 }
 
-// Each engine words it its own way (Chrome, Safari, Firefox), and Vite has one for a stylesheet.
-// WebKit also says "'text/html' is not a valid JavaScript MIME type" when a script URL answered
-// with the shell, and a bare "Load failed" when an import cannot be fetched.
-const CHUNK_ERROR =
-  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS|is not a valid JavaScript MIME type/i;
-// "Load failed" is also what WebKit says about any fetch that fails (the API, an image), so it only
-// counts when the same message names the import or the build's `/assets/` file it was after
-const IMPORT_LOAD_FAILED = /\bLoad failed\b[^]*(?:\bimport|\/assets\/)|(?:\bimport|\/assets\/)[^]*\bLoad failed\b/i;
-
-const isChunkMessage = (message: string): boolean => CHUNK_ERROR.test(message) || IMPORT_LOAD_FAILED.test(message);
-
-/**
- * Whether an error is a lazy chunk that is no longer there. After a deploy the old build's hashed
- * files are gone from the server, so the first route this page has not visited yet fails to load.
- */
-export function isChunkLoadError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return typeof error === 'string' && isChunkMessage(error);
-  const { name, message } = error as { name?: unknown; message?: unknown };
-  return name === 'ChunkLoadError' || (typeof message === 'string' && isChunkMessage(message));
-}
+// Told apart in @claudio/ui, where `lazyChunk` needs it too; re-exported for the app's own callers
+export { isChunkLoadError };
 
 // ---------- the offer ----------
 
@@ -134,15 +117,34 @@ export const noticeServerVersion = (server: unknown, remote: boolean = activeSer
   if (!remote) target.serverVersion(server);
 };
 /**
- * A chunk would not load. With the network down it fails exactly as a deployed-away one does, so
- * before taking it for a new version the server is asked whether it answers: if it does not, the
- * unreachable screen is the explanation and no reload is offered. Exported for the tests, which
- * hand in their own store and offers.
+ * What the server answers for a file now: its status, or null when no answer came (offline, the
+ * request blocked or aborted). A HEAD, past every cache: the worker answers only GETs, and a
+ * response the browser kept from before says nothing about the server today.
  */
-export async function noticeChunkFailure(reach: Pick<Reachability, 'suspect'> = reachability, target: ReloadOffers = offers): Promise<void> {
-  if (await reach.suspect(true)) target.staleChunk();
+export type FileProbe = (url: string) => Promise<number | null>;
+
+export const probeFile: FileProbe = (url) =>
+  fetch(url, { method: 'HEAD', cache: 'no-store' }).then(
+    (res) => res.status,
+    () => null,
+  );
+
+/**
+ * A chunk would not load. That alone says nothing: a navigation that aborted the request, a service
+ * worker stopped with it in flight, or a network blip fail with the same words as a file a deploy
+ * removed, and Vite raises `vite:preloadError` for all of them, handled or not. Only a file the
+ * server says is not there (404, which is what it answers for a missing `/assets/` file, never the
+ * shell) is a page that outlived its build, and only that is offered a reload. An error that does
+ * not name a file of this origin (WebKit's "Importing a module script failed.") cannot be asked
+ * about, so it offers nothing either; a new version still announces itself in the next hello.
+ * Exported for the tests, which hand in their own probe and offers.
+ */
+export async function noticeChunkFailure(error: unknown, probe: FileProbe = probeFile, target: ReloadOffers = offers): Promise<void> {
+  const url = chunkFile(error, typeof location === 'undefined' ? 'http://claudio.invalid/' : location.href);
+  if (url === null) return;
+  if ((await probe(url)) === 404) target.staleChunk();
 }
-export const noticeStaleChunk = (): void => void noticeChunkFailure();
+export const noticeStaleChunk = (error: unknown): void => void noticeChunkFailure(error);
 export const dismissReloadOffer = (): void => offers.dismiss();
 export const holdReloadBanner = (): (() => void) => offers.holdBanner();
 
@@ -216,8 +218,10 @@ export async function reloadApp({
  */
 export function watchChunkErrors(): void {
   if (typeof window === 'undefined') return;
-  window.addEventListener('vite:preloadError', noticeStaleChunk);
+  // Vite raises it for every failed import of a lazy module, even one its caller handles: what it
+  // carries is checked like any other chunk failure, and the import still rejects for its caller
+  window.addEventListener('vite:preloadError', (event) => noticeStaleChunk((event as Event & { payload?: unknown }).payload));
   window.addEventListener('unhandledrejection', (event) => {
-    if (isChunkLoadError(event.reason)) noticeStaleChunk();
+    if (isChunkLoadError(event.reason)) noticeStaleChunk(event.reason);
   });
 }

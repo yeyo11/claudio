@@ -72,15 +72,16 @@ export default async ({ page, api, check }) => {
   }
 
   // ---- A lazy page whose file the deploy removed ----
-  // Blocking the Usage chunk is what a page built before a deploy meets: its import points at a
-  // file the new build no longer has. The route stands in with a page that says so and offers the
+  // The Usage chunk answering 404 is what a page built before a deploy meets: its import points at a
+  // file the new build no longer has, and the server says so (a blocked request would be an aborted
+  // one, which offers nothing; see the dashboard below). The route stands in with a page that says so and offers the
   // reload itself, instead of the app breaking; the banner steps aside while that page shows (one
   // Reload on the screen), and comes back on the next page, since the offer stands.
   await page.goto('/', 1500);
   // The block makes the console report the failed load; what came before it is checked here instead
   const earlier = page.takeErrors();
   check(earlier.length === 0, `console errors before the block:\n  ${earlier.join('\n  ')}`);
-  const unblock = await page.blockUrls(['*/assets/Usage-*.js']);
+  const unblock = await page.answerUrls(['*/assets/Usage-*.js'], 404);
   try {
     await page.goto('/usage', 1500);
     const stale = await page.waitFor(`return (document.querySelector('main')?.innerText ?? '').includes('This page belongs to an older version of Claudio')`, { label: 'the stale page' });
@@ -95,6 +96,32 @@ export default async ({ page, api, check }) => {
     check(banner.includes('Claudio was updated.'), `the missing chunk's offer comes back as the banner on the next page: ${banner}`);
   } finally {
     await unblock();
+  }
+  page.takeErrors();
+
+  // ---- Widget chunks that never arrive ----
+  // What failed mesh-channel.spec.mjs once: the page navigated away while the dashboard was loading
+  // its widgets, the browser aborted those imports, and each widget's error boundary caught one
+  // "Failed to fetch dynamically imported module", which React logs. Vite also raised
+  // `vite:preloadError` for each, which offered "Claudio was updated" though nothing was. Blocking
+  // the widgets' files stands in for the abort: every widget cell says it could not be shown, the
+  // console stays clean, and no reload is offered, since the files are still on the server.
+  await page.goto('/', 0);
+  const widgetFiles = ['*/assets/pulse-*.js', '*/assets/live-*.js', '*/assets/machine-*.js', '*/assets/forYou-*.js'];
+  const unblockWidgets = await page.blockUrls(widgetFiles);
+  try {
+    page.takeErrors();
+    await page.goto('/', 0);
+    const failed = await page.waitFor(`return (document.querySelector('main')?.innerText ?? '').includes('widget could not be shown')`, { label: 'the widget cells that could not load' });
+    check(failed, 'a widget whose code never arrived says so in its own cell');
+    // Past the retry and the check of the file, so a wrong offer would have had time to show
+    await page.sleep(1500);
+    const banner = await page.eval(`return !!document.querySelector(${JSON.stringify(BANNER)})`);
+    check(!banner, 'an aborted widget import does not offer a reload: its file is still there');
+    const widgetErrors = page.takeErrors();
+    check(widgetErrors.length === 0, `aborted widget imports reach the console:\n  ${widgetErrors.join('\n  ')}`);
+  } finally {
+    await unblockWidgets();
   }
   page.takeErrors();
 

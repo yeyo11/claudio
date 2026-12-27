@@ -1,6 +1,7 @@
 import type { WorkItemDetail } from '@claudio/shared';
 import { Pencil } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { LazyMarkdown as Markdown } from '@claudio/ui/components/LazyMarkdown';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { CodeEditor } from '../../../components/CodeEditor';
@@ -10,7 +11,6 @@ import { useReadOnly } from '../board/shared';
 import type { ItemActions } from './hooks';
 import { Tooltip } from '@claudio/ui/components/controls/Tooltip';
 
-const Markdown = lazy(() => import('@claudio/ui/components/Markdown'));
 
 // The head of an imported issue's text, as packages/core/src/trackers/import.ts writes it. It is
 // English because the agents read it; the person reads it here in their language, so the stored
