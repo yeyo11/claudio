@@ -36,6 +36,11 @@ export interface WakeHost {
    * turn. Throws when the chat cannot take it now (it became busy, or a slot was taken meanwhile).
    */
   deliver(chatId: string, text: string, messageId: string, words: string): void;
+  /**
+   * Whether a person drives the chat, for a chat on this device; null when it is not here. What a
+   * message between two chats of this device is judged by when its channel did not say (M2)
+   */
+  drivenByPerson?(chatId: string): boolean | null;
 }
 
 export interface WakeDeps {
@@ -202,9 +207,10 @@ export class WakeService {
     const sender = message.from;
     const ownDevice = sender.person.id === this.self.person;
     const ownPolicy = ownDevice ? this.deps.ownPolicy?.() : undefined;
+    const run = this.deps.inbox.senderRun(message.id) ?? this.localRun(sender.device.id, sender.chat);
     return decideWake({
       policy: this.deps.policy(message.chatId, sender.project),
-      sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id) },
+      sender: { person: sender.person.id, member: this.deps.member(sender.project, sender.person.id), revoked: this.deps.revoked(sender.device.id), ...(run ? { run } : {}) },
       ownDevice,
       mySpace: ownDevice && sender.project.startsWith(MY_SPACE_PROJECT),
       ...(ownPolicy ? { ownDevices: ownPolicy } : {}),
@@ -217,6 +223,13 @@ export class WakeService {
       admission: view?.admission ?? { room: false },
       quota: view?.quota ?? { account: null, utilization: null, out: false },
     });
+  }
+
+  /** Who drives a sending chat of this very device, which this device can read for itself */
+  private localRun(device: string, chat: string): 'person' | 'claudio' | undefined {
+    if (device !== this.self.device || !chat) return undefined;
+    const byPerson = this.deps.host.drivenByPerson?.(chat) ?? null;
+    return byPerson === null ? undefined : byPerson ? 'person' : 'claudio';
   }
 
   private deliver(chatId: string, message: MeshInboxMessage, decision: WakeDecision): WakeDecision {

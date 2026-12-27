@@ -1868,6 +1868,15 @@ export class ChatManager extends EventEmitter {
     };
   }
 
+  /**
+   * Whether a person drives the chat (one they opened: `interactive` for waking) rather than a run Claudio
+   * started by itself; null for a chat this device does not hold. What a message it sends says (M2)
+   */
+  drivenByPerson(id: string): boolean | null {
+    const chat = this.chats.get(id);
+    return chat ? this.wakeRole(chat) === 'interactive' : null;
+  }
+
   /** What the chat is for waking: one a person opened, a graph's by its task, a flow stage, or another run Claudio started */
   private wakeRole(chat: LiveChat): WakeRole {
     const { opts } = chat;
@@ -2498,19 +2507,40 @@ export class ChatManager extends EventEmitter {
    * Call it before sending the turn, so nothing is missed in between. `signal` lets a caller that
    * stopped waiting (a race it lost) take its listener off the chat at once rather than leave it
    * until a result comes, which may be never: the promise then rejects with the signal's reason.
+   * `skipAgentTurns`: a turn another agent's message opened (`startedBy: 'agent'`), and the end of the
+   * process that ran it, are not the result waited for; the wait goes on to the next one. What waits
+   * for a task's or a step's own turn asks for it (H1 of the 2026-12-27 review): a wake that got in
+   * between two of its turns would otherwise hand it another agent's words as its work.
    */
-  nextResult(id: string, signal?: AbortSignal): Promise<RunResult> {
+  nextResult(id: string, signal?: AbortSignal, opts: { skipAgentTurns?: boolean } = {}): Promise<RunResult> {
     const chat = this.chats.get(id);
     if (!chat) return Promise.reject(new ChatNotFoundError());
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const before = chat.lastResult;
+    let before = chat.lastResult;
+    // The last result skipped was an agent's turn: the end of its process is that turn's, not the chat's
+    let afterAgentTurn = false;
     return new Promise((resolvePromise, rejectPromise) => {
+      const skipped = (): boolean => {
+        if (!opts.skipAgentTurns || !chat.lastResult || chat.lastResult === before || chat.lastResult.startedBy !== 'agent') return false;
+        before = chat.lastResult;
+        afterAgentTurn = true;
+        return true;
+      };
       const onEvent = (event: RunEvent) => {
-        if (event.kind === 'result' && chat.lastResult && chat.lastResult !== before) finish(chat.lastResult);
+        if (event.kind === 'result' && chat.lastResult && chat.lastResult !== before) {
+          if (skipped()) return;
+          afterAgentTurn = false;
+          finish(chat.lastResult);
+        }
         // A process stopped for a limit replay (`carrying`) is replaced at once: its end is not the
         // chat's, and the replayed turn's result is the next one (the flake of 2026-10: a worker whose
         // limited process was still exiting ended its task with the replay's stop)
         else if (event.kind === 'status' && ['completed', 'failed', 'stopped'].includes(event.status ?? '') && !chat.respawnQueued && !chat.carrying) {
+          if (skipped()) return;
+          if (afterAgentTurn && chat.lastResult === before) {
+            afterAgentTurn = false;
+            return;
+          }
           finish(
             chat.lastResult && chat.lastResult !== before ? chat.lastResult : ChatManager.ended(chat, event.status ?? 'ended'),
           );
@@ -2530,7 +2560,7 @@ export class ChatManager extends EventEmitter {
     });
   }
 
-  waitForResult(id: string): Promise<RunResult> {
+  waitForResult(id: string, opts: { skipAgentTurns?: boolean } = {}): Promise<RunResult> {
     const chat = this.chats.get(id);
     if (!chat) return Promise.reject(new ChatNotFoundError());
     // A chat that has already ended emits nothing further, so subscribing alone would wait for an
@@ -2538,8 +2568,11 @@ export class ChatManager extends EventEmitter {
     // would hang until the process dies.
     const ended = ChatManager.settled(chat);
     if (ended) return Promise.resolve(ended);
+    const before = chat.lastResult;
     return new Promise((resolvePromise) => {
       const onEvent = (event: RunEvent) => {
+        // Another agent's turn, and the end of its process, are not the one waited for (see `nextResult`)
+        if (opts.skipAgentTurns && chat.lastResult !== before && chat.lastResult?.startedBy === 'agent' && (event.kind === 'result' || event.kind === 'status')) return;
         if (event.kind === 'result' && chat.lastResult) finish(chat.lastResult);
         else if (event.kind === 'status' && ['completed', 'failed', 'stopped'].includes(event.status ?? '')) {
           finish(chat.lastResult ?? ChatManager.ended(chat, event.status ?? 'ended'));
@@ -2633,18 +2666,10 @@ export class ChatManager extends EventEmitter {
    */
   private claudioMcpOf(chat: LiveChat): ChatMcpLaunch | null {
     const { opts } = chat;
-    if (!this.chatMcpLaunch || opts.claudioAssistant || opts.confine || opts.apiPolicy || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER) return null;
+    if (!this.chatMcpLaunch || ChatManager.noCoordination(chat)) return null;
     const claudioMcp = opts.toolConfig?.claudioMcp === true;
     try {
-      const access = this.meshToolsOf?.({
-        cwd: chat.cwd,
-        purpose: opts.purpose ?? null,
-        orchestrationId: chat.meta.orchestrationId ?? null,
-        orchestrationTaskId: chat.meta.orchestrationTaskId ?? null,
-        provider: chat.provider ?? LEGACY_PROVIDER,
-        meshRun: opts.meshRun ?? null,
-        claudioMcp,
-      }) ?? { mesh: 'none', own: 'none' };
+      const access = this.meshToolsOf?.(ChatManager.meshView(chat)) ?? { mesh: 'none', own: 'none' };
       return this.chatMcpLaunch({
         dir: chat.workingDir ?? chat.cwd,
         permissionMode: chat.permissionMode,
@@ -2657,6 +2682,41 @@ export class ChatManager extends EventEmitter {
       const why = errorMessage(err);
       chat.push({ kind: 'notice', text: `This process starts without Claudio's MCP server: ${why}` });
       return null;
+    }
+  }
+
+  /** The chats that never get Claudio's server, so no coordination: the assistant, housekeeping, confined and internal chats */
+  private static noCoordination(chat: LiveChat): boolean {
+    const { opts } = chat;
+    return !!(opts.claudioAssistant || opts.confine || opts.apiPolicy || opts.internal || chat.origin === 'internal' || chat.provider !== LEGACY_PROVIDER);
+  }
+
+  private static meshView(chat: LiveChat): MeshChatView {
+    const { opts } = chat;
+    return {
+      cwd: chat.cwd,
+      purpose: opts.purpose ?? null,
+      orchestrationId: chat.meta.orchestrationId ?? null,
+      orchestrationTaskId: chat.meta.orchestrationTaskId ?? null,
+      provider: chat.provider ?? LEGACY_PROVIDER,
+      meshRun: opts.meshRun ?? null,
+      claudioMcp: opts.toolConfig?.claudioMcp === true,
+    };
+  }
+
+  /**
+   * What the chat may do in the coordination, read now from the same table its process's tools come
+   * from (`meshToolsOf`): what the routes a chat's own token reaches hold it to (M1 of the 2026-12-27
+   * review), so a person's no, or the table's `none`, holds against a direct call too. `none` for a chat
+   * this device does not hold.
+   */
+  coordinationAccess(id: string): CoordinationAccess {
+    const chat = this.chats.get(id);
+    if (!chat || ChatManager.noCoordination(chat) || !this.meshToolsOf) return { mesh: 'none', own: 'none' };
+    try {
+      return this.meshToolsOf(ChatManager.meshView(chat));
+    } catch {
+      return { mesh: 'none', own: 'none' };
     }
   }
 

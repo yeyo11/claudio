@@ -566,7 +566,9 @@ test("another agent's message to a finished worker changes neither the task nor 
   const task = orch?.tasks.find((t) => t.id === 'one');
   const runId = task?.runId;
   assert.ok(runId);
-  const before = structuredClone({ task, integration: orch?.integration, status: orch?.status, costUsd: orch?.costUsd });
+  const { costUsd: taskCost, ...taskBefore } = structuredClone(task as OrchestrationTaskState);
+  const before = structuredClone({ task: taskBefore, integration: orch?.integration, status: orch?.status });
+  const graphCost = orch?.costUsd ?? 0;
   assert.equal(runs.wakeView(runId)?.role, 'worker-finished', 'the wake policy sees a finished task');
 
   // Delivered anyway, as a wake is: its turn runs, writes, and ends with a result of its own
@@ -577,7 +579,167 @@ test("another agent's message to a finished worker changes neither the task nor 
   assert.equal(result.startedBy, 'agent');
   await new Promise((r) => setTimeout(r, 300));
   const after = orchestrator.get(started.id);
-  assert.deepEqual(structuredClone({ task: after?.tasks.find((t) => t.id === 'one'), integration: after?.integration, status: after?.status, costUsd: after?.costUsd }), before);
+  const { costUsd: taskCostAfter, agentTurnsAfterResult, ...taskAfter } = structuredClone(after?.tasks.find((t) => t.id === 'one') as OrchestrationTaskState);
+  assert.deepEqual(structuredClone({ task: taskAfter, integration: after?.integration, status: after?.status }), before);
+  assert.equal(agentTurnsAfterResult, 1, 'the turn is remembered as not the task\'s');
+  // L5 of the 2026-12-27 review: the person pays for that turn either way, so the graph counts it
+  assert.ok(Math.abs(taskCostAfter - result.costUsd) < 1e-9, 'the task\'s cost is its chat\'s');
+  assert.ok(Math.abs((after?.costUsd ?? 0) - (graphCost + result.costUsd - taskCost)) < 1e-9, 'the graph counts the turn\'s cost');
+
+  // M5: a later integration does not commit what that turn wrote as the task's work
+  orchestrator.retryIntegration(started.id);
+  const again = await until(() => orchestrator.get(started.id), (o) => !!o?.integration?.endedAt && o.integration.startedAt !== before.integration?.startedAt, 'the integration to run again');
+  assert.equal(again?.integration?.status, 'merged', again?.integration?.error ?? '');
+  const branch = again?.integration?.branch as string;
+  assert.throws(() => execFileSync('git', ['-C', repo, 'cat-file', '-e', `${branch}:thanks.txt`], { stdio: 'pipe' }), 'thanks.txt is not in the integration branch');
+  assert.ok(execFileSync('git', ['-C', repo, 'cat-file', '-e', `${branch}:one.txt`], { stdio: 'pipe' }) !== undefined, 'the task\'s own work is');
+  const one = again?.tasks.find((t) => t.id === 'one');
+  assert.equal(one?.status, 'completed');
+  assert.equal(one?.attention?.kind, 'uncommitted');
+  assert.match(one?.attention?.message ?? '', /thanks\.txt/);
+  assert.ok(existsSync(join(one?.worktree as string, 'thanks.txt')), 'what the turn wrote stays where it was');
+  db.close();
+});
+
+// H3 of the 2026-12-27 review, and the state 0.26.1 and the earlier builds of this branch left: a task they
+// recorded completed with its own work uncommitted (`task.error` says so). A later integration commits that
+// work; one it still cannot commit leaves the task out of the merge, never "merged" with its branch empty
+test("a task recorded completed with its own work uncommitted, by 0.26.1 or this branch before, is committed by the integration or left out", async () => {
+  const config = { ...tempConfig(), claudeBin: FAKE_CLAUDE };
+  const db = new Db(config);
+  const repo = repoWithCommit();
+  const orchestrator = new Orchestrator(config, new ChatManager(config, db), db);
+  const started = orchestrator.create({ name: 'loose', cwd: repo, worktree: true, tasks: [{ id: 'one', name: 'One', prompt: 'FAKE-WRITE one.txt delivered' }] });
+  const orch = (await until(() => orchestrator.get(started.id), (o) => o?.status === 'completed' && o.integration?.status === 'merged', 'the graph to finish')) as Orchestration;
+  const one = orch.tasks[0] as OrchestrationTaskState;
+  const worktree = one.worktree as string;
+  const reintegrate = async (what: string) => {
+    const before = orchestrator.get(started.id)?.integration?.startedAt;
+    orchestrator.retryIntegration(started.id);
+    return (await until(() => orchestrator.get(started.id), (o) => !!o?.integration?.endedAt && o.integration.startedAt !== before, what)) as Orchestration;
+  };
+
+  writeFileSync(join(worktree, 'late.txt'), 'its own work\n');
+  one.error = "the work was left uncommitted: fatal: Unable to create 'index.lock': File exists.";
+  const committed = await reintegrate('the integration to commit the loose work');
+  assert.equal(committed.integration?.status, 'merged', committed.integration?.error ?? '');
+  execFileSync('git', ['-C', repo, 'cat-file', '-e', `${committed.integration?.branch}:late.txt`], { stdio: 'pipe' });
+  assert.equal(committed.tasks[0]?.error, null);
+
+  writeFileSync(join(worktree, 'later.txt'), 'more of its own work\n');
+  one.error = 'the work was left uncommitted: fatal: the disk is full';
+  const gitDir = execFileSync('git', ['-C', worktree, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(gitDir, 'index.lock'), '');
+  const left = await reintegrate('the integration to leave the task out');
+  assert.equal(left.integration?.status, 'conflicted');
+  assert.ok(!left.integration?.merged.includes('one'));
+  assert.equal(left.tasks[0]?.attention?.kind, 'uncommitted');
+  assert.match(left.integration?.error ?? '', /could not be committed/);
+  db.close();
+});
+
+test('a graph that failed for a reason of its own keeps it when a later integration merges (L3)', async () => {
+  const config = { ...tempConfig(), claudeBin: FAKE_CLAUDE };
+  const db = new Db(config);
+  const repo = repoWithCommit();
+  const orchestrator = new Orchestrator(config, new ChatManager(config, db), db);
+  const started = orchestrator.create({ name: 'own reason', cwd: repo, worktree: true, tasks: [{ id: 'one', name: 'One', prompt: 'FAKE-WRITE one.txt delivered' }] });
+  const orch = (await until(() => orchestrator.get(started.id), (o) => o?.status === 'completed' && o.integration?.status === 'merged', 'the graph to finish')) as Orchestration;
+  // Failed by something that is neither its integration nor its checks
+  orch.status = 'failed';
+  orch.error = 'the synthesis could not run: its account was signed out';
+  const startedAt = orch.integration?.startedAt;
+  orchestrator.retryIntegration(started.id);
+  await until(() => orchestrator.get(started.id), (o) => !!o?.integration?.endedAt && o.integration.startedAt !== startedAt, 'the integration to run again');
+  await new Promise((r) => setTimeout(r, 200));
+  const after = orchestrator.get(started.id);
+  assert.equal(after?.status, 'failed');
+  assert.equal(after?.error, 'the synthesis could not run: its account was signed out');
+
+  // One its integration failed is given back its completion once the integration merges (graphs stored before too)
+  orch.error = 'The integration could not merge every task into x: not merged: one (conflicts in a.txt)';
+  const second = orchestrator.get(started.id)?.integration?.startedAt;
+  orchestrator.retryIntegration(started.id);
+  await until(() => orchestrator.get(started.id), (o) => !!o?.integration?.endedAt && o.integration.startedAt !== second, 'the integration to run a third time');
+  await until(() => orchestrator.get(started.id)?.status, (s) => s === 'completed', 'the graph to read completed again');
+  assert.equal(orchestrator.get(started.id)?.error, null);
+  db.close();
+});
+
+test('a result that cannot be recorded fails its task instead of escaping as an unhandled rejection (L2)', async () => {
+  const { db, repo, orchestrator } = retryGraph();
+  const escaped: unknown[] = [];
+  const onRejection = (reason: unknown) => void escaped.push(reason);
+  process.on('unhandledRejection', onRejection);
+  try {
+    (orchestrator as unknown as { record: () => Promise<void> }).record = () => Promise.reject(new Error('the store refused the write'));
+    const started = orchestrator.create(graphOf(repo, [{ id: 'one', prompt: 'FAKE-WRITE one.txt done' }], { synthesize: false }));
+    const orch = await settle(orchestrator, started.id);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(escaped, []);
+    assert.equal(orch.tasks[0]?.status, 'failed');
+    assert.match(orch.tasks[0]?.error ?? '', /the store refused the write/);
+  } finally {
+    process.off('unhandledRejection', onRejection);
+    db.close();
+  }
+});
+
+test("a turn another agent's message started while a running task waits for its limit is not the task's result (H1)", async () => {
+  // The review of 2026-12-27, H1: the orchestrator took whatever result the chat produced next, so a
+  // wake that got in while the task waited between two of its own turns ended the task "completed" with
+  // the other agent's words, and unblocked what waited on it
+  const { db, repo, runs, orchestrator, taskOf } = providerGraph({ held: true });
+  runs.taskWakeRole = (orchestrationId, taskId) => orchestrator.wakeRoleFor(orchestrationId, taskId);
+  const started = orchestrator.create(graphOf(repo, [{ id: 'a', prompt: 'FAKE-LIMIT-ONCE' }, { id: 'b', prompt: 'after a', dependsOn: ['a'] }], { worktree: false, synthesize: false }));
+  const chat = (await until(() => taskOf(started.id, 'a').runId, (id) => !!id, 'the task to start')) as string;
+  await until(() => runs.atLimit(chat), (limited) => limited, 'the chat to reach its limit');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(taskOf(started.id, 'a').status, 'running', 'a limit is not a failure');
+  // Between its own turns a running task's chat is not a worker at work: a wake waits in its inbox
+  assert.equal(runs.wakeView(chat)?.role, 'worker-between-turns');
+
+  // Delivered anyway, as a wake that got through before is: its turn ends with a result of its own
+  await runs.exited(chat);
+  const next = runs.nextResult(chat);
+  runs.sendMessage(chat, 'thanks, noted', [], undefined, undefined, { source: 'agent', words: 'thanks, noted' });
+  assert.equal((await next).startedBy, 'agent');
+  await new Promise((r) => setTimeout(r, 300));
+  const a = taskOf(started.id, 'a');
+  assert.equal(a.status, 'running', "another agent's turn does not settle the task");
+  assert.equal(a.result, null);
+  assert.equal(taskOf(started.id, 'b').status, 'pending', 'nothing that waits on the task starts');
+
+  // The task's own turn, replayed by the rotation, is still the one that settles it
+  assert.equal(await runs.replayLastTurn(chat, 'another-account'), true);
+  const done = await until(() => taskOf(started.id, 'a').status, (status) => status !== 'running', 'the task to settle after its replayed turn');
+  assert.equal(done, 'completed');
+  orchestrator.stop(started.id);
+  db.close();
+});
+
+test('a running task whose retry waits on a decision is not woken by another agent (H1)', async () => {
+  const { db, repo, runs, orchestrator, taskOf } = retryGraph();
+  runs.taskWakeRole = (orchestrationId, taskId) => orchestrator.wakeRoleFor(orchestrationId, taskId);
+  let release: (() => void) | null = null;
+  // An active `orchestration.retry` whose answer never comes until the test says so; any later question is answered at once
+  orchestrator.decisions = {
+    effective: () => ({ mode: 'active', limited: false }),
+    ask: (point: string) =>
+      point !== 'orchestration.retry' || release
+        ? Promise.resolve(null)
+        : new Promise((resolve) => {
+            release = () => resolve(null);
+          }),
+  } as unknown as NonNullable<Orchestrator['decisions']>;
+  const started = orchestrator.create(graphOf(repo, [{ id: 'flaky', prompt: 'FAKE-FAIL-ONCE the disk was full' }]));
+  await until(() => release, (r) => r !== null, 'the retry decision to be asked');
+  const chat = taskOf(started.id, 'flaky')?.runId as string;
+  assert.equal(taskOf(started.id, 'flaky')?.status, 'running');
+  assert.equal(runs.wakeView(chat)?.role, 'worker-between-turns', 'a decision on the task is open: a wake waits in the inbox');
+  (release as unknown as () => void)();
+  const orch = await settle(orchestrator, started.id);
+  assert.equal(orch.tasks[0]?.status, 'completed');
   db.close();
 });
 

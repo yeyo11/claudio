@@ -62,6 +62,23 @@ const AS_UNAVAILABLE: ReadonlySet<string> = new Set(['unavailable', 'disconnecte
  * The daemon's message names what was wrong with a request, never a passphrase or a file, so a refusal
  * keeps it; a fault of the daemon (an answer of the wrong shape, an unknown error) does not.
  */
+/**
+ * A chat's own token reaches what its process's coordination tools may do, and nothing more (M1 of the
+ * 2026-12-27 review, the owner's ruling): `none` in the table, or the person's `meshTools: false`, refuses
+ * the routes, reads included; `read` refuses the writes. The person's own requests are not held to it.
+ */
+export function chatMayCoordinate(core: Core, req: FastifyRequest<{ Params: { id: string } }>, area: 'mesh' | 'own', doing: 'read' | 'write'): void {
+  const actor = req.actor;
+  if (typeof actor !== 'string' || !actor.startsWith('chat:')) return;
+  const access = core.runtime.coordinationAccess(req.params.id)[area];
+  if (access === 'write' || access === 'ask' || (doing === 'read' && access === 'read')) return;
+  const where = area === 'own' ? 'your own devices' : 'the shared project';
+  throw Object.assign(new Error(`this chat has no ${doing === 'read' && access === 'none' ? '' : 'write '}access to ${where}: its coordination tools are off`), {
+    statusCode: 403,
+    reason: area === 'own' ? 'my-devices.tools-off' : 'mesh.tools-off',
+  });
+}
+
 export function meshErrors(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) => {
     if (!(err instanceof MeshError)) throw err;

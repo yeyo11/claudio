@@ -236,6 +236,9 @@ test('a pull request is held back only for a graph its failed checks failed', ()
   assert.equal(pullRequestHeld({ verificationSpec: { ...spec, failGraph: true }, verification: { ...VERIFIED, status: 'failed' } }), true);
   assert.equal(pullRequestHeld({ verificationSpec: spec, verification: { ...VERIFIED, status: 'failed' } }), false);
   assert.equal(pullRequestHeld({ verificationSpec: { ...spec, failGraph: true }, verification: VERIFIED }), false);
+  // Checks over a branch with no change are no pass: under failGraph they hold the pull request as a failure does (M4)
+  assert.equal(pullRequestHeld({ verificationSpec: { ...spec, failGraph: true }, verification: { ...VERIFIED, status: 'inconclusive' } }), true);
+  assert.equal(pullRequestHeld({ verificationSpec: spec, verification: { ...VERIFIED, status: 'inconclusive' } }), false);
 });
 
 test('the checks are listed only for an open change request whose row the server named', () => {

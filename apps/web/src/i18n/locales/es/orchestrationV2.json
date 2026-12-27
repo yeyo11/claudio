@@ -26,14 +26,16 @@
     "modelDefault": "el del grafo",
     "status": {
       "passed": "superada",
-      "fixed": "arreglada"
+      "fixed": "arreglada",
+      "inconclusive": "no concluyente"
     },
     "summary": {
       "pending": "Las comprobaciones no han empezado: se ejecutan cuando el grafo está fusionado.",
       "running": "Las comprobaciones se están ejecutando sobre la rama de integración.",
       "passed": "Todas las comprobaciones han pasado sobre la rama de integración.",
       "fixed": "Una comprobación ha fallado, el agente la ha arreglado y la repetición ha pasado.",
-      "failed": "Una comprobación sigue fallando. Lee lo que imprimió antes de abrir una pull request."
+      "failed": "Una comprobación sigue fallando. Lee lo que imprimió antes de abrir una pull request.",
+      "inconclusive": "Las comprobaciones han pasado sobre una rama sin cambios respecto a la base del grafo, así que no dicen nada del trabajo de las tareas."
     },
     "attemptsSpent_one": "{{count}} intento del agente.",
     "attemptsSpent_other": "{{count}} intentos del agente.",
@@ -79,6 +81,7 @@
     "failedByIntegrationBody": "Una tarea cuya rama no se pudo fusionar no cuenta como hecha para el grafo, aunque su turno terminara. Resuélvelo y vuelve a integrar:",
     "leftOutConflict": "<mono>{{task}}</mono>: conflictos en <mono>{{paths}}</mono>",
     "leftOutRefused": "<mono>{{task}}</mono>: los hooks del repositorio rechazaron su fusión",
+    "leftOutUncommitted": "<mono>{{task}}</mono>: no se pudo hacer commit de su trabajo",
     "leftOut": "<mono>{{task}}</mono>: su rama no está en la rama de integración",
     "unchanged": "La rama no tenía cambios respecto a la base del grafo, así que estas comprobaciones no dicen nada del trabajo de las tareas.",
     "pullRequestHeld": "No se ofrece pull request: las comprobaciones fallaron y este grafo se lanzó para fallar en ese caso.",

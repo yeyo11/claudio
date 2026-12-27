@@ -416,7 +416,9 @@ function AttentionBox({ task }: { task: OrchestrationTaskState }) {
     <div className="task-box is-bad" role="status">
       <CircleAlert {...ICON_SM} />
       <div className="task-box-text">
-        <span className="strong">{t(attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : 'board.attentionMergeConflict')}</span>
+        <span className="strong">
+          {t(attention.kind === 'commit-refused' ? 'board.attentionCommitRefused' : attention.kind === 'uncommitted' ? 'board.attentionUncommitted' : 'board.attentionMergeConflict')}
+        </span>
         {paths.length > 0 ? (
           <span className="task-attention-detail">
             {t('board.attentionPaths', { count: paths.length })}{' '}

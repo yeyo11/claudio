@@ -128,7 +128,13 @@ no process). The checks, in order:
    their devices, goes by the person's `ownDevices` policy (below); one that came through a shared
    project is also queued while that project's mode is `off`;
 5. the chat's role is not one a message may wake (`WAKE_ROLE_TABLE`, below) → queue with reason
-   `role`: it waits in the inbox for its agent to read, and never starts a turn;
+   `role`: it waits in the inbox for its agent to read, and never starts a turn; and a message whose
+   sending chat is a run Claudio started (`sender.run: 'claudio'`: a graph's worker, a flow run, any
+   other) to an `interactive` chat → queue with reason `sender`, whatever the policy (the owner's ruling
+   on M2 of the 2026-12-27 review). A chat the person drives still wakes another. The private space's
+   message carries `run` in its payload; a message between two chats of one device is read from the
+   chat itself; a shared project's message travels as the daemon's op, which has no such field, so one
+   from another device reads as before (a person's chat);
 6. the chat runs any shell command unasked, by `bypassPermissions` or by `Bash` whole in its allow list
    (`anyCommand`, the same `free` shell as `shellOf`), and the person did not allow it with `allowBypass`
    → queue. The owner's ruling 3 on M5 of the security review: the envelope frames another agent's text,
@@ -151,6 +157,7 @@ code, `WAKE_ROLE_TABLE` (`wake-policy.ts`), with a test that holds it; this is i
 | --- | --- | --- |
 | `interactive` | a chat a person opened | wakes it |
 | `worker` | a graph worker whose task still runs | wakes it |
+| `worker-between-turns` | a graph worker whose task runs but waits between two of its own turns: a decision on its result, its next attempt on its way, a limit's wait, its commit's hooks | waits in the inbox |
 | `worker-finished` | a graph worker whose task ended | waits in the inbox |
 | `worker-tools-off` | a worker whose coordination the person switched off (`meshTools: false` on the task, the graph or the project) | waits in the inbox |
 | `flow-refine`, `flow-work`, `flow-verify` | a stage of the flow | waits in the inbox |
@@ -174,7 +181,17 @@ owner's ruling 1. A limit absent from a stored policy (`bellRings`, `claimsPerPe
 default; null is the person's choice of none, kept across restarts. Those two accept 1 to 10,000 or
 null: a `PUT` of `0` is refused (L1 of the own-devices review; it used to switch the limit off), and a
 `0` written into the file by hand reads as the default, the rest of that project's policy kept. No
-version of Claudio stored a `0` there.
+version of Claudio stored a `0` there. A field 0.26.1 does not know (`bellRings`, `claimsPerPerson`,
+`sendsPerHour`, `postsPerHour`) is written only when the person moved it off its default (L4 of the
+2026-12-27 review): 0.26.1 refuses a policy with an unknown field and puts off in its place, so a
+downgrade now keeps every policy the person left at those defaults.
+
+**A chat's own token reaches what its tools may do.** The `/chats/:id/mesh/*` and
+`/chats/:id/my-devices*` routes ask the same table the process's toolset comes from
+(`ChatManager.coordinationAccess`) when the caller is the chat's own token: `none` (the person's
+`meshTools: false`, a row with no tools) refuses every route, reads included, with `403 mesh.tools-off`
+or `403 my-devices.tools-off`; `read` refuses the writes. The person's own requests are not held to it
+(the owner's ruling on M1 of the 2026-12-27 review).
 
 **Between the person's own devices** ([my-devices-channel.md](my-devices-channel.md)) the policy is
 `ownDevices` in `mesh-wake.json`, beside the per-project policies, and read by `GET`/`PUT

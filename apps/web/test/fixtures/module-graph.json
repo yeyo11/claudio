@@ -655,7 +655,7 @@
   "records [asRecord, isRecord]",
   "registry [WIDGETS, WIDGET_AREAS, WidgetArea, WidgetDefinition, WidgetProps, defaultLayout, missingModules, resolveLayout, widgetDefinition]",
   "relay-rows [ListedRow, RelayItem, ScheduleItem, withRelays]",
-  "reload [BUILD_VERSION, FileProbe, ReloadOffer, ReloadOffers, WORKER_HANDOVER_MS, WorkerContainer, dismissReloadOffer, holdReloadBanner, isChunkLoadError, noticeChunkFailure, noticeServerVersion, noticeStaleChunk, probeFile, reloadApp, serverVersionChange, useReloadOffer, watchChunkErrors]",
+  "reload [BUILD_VERSION, FileProbe, ReloadOffer, ReloadOffers, WORKER_HANDOVER_MS, WorkerContainer, dismissReloadOffer, holdReloadBanner, isChunkLoadError, noticeChunkFailure, noticeServerVersion, noticeStaleChunk, probeFile, reloadApp, serverVersionChange, useReloadOffer, useStandingReloadOffer, watchChunkErrors]",
   "reset-when [resetWhen]",
   "resources [Namespace, SpanishHasNoExtraKeys, defaultNS, en, es, resources, withManyPlurals]",
   "resources [uiEn, uiEs]",

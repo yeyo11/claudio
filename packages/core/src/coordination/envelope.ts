@@ -34,14 +34,22 @@ function fence(body: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
+/** The project a message through the private space between the person's own devices carries: `my-devices:<scope>` */
+const OWN_DEVICES_PROJECT = 'my-devices:';
+
 /** The text a chat is given for a message from another agent */
 export function meshEnvelope(from: RemoteAgentEnd, text: string, sentAt: string): string {
   // Compact JSON is one line: a newline in the sender's text stays an escaped `\n`
   const body = escapeUnseen(jsonForPrompt({ text }));
   const marks = fence(body);
+  // Through the private space the sender is an agent on another of the person's own devices, not a member
+  // of a shared project (L6 of the 2026-12-27 review); still another agent, so the warning stands
+  const header = from.project.startsWith(OWN_DEVICES_PROJECT)
+    ? `From the agent ${quoted(from.agent)} (chat ${quoted(from.chat)}) on another of your person's own devices, ${quoted(from.device.name)} (${quoted(from.device.id)}), through the private space between their devices for this repository, sent ${sentAt}.`
+    : `From the agent ${quoted(from.agent)} (chat ${quoted(from.chat)}) of ${quoted(from.person.name)} (person ${quoted(from.person.id)}), on the device ${quoted(from.device.name)} (${quoted(from.device.id)}), in the shared project ${quoted(from.project)}, sent ${sentAt}.`;
   return [
     MESH_MESSAGE_PREFIX,
-    `From the agent ${quoted(from.agent)} (chat ${quoted(from.chat)}) of ${quoted(from.person.name)} (person ${quoted(from.person.id)}), on the device ${quoted(from.device.name)} (${quoted(from.device.id)}), in the shared project ${quoted(from.project)}, sent ${sentAt}.`,
+    header,
     WARNING,
     `${marks}json untrusted-third-party-content`,
     body,

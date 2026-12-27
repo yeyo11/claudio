@@ -155,9 +155,26 @@ const FILTERS: readonly SharedProjectChannelFilter[] = ['all', 'people', 'agents
  */
 const WAKE_FILE_VERSION = 2;
 
+/**
+ * A policy as the file keeps it: a field newer than 0.26.1 is left out while it holds its default, which it
+ * reads back as. 0.26.1 refuses a policy with a field it does not know and puts off in its place, so a
+ * downgrade kept no policy at all (L4 of the 2026-12-27 review); now it loses only what the person changed
+ * in a newer field, and then the policy reads as off there, the safe way.
+ */
+function downgradable(policy: MeshWakePolicy): Partial<MeshWakePolicy> {
+  const { bellRings, claimsPerPerson, sendsPerHour, postsPerHour, ...known } = policy;
+  return {
+    ...known,
+    ...(bellRings !== DEFAULT_WAKE_POLICY.bellRings ? { bellRings } : {}),
+    ...(claimsPerPerson !== DEFAULT_WAKE_POLICY.claimsPerPerson ? { claimsPerPerson } : {}),
+    ...(sendsPerHour !== undefined && sendsPerHour !== null ? { sendsPerHour } : {}),
+    ...(postsPerHour !== undefined && postsPerHour !== null ? { postsPerHour } : {}),
+  };
+}
+
 interface WakeFile {
   v: typeof WAKE_FILE_VERSION;
-  projects: Record<string, MeshWakePolicy>;
+  projects: Record<string, Partial<MeshWakePolicy>>;
   /** Messages between the person's own chats on their own devices (docs/my-devices-channel.md); its default when absent */
   ownDevices?: OwnDevicesWakePolicy;
 }
@@ -945,7 +962,8 @@ export class MeshCoordination {
   }
 
   private async writeWake(): Promise<void> {
-    const file: WakeFile = { v: WAKE_FILE_VERSION, projects: this.policies, ownDevices: this.ownDevices };
+    const projects = Object.fromEntries(Object.entries(this.policies).map(([id, policy]) => [id, downgradable(policy)]));
+    const file: WakeFile = { v: WAKE_FILE_VERSION, projects, ownDevices: this.ownDevices };
     await writeAtomic(join(this.opts.dataDir, MESH_WAKE_FILE), `${JSON.stringify(file, null, 2)}\n`);
   }
 

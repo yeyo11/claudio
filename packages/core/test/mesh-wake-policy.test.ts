@@ -153,6 +153,7 @@ test('the table of wakeable roles', () => {
   const expected: Record<WakeRole, 'wake' | 'inbox'> = {
     interactive: 'wake',
     worker: 'wake',
+    'worker-between-turns': 'inbox',
     'worker-finished': 'inbox',
     'worker-tools-off': 'inbox',
     'flow-refine': 'inbox',
@@ -169,6 +170,18 @@ test('the table of wakeable roles', () => {
       const decision = decideWake(input({ ownDevice, mySpace: ownDevice, chat: { state: 'idle', permissionMode: 'manual', role, anyCommand: false } }));
       assert.deepEqual(decision, expected[role] === 'wake' ? { action: 'wake', respawn: false } : { action: 'queue', reason: 'role' }, `${role}, own device ${String(ownDevice)}`);
     }
+  }
+});
+
+// M2 of the 2026-12-27 review, the owner's ruling: what a run Claudio started sends never wakes an
+// interactive chat, whatever the policy; it waits in the inbox. A person's chat still wakes one, and
+// a message from a device too old to say who sent it reads as before (0.26.1's senders are person's chats)
+test("a message from a run Claudio started waits in an interactive chat's inbox; one from a person's chat wakes it", () => {
+  for (const ownDevice of [false, true]) {
+    const chat = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false } as const;
+    assert.deepEqual(decideWake(input({ ownDevice, chat, sender: { person: 'ana', member: true, revoked: false, run: 'claudio' } })), { action: 'queue', reason: 'sender' }, `own device ${String(ownDevice)}`);
+    assert.deepEqual(decideWake(input({ ownDevice, chat, sender: { person: 'ana', member: true, revoked: false, run: 'person' } })), { action: 'wake', respawn: false });
+    assert.deepEqual(decideWake(input({ ownDevice, chat, sender: { person: 'ana', member: true, revoked: false } })), { action: 'wake', respawn: false });
   }
 });
 

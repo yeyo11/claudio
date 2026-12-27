@@ -71,6 +71,14 @@ const look = async (page, language, theme) => {
   );
 };
 
+// Each peer's browser also holds its first page, and this tab falls behind it again as it goes: a
+// tab behind gets frames only now and then, so its screenshot took seconds and, on a phone's width,
+// never came. Brought to the front right before, it comes at once
+async function shot(page, name) {
+  await page.bringToFront();
+  await page.shot(name);
+}
+
 async function scan(page, check, label) {
   await page.reduceMotion(true);
   const violations = await page.axe();
@@ -151,7 +159,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     label: 'the strip lists PC-Yeyo taking part',
     timeout: 30_000,
   });
-  await other.shot('my-devices-other-device');
+  await shot(other, 'my-devices-other-device');
 
   // ---------- 2. nothing of it on the other person's side ----------
   const herPage = (await ana.api.get(`/projects/${hers}/my-devices`)).body;
@@ -189,7 +197,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
   await openPublish();
   const asked = await his.eval(`return [...document.querySelectorAll('[role=dialog]')].find((d) => d.innerText.includes('Publish to the claudio channel?'))?.innerText ?? ''`);
   check(asked.includes('every member of claudio') && asked.includes(POST), `the dialog names the audience and quotes the post (${asked})`);
-  await his.shot('my-devices-publish-dialog');
+  await shot(his, 'my-devices-publish-dialog');
   await his.click('[role=dialog] .btn', 'Cancel', 600);
   await his.waitFor(`return ![...document.querySelectorAll('[role=dialog]')].some((d) => d.innerText.includes('Publish to the claudio channel?'))`, { label: 'the dialog closed on Cancel' });
   check(!JSON.stringify((await ana.api.get(`/projects/${hers}/sharing/channel`)).body ?? {}).includes(POST), 'Cancel sent nothing to the channel');
@@ -201,7 +209,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     return JSON.stringify(channel ?? {}).includes(POST) ? channel : null;
   }, "the published post in Ana's channel", 30_000);
   check(JSON.stringify(published).includes(me.person), 'it is posted as Yeyo');
-  await his.shot('my-devices-published');
+  await shot(his, 'my-devices-published');
 
   // ---------- 8. a thread closed gives focus back to its post ----------
   await his.goto(`/?project=${pid}&view=my-devices`, 1500);
@@ -234,7 +242,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
   const settings = (await yeyo.api.get('/me/my-devices/settings')).body;
   const stored = [...Object.values(settings?.retention ?? { missing: 1 }), ...Object.values(settings?.limits ?? { missing: 1 })];
   check(stored.length > 0 && stored.every((v) => v === null), `and none is stored (${JSON.stringify(settings)})`);
-  await his.shot('my-devices-settings');
+  await shot(his, 'my-devices-settings');
 
   // ---------- 7. the tab on a phone ----------
   await other.viewport(390, 844);
@@ -246,11 +254,11 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
   await other.eval(onPost(POST, `el.querySelector('.ch-more').click(); return true`));
   await other.waitFor(`return [...document.querySelectorAll('.ch-sheet-item')].some((b) => b.innerText.includes('Copy text'))`, { label: "the post's sheet" });
   check(!(await other.eval(`return [...document.querySelectorAll('.ch-sheet-item')].some((b) => b.innerText.includes('Publish'))`)), 'no Publish in a project that is not shared');
-  await other.shot('my-devices-phone-sheet');
+  await shot(other, 'my-devices-phone-sheet');
   // A thread opened from the sheet replaces the stream; its back arrow comes back to the post, focused
   await other.click('.ch-sheet-item', 'Reply in thread', 600);
   await other.waitFor(`return !!document.querySelector('[data-testid=my-devices-thread]') && !document.querySelector('[data-testid=my-devices-stream]')`, { label: 'the thread in the stream\'s place' });
-  await other.realClick('[data-testid=my-devices-thread] .phone-head-back', 600);
+  await other.tap('[data-testid=my-devices-thread] .phone-head-back', 600);
   await other.waitFor(focusOnPost(POST), { label: 'back on the post, focused, after the phone\'s thread' });
   check(
     await other.eval(onPost(POST, 'const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight')),
@@ -270,7 +278,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     check(privateLine.includes(es ? 'Solo lo ven tus dispositivos' : 'Only your devices see this'), `${label}: the lock line (${privateLine})`);
     check(await his.eval('return document.documentElement.scrollWidth <= innerWidth'), `${label}: no sideways scroll`);
     await scan(his, check, `the My devices tab (${label})`);
-    await his.shot(`my-devices-tab-${language}-${theme}-${width}`);
+    await shot(his, `my-devices-tab-${language}-${theme}-${width}`);
 
     // The thread: the side panel on a desktop, the whole screen on a phone
     if (width < 600) {
@@ -286,7 +294,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     await his.waitFor(`return !!document.querySelector('[data-testid=my-devices-thread]')`, { label: `the thread (${label})` });
     check(await his.eval('return document.documentElement.scrollWidth <= innerWidth'), `${label}: the thread fits`);
     await scan(his, check, `the thread (${label})`);
-    await his.shot(`my-devices-thread-${language}-${theme}-${width}`);
+    await shot(his, `my-devices-thread-${language}-${theme}-${width}`);
 
     // The Publish dialog, asked and left unanswered
     await his.goto(`/?project=${pid}&view=my-devices`, 1500);
@@ -303,10 +311,10 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     await his.waitFor(`return [...document.querySelectorAll('[role=dialog]')].some((d) => d.innerText.includes(${JSON.stringify(title)}))`, { label: `the Publish dialog (${label})` });
     const dialog = await his.eval(`return [...document.querySelectorAll('[role=dialog]')].find((d) => d.innerText.includes(${JSON.stringify(title)}))?.innerText ?? ''`);
     check(dialog.includes(es ? 'todos los miembros de claudio' : 'every member of claudio'), `${label}: the dialog names the audience (${dialog})`);
-    // Opened from the phone's sheet too, the dialog holds the focus: the sheet waits under it
+    // Opened from the phone's sheet too, the dialog holds the focus: the sheet closes first, so it traps nothing
     await his.waitFor(`return [...document.querySelectorAll('[role=dialog]')].some((d) => d.innerText.includes(${JSON.stringify(title)}) && d.contains(document.activeElement))`, { label: `focus inside the Publish dialog (${label})` });
     await scan(his, check, `the Publish dialog (${label})`);
-    await his.shot(`my-devices-publish-${language}-${theme}-${width}`);
+    await shot(his, `my-devices-publish-${language}-${theme}-${width}`);
     await his.press('Escape');
     if (width < 600) await his.emulateTouch(false);
 
@@ -317,7 +325,7 @@ export default async ({ check, peers: { yeyo, rati, ana } }) => {
     check(rule.includes(es ? 'Tus propios agentes no tienen límite salvo que actives uno' : 'Your own agents have no limit unless you turn one on'), `${label}: the card's rule in its language (${rule})`);
     check(await his.eval('return document.documentElement.scrollWidth <= innerWidth'), `${label}: the card fits`);
     await scan(his, check, `the My devices card (${label})`);
-    await his.shot(`my-devices-card-${language}-${theme}-${width}`);
+    await shot(his, `my-devices-card-${language}-${theme}-${width}`);
   }
   await his.viewport(1440, 900);
   await look(his, 'en', 'dark');

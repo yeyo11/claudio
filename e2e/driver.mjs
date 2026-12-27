@@ -550,6 +550,17 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       await sleep(wait);
     },
     /**
+     * A real finger's tap, for a page under `emulateTouch(true)`: there the mouse is turned into touch
+     * and Chrome never acknowledges a `realClick`'s press, which held the spec for the whole 60 s.
+     */
+    async tap(selector, wait = 500) {
+      await this.waitFor(`const el=document.querySelector(${JSON.stringify(selector)});if(!el)return false;el.scrollIntoView({block:'center'});return true;`, { label: `find ${selector}` });
+      const at = await this.eval(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}`);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(wait);
+    },
+    /**
      * Picks `optionText` in a themed Select: clicks its trigger, then the matching [role=option]
      * in the portalled menu. A synthetic click takes Radix's touch path, which opens and selects.
      */
@@ -608,6 +619,10 @@ async function connectTab(wsUrl, { baseUrl, shotsDir, sockets }) {
       await sleep(250);
     },
     /** A headless page is never the focused one, and xterm draws its cursor only on a focused screen. */
+    /** Makes this the browser's active tab: one behind another gets frames only now and then, and a screenshot waits for one */
+    async bringToFront() {
+      await send('Page.bringToFront');
+    },
     async emulateFocus(on = true) {
       await send('Emulation.setFocusEmulationEnabled', { enabled: on });
     },
