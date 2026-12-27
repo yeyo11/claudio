@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Orchestration, OrchestrationTaskState } from '../src/index.ts';
-import { cleanTask, specOfOrchestration, specOfTask, withoutWorkItems } from '../src/index.ts';
+import { cleanTask, isUnchangedNote, specOfOrchestration, specOfTask, unchangedNote, withoutWorkItems } from '../src/index.ts';
 
 const node = (fields: Partial<OrchestrationTaskState> = {}): OrchestrationTaskState => ({
   id: 'agn-1',
@@ -35,4 +35,13 @@ test('a graph without its work items keeps every other field of every node', () 
   assert.deepEqual(bare.tasks.map((t) => t.id), ['agn-1', 'agn-2']);
   assert.equal(bare.tasks[0]?.prompt, 'AGN-1: API');
   assert.equal(spec.tasks[0]?.workItemId, 'item-1', 'the spec it was given is left as it was');
+});
+
+test('the unchanged note is told apart for any branch and base, and nothing else is', () => {
+  const note = unchangedNote('claudio/feat-x', '412bba04cafe0000');
+  assert.ok(note.includes('412bba04:') && !note.includes('cafe'), 'the base is shortened to 8');
+  assert.ok(isUnchangedNote(note));
+  assert.ok(isUnchangedNote(unchangedNote('o/1', 'abcdef0123456789')));
+  assert.ok(!isUnchangedNote(`${note} And more.`), 'a paragraph that only starts with it is not it');
+  assert.ok(!isUnchangedNote('All 1 checks passed.'));
 });
