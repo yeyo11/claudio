@@ -233,7 +233,7 @@ export function draftOfVerification(spec: VerificationSpec | undefined): Verific
 /** The server refuses a pull request for a graph its own failed checks failed, so none is offered. */
 export function pullRequestHeld(orch: Pick<Orchestration, 'verificationSpec' | 'verification'>): boolean {
   if (reviewHolds(orch.verification?.review)) return true;
-  return orch.verificationSpec?.failGraph === true && orch.verification?.status === 'failed';
+  return orch.verificationSpec?.failGraph === true && (orch.verification?.status === 'failed' || orch.verification?.status === 'inconclusive');
 }
 
 /**

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   aheadCount,
   aheadCountAsync,
+  CommitRefusedError,
+  commitAllWithHooksAsync,
   commitsBetween,
   commitsBetweenAsync,
   diffFiles,
@@ -99,4 +101,19 @@ test('the event loop keeps turning while an async git call runs, and stops for t
   // The sync call held the loop for its whole 400 ms: nothing ran in between
   assert.ok(ticks <= 1, `the loop turned ${String(ticks)} times while the sync call held it`);
   running = false;
+});
+
+// L1 of the 2026-12-27 review: only a hook's refusal reads as the hooks'. A commit git itself could not
+// make (here a signing program that fails) leaves HEAD where it was too, and used to be reported as one
+test("a commit git could not make is git's failure, and only a hook's refusal is a CommitRefusedError", async () => {
+  const { dir } = repo();
+  run(dir, 'config', 'commit.gpgsign', 'true');
+  run(dir, 'config', 'gpg.program', 'false');
+  await assert.rejects(commitAllWithHooksAsync(dir, 'signed'), (err: unknown) => err instanceof Error && !(err instanceof CommitRefusedError) && /gpg|sign/i.test(err.message));
+
+  const refused = repo().dir;
+  const hook = join(refused, '.git', 'hooks', 'pre-commit');
+  writeFileSync(hook, '#!/bin/sh\necho "lint: two problems" >&2\nexit 1\n');
+  chmodSync(hook, 0o755);
+  await assert.rejects(commitAllWithHooksAsync(refused, 'linted'), (err: unknown) => err instanceof CommitRefusedError && /two problems/.test(err.output));
 });

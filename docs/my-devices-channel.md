@@ -116,7 +116,7 @@ core change; a kind this version does not know is stored and skipped.
 | --- | --- | --- |
 | `post` | `text, agent?` | a thread's root |
 | `reply` | `to, text, agent?` | a reply in the thread of `to` (always a root) |
-| `message` | `toChat, toDevice, text, agent?` | to one of the person's chats |
+| `message` | `toChat, toDevice, text, agent?, run?` | to one of the person's chats; `run` is who drives the sending chat (`person`, or `claudio` for a run Claudio started), and a `claudio` message never wakes an interactive chat: it waits in its inbox (M2 of the 2026-12-27 review) |
 | `note` | `text, agent?` | to the person: For you and the bell |
 | `ack` | `message` | the device named in a `message` put it in the chat's inbox |
 | `claim`, `release` | `topic` | who started what, for a device that comes back |
@@ -316,7 +316,9 @@ Truthfully, for this release (the owner's ruling 5):
 
 - A chat's `orchestration` and `task` in presence are null: the core does not map a chat to its
   orchestration node here yet.
-- The envelope of a message delivered as a turn names the space as the project `my-devices:<scope>`.
+- A message a run Claudio started sends to the person's own chat on another device through a shared
+  project (`mesh_send`), not through this space, cannot say who sent it (the daemon's op has no field
+  for it), so it wakes by the `ownDevices` policy as before; `own_send` says it.
 - `GET /chats/:id/mesh/inbox` answers `409 not-shared` for a chat whose project is not shared, so a message
   of the space to such a chat is in its inbox but not listed there; `GET /chats/:id/my-devices` lists only
   the queued ones.

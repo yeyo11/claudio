@@ -153,3 +153,80 @@ test("a chat's token is refused the person's routes of the space, reads included
     await app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'none' }), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, host: '127.0.0.1:34331' } });
   }
 });
+
+// M1 of the 2026-12-27 review, the owner's ruling: a person's no to the coordination tools (the table's
+// `none`, `meshTools: false`) holds against a direct call with the chat's own token, not only against the
+// tools its process is handed. Reads need `read`, writes `write` or `ask`; the person is not held to it.
+test("a chat's token whose coordination access is none is refused the chat's own routes; read access reads and does not write", async () => {
+  const created = await app.inject({ method: 'POST', url: '/api/security/token', payload: '{}', headers: { 'content-type': 'application/json' } });
+  const { token } = created.json<{ token: string }>();
+  assert.equal((await inject('PUT', '/api/security/auth', { mode: 'token' })).statusCode, 200);
+  const original = core.runtime.coordinationAccess.bind(core.runtime);
+  try {
+    const as = (bearer: string, method: string, url: string, body?: unknown) =>
+      app.inject({
+        method: method as 'GET',
+        url,
+        headers: { host: '127.0.0.1:34331', authorization: `Bearer ${bearer}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+      });
+    const writes = [
+      ['POST', 'my-devices/posts', { text: 'hi' }, 'my-devices.tools-off'],
+      ['POST', 'my-devices/messages', { toChat: 'chat-2', text: 'wake up' }, 'my-devices.tools-off'],
+      ['POST', 'my-devices/claims', { topic: 'area:auth' }, 'my-devices.tools-off'],
+      ['POST', 'my-devices/claims/release', { topic: 'area:auth' }, 'my-devices.tools-off'],
+      ['POST', 'mesh/messages', { to: 'p', text: 'wake up' }, 'mesh.tools-off'],
+      ['POST', 'mesh/posts', { text: 'hi' }, 'mesh.tools-off'],
+      ['POST', 'mesh/claims', {}, 'mesh.tools-off'],
+      ['POST', 'mesh/claims/release', {}, 'mesh.tools-off'],
+    ] as const;
+    const reads = [
+      ['GET', 'my-devices', 'my-devices.tools-off'],
+      ['GET', 'mesh/inbox', 'mesh.tools-off'],
+      ['GET', 'mesh/outbox', 'mesh.tools-off'],
+      ['GET', 'mesh/claims', 'mesh.tools-off'],
+      ['GET', 'mesh/presence', 'mesh.tools-off'],
+      ['GET', 'mesh/channel', 'mesh.tools-off'],
+    ] as const;
+
+    // A chat this device does not hold has no access at all: refused before anything else is read
+    const stranger = core.security.chatTokens.mint('chat-gone');
+    const refused = await as(stranger, 'POST', '/api/chats/chat-gone/my-devices/messages', { toChat: 'chat-2', text: 'wake up' });
+    assert.equal(refused.statusCode, 403, refused.body);
+    assert.equal(refused.json<{ code: string }>().code, 'my-devices.tools-off');
+
+    // A worker whose task, graph or project said no (`meshTools: false`): none, reads included
+    core.runtime.coordinationAccess = (id) => (id === 'chat-off' ? { mesh: 'none', own: 'none' } : original(id));
+    const off = core.security.chatTokens.mint('chat-off');
+    for (const [method, path, body, code] of writes) {
+      const res = await as(off, method, `/api/chats/chat-off/${path}`, body);
+      assert.equal(res.statusCode, 403, `${method} ${path}: ${res.body}`);
+      assert.equal(res.json<{ code: string }>().code, code, path);
+    }
+    for (const [method, path, code] of reads) {
+      const res = await as(off, method, `/api/chats/chat-off/${path}`);
+      assert.equal(res.statusCode, 403, `${method} ${path}: ${res.body}`);
+      assert.equal(res.json<{ code: string }>().code, code, path);
+    }
+
+    // Read access: every read gets past the check (to whatever the space answers), no write does
+    core.runtime.coordinationAccess = (id) => (id === 'chat-reads' ? { mesh: 'read', own: 'read' } : original(id));
+    const reader = core.security.chatTokens.mint('chat-reads');
+    for (const [method, path] of reads) {
+      const res = await as(reader, method, `/api/chats/chat-reads/${path}`);
+      assert.notEqual(res.json<{ code?: string }>().code?.endsWith('tools-off'), true, `${method} ${path}: ${res.body}`);
+    }
+    for (const [method, path, body, code] of writes) {
+      const res = await as(reader, method, `/api/chats/chat-reads/${path}`, body);
+      assert.equal(res.statusCode, 403, `${method} ${path}: ${res.body}`);
+      assert.equal(res.json<{ code: string }>().code, code, path);
+    }
+
+    // The person is not held to a chat's access
+    const person = await as(token, 'POST', '/api/chats/chat-off/my-devices/messages', { toChat: 'chat-2', text: 'from me' });
+    assert.notEqual(person.json<{ code?: string }>().code, 'my-devices.tools-off', person.body);
+  } finally {
+    core.runtime.coordinationAccess = original;
+    await app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'none' }), headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, host: '127.0.0.1:34331' } });
+  }
+});

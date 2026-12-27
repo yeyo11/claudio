@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ChangedFile, ChangedFileStatus, Commit } from '@claudio/shared';
 
@@ -825,10 +825,38 @@ export async function commitAllWithHooksAsync(dir: string, message: string): Pro
     await gitAsyncText(dir, [...(await identityAsync(dir)), 'commit', '-q', '-m', message], HOOK_TIMEOUT_MS);
   } catch (err) {
     const after = await headCommitAsync(dir).catch(() => null);
-    if (after === before) throw new CommitRefusedError(hookOutput(err, 'commit'));
+    // Only a hook's refusal is the hooks' (L1 of the 2026-12-27 review): a lock, a signing key, a full disk
+    // also leave HEAD where it was, and are git's own failure, said as git said it
+    if (after === before && (await commitHooksRun(dir)) && !gitsOwnFailure(hookOutput(err, 'commit'))) throw new CommitRefusedError(hookOutput(err, 'commit'));
     throw err;
   }
   return headCommitAsync(dir);
+}
+
+/** The hooks a commit runs, any of which can refuse it */
+const COMMIT_HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
+
+/** Whether a commit in `dir` runs any hook: one of {@link COMMIT_HOOKS}, executable, where git looks (`core.hooksPath` included) */
+async function commitHooksRun(dir: string): Promise<boolean> {
+  try {
+    const hooks = await gitAsyncText(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'hooks']);
+    return COMMIT_HOOKS.some((name) => {
+      try {
+        accessSync(join(hooks, name), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    // Unreadable: a refusal stays possible, as before
+    return true;
+  }
+}
+
+/** What git itself says when it, not a hook, could not make a commit: `fatal:` lines, and its signing failure */
+function gitsOwnFailure(output: string): boolean {
+  return /^fatal: /m.test(output) || /^error: gpg failed to sign/m.test(output);
 }
 
 /**

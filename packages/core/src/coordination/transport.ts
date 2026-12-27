@@ -72,8 +72,11 @@ export interface WakeMessage {
   id: string;
   project: string;
   to: { person: string; chat: string };
-  /** The sending chat and its agent or role; the person and device are the signer's */
-  from: { chat: string; agent: string | null };
+  /**
+   * The sending chat and its agent or role; the person and device are the signer's. `run`: who drives the
+   * sending chat (`WakeInput.sender.run`), when the channel carries it (the private space's payload)
+   */
+  from: { chat: string; agent: string | null; run?: 'person' | 'claudio' };
   text: string;
   hlc: Hlc;
 }

@@ -15,7 +15,7 @@ import type {
   MyDevicesThread,
   OwnDevicesWakePolicy,
 } from '@claudio/shared';
-import { meshErrors } from './me.ts';
+import { chatMayCoordinate, meshErrors } from './me.ts';
 
 /**
  * The person's devices as this one sees them (docs/mesh-devices.md): presence, the API range each
@@ -70,28 +70,33 @@ export const myDevicesChannelRoutes: FastifyPluginAsync<{ core: Core }> = async 
 
   app.get<{ Params: { id: string }; Querystring: { since?: string; limit?: string } }>('/chats/:id/my-devices', (req): Promise<MyDevicesChatView> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'own', 'read');
     return space.chatView(req.params.id, req.query);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/my-devices/posts', async (req, reply) => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'own', 'write');
     const posted: MyDevicesPosted = await space.chatPost(req.params.id, req.body);
     return reply.status(201).send(posted);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/my-devices/messages', async (req, reply) => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'own', 'write');
     const sent: MyDevicesSent = await space.chatSend(req.params.id, req.body);
     return reply.status(201).send(sent);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/my-devices/claims', (req): Promise<MyDevicesClaimResult> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'own', 'write');
     return space.chatClaim(req.params.id, req.body);
   });
 
   app.post<{ Params: { id: string }; Body: unknown }>('/chats/:id/my-devices/claims/release', (req): Promise<MyDevicesReleaseResult> => {
     ownChat(req);
+    chatMayCoordinate(core, req, 'own', 'write');
     return space.chatRelease(req.params.id, req.body);
   });
 };

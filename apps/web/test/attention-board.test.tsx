@@ -57,6 +57,17 @@ test("a refused commit is said once, whole, with the hooks' words as a literal",
   assert.match(html, new RegExp(`<code class="mono break[^"]*">${HOOK}</code>`), 'what the hook said is quoted as a literal');
 });
 
+// H3 of the 2026-12-27 review: work git could not commit (a lock, an unfinished merge) is never said as the hooks'
+test('work git could not commit is said as such, never as a refusal of the hooks', async () => {
+  await i18n.changeLanguage('es');
+  const lock = "fatal: Unable to create '/w/.git/worktrees/t/index.lock': File exists.";
+  const locked = task({ status: 'failed', error: `Claudio could not commit the work this task left uncommitted, which is still uncommitted in /w/t: ${lock}`, attention: { kind: 'uncommitted', message: lock } });
+  const html = render(<TaskCard orch={orch([locked])} task={locked} />);
+  assert.ok(text(html).includes('Claudio no pudo hacer commit de trabajo de su worktree'), 'the reason in the page language');
+  assert.ok(!text(html).includes('hooks'), 'not the hooks');
+  assert.ok(!text(html).includes('fusionado'), 'nor a merge conflict');
+});
+
 test('a completed task left out of the merge fails the graph on its node, and its notice names the paths', async () => {
   await i18n.changeLanguage('es');
   const right = task({

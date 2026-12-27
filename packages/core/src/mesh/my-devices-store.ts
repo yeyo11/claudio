@@ -24,7 +24,8 @@ const OP = /^[0-9a-f]{64}$/;
 export type MinePayload =
   | { kind: 'post'; text: string; agent: string | null }
   | { kind: 'reply'; to: string; text: string; agent: string | null }
-  | { kind: 'message'; toChat: string; toDevice: string; text: string; agent: string | null }
+  /** `run`: who drives the sending chat, as its device said (M2 of the 2026-12-27 review); absent from devices that did not */
+  | { kind: 'message'; toChat: string; toDevice: string; text: string; agent: string | null; run?: 'person' | 'claudio' }
   | { kind: 'note'; text: string; agent: string | null }
   | { kind: 'ack'; message: string }
   | { kind: 'claim'; topic: string }
@@ -62,7 +63,7 @@ export function parsePayload(json: string): MinePayload | null {
     case 'message':
       return text === null || !str(raw.toChat, MAX_CHAT_ID) || !str(raw.toDevice, MAX_CHAT_ID)
         ? null
-        : { kind: 'message', toChat: raw.toChat, toDevice: raw.toDevice, text, agent: agentOf(raw.agent) };
+        : { kind: 'message', toChat: raw.toChat, toDevice: raw.toDevice, text, agent: agentOf(raw.agent), ...(raw.run === 'person' || raw.run === 'claudio' ? { run: raw.run } : {}) };
     case 'note':
       return text === null ? null : { kind: 'note', text, agent: agentOf(raw.agent) };
     case 'ack':

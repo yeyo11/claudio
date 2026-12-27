@@ -170,6 +170,8 @@ function verificationState(orch: Orchestration): StepState {
   if (status === 'running') return 'current';
   if (status === 'passed' || status === 'fixed') return 'done';
   if (status === 'failed') return 'failed';
+  // Ran over a branch with no change: it fails the graph under failGraph, and is no pass either way
+  if (status === 'inconclusive') return orch.verificationSpec?.failGraph ? 'failed' : 'skipped';
   if (status === 'pending') return 'pending';
   return settled(orch.status) ? 'skipped' : 'pending';
 }

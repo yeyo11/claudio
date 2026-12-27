@@ -30,6 +30,8 @@ interface InboxRow {
   woke: number;
   /** The private space's scope a message came through; null for a shared project's */
   scope: string | null;
+  /** Who drives the sending chat (`person`, `claudio`), when the channel said; null otherwise and on rows from before */
+  sender_run: string | null;
 }
 
 const STATES: readonly MeshInboxState[] = ['queued', 'delivered', 'rejected', 'undelivered'];
@@ -72,8 +74,8 @@ export class MeshInbox {
     if (known) return { duplicate: true, message: known };
     prepared(
       this.sql,
-      `INSERT INTO mesh_inbox (id, chat_id, project, recipient, sender_person, sender_person_name, sender_device, sender_device_name, sender_chat, sender_agent, text, sent_hlc, sent_at, received_at, state, scope)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+      `INSERT INTO mesh_inbox (id, chat_id, project, recipient, sender_person, sender_person_name, sender_device, sender_device_name, sender_chat, sender_agent, text, sent_hlc, sent_at, received_at, state, scope, sender_run)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
     ).run(
       message.id,
       message.to.chat,
@@ -90,6 +92,7 @@ export class MeshInbox {
       hlcIso(message.hlc),
       at,
       scope,
+      message.from.run ?? null,
     );
     const stored = this.get(message.id);
     if (!stored) throw new Error(`the inbox lost message ${message.id}`);
@@ -108,6 +111,12 @@ export class MeshInbox {
   sender(id: string): RemoteAgentEnd | null {
     const row = prepared(this.sql, 'SELECT * FROM mesh_inbox WHERE id = ?').get(id) as InboxRow | undefined;
     return row ? remoteOf(row) : null;
+  }
+
+  /** Who drives the chat that sent the message, as its channel said; undefined when it did not */
+  senderRun(id: string): 'person' | 'claudio' | undefined {
+    const row = prepared(this.sql, 'SELECT sender_run FROM mesh_inbox WHERE id = ?').get(id) as { sender_run: string | null } | undefined;
+    return row?.sender_run === 'person' || row?.sender_run === 'claudio' ? row.sender_run : undefined;
   }
 
   /** A chat's waiting messages, in the order they arrived */

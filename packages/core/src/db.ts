@@ -2191,6 +2191,9 @@ const MIGRATIONS: ReadonlyArray<string | ((db: DatabaseSync) => void)> = [
      payload    TEXT NOT NULL,
      created_at TEXT NOT NULL
    );`,
+  // Who drives the chat that sent a message, when its channel says (M2 of the 2026-12-27 review): a run
+  // Claudio started never wakes an interactive chat. Rows from before have none, and read as before
+  `ALTER TABLE mesh_inbox ADD COLUMN sender_run TEXT;`,
 ];
 
 /**
@@ -2283,6 +2286,9 @@ export const TELEMETRY_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m ===
 export const EVALS_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE eval_runs')) + 1;
 /** The migration that dropped the tables of the removed Collaborators: a test starts a database from just before it */
 export const COLLAB_REMOVED_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('DROP TABLE IF EXISTS collab_records')) + 1;
+
+/** The migration that recorded who drives a message's sending chat: a test starts a database from just before it */
+export const MESH_SENDER_RUN_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('ADD COLUMN sender_run')) + 1;
 
 /** The migration that added the mesh inbox and outbox: a test starts a database from just before it */
 export const MESH_INBOX_SCHEMA_VERSION = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('CREATE TABLE mesh_inbox')) + 1;

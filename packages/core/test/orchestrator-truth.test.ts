@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { LimitWait, Orchestration, OrchestrationTaskState, VerificationSpec } from '@claudio/shared';
 import { ChatManager } from '../src/chats.ts';
 import { Db } from '../src/db.ts';
@@ -119,6 +119,20 @@ test('checks that ran over a branch with no change from its base say so instead 
   assert.ok(v, 'the checks ran');
   assert.equal(v.unchanged, true, 'the branch has nothing new');
   assert.match(v.report, /no change from/);
+  // M4 of the 2026-12-27 review, the owner's ruling: a pass over the base is no pass of the tasks' work
+  assert.equal(v.status, 'inconclusive');
+  // Without failGraph the checks never fail the graph, inconclusive or not
+  assert.equal(orch.status, 'completed');
+  db.close();
+});
+
+test('under failGraph, checks over a branch with no change are inconclusive and fail the graph (M4)', async () => {
+  const { db, repo, orchestrator } = graph();
+  const started = orchestrator.create({ ...spec(repo, [{ id: 'idle', prompt: 'look around' }]), verification: { commands: ['true'], e2eSpecs: false, failGraph: true } as VerificationSpec });
+  const orch = await settled(orchestrator, started.id);
+  assert.equal(orch.verification?.status, 'inconclusive');
+  assert.equal(orch.status, 'failed');
+  assert.match(orch.error ?? '', /no change/);
   db.close();
 });
 
@@ -174,6 +188,88 @@ test('a commit the repository hook refuses is not made: the work stays uncommitt
   db.close();
 });
 
+test('a stop and a resume while the commit hooks run do not let the stopped attempt complete the resumed task (H2)', async () => {
+  const { db, repo, orchestrator, taskOf } = graph();
+  const dir = mkdtempSync(join(tmpdir(), 'claudio-truth-h2-'));
+  const [inHook, hookGo, turnGo] = ['in-hook', 'hook-go', 'turn-go'].map((f) => join(dir, f)) as [string, string, string];
+  // The first commit's pre-commit hook waits for the test; later ones pass at once
+  const hook = join(repo, '.git', 'hooks', 'pre-commit');
+  writeFileSync(hook, `#!/bin/sh\nif [ ! -e ${inHook} ]; then touch ${inHook}; n=0; while [ ! -e ${hookGo} ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done; fi\nexit 0\n`);
+  chmodSync(hook, 0o755);
+  // Whatever fails, nothing of the test is left waiting
+  after(() => {
+    writeFileSync(hookGo, '');
+    writeFileSync(turnGo, '');
+  });
+  const started = orchestrator.create(spec(repo, [{ id: 'a', prompt: `FAKE-WRITE a.txt first attempt\nFAKE-HOLD-LATER ${turnGo}` }, { id: 'b', prompt: 'after a', dependsOn: ['a'] }]));
+  await until(() => existsSync(inHook), Boolean, 'the first commit to be in its hook');
+
+  // Stopped and resumed while the hook runs: the task runs again, as a new attempt
+  orchestrator.stop(started.id);
+  orchestrator.resume(started.id);
+  await until(() => taskOf(started.id, 'a').status, (s) => s === 'running', 'the task to run again');
+
+  writeFileSync(hookGo, '');
+  const worktree = taskOf(started.id, 'a').worktree as string;
+  await until(() => git(worktree, 'rev-parse', 'HEAD'), (head) => head !== taskOf(started.id, 'a').baseCommit, 'the stopped attempt\'s commit to land');
+  await new Promise((r) => setTimeout(r, 300));
+  const a = taskOf(started.id, 'a');
+  assert.equal(a.status, 'running', 'the stopped attempt\'s result does not complete the running one');
+  assert.equal(a.result, null);
+  assert.equal(taskOf(started.id, 'b').status, 'pending', 'nothing that waits on it starts');
+
+  writeFileSync(turnGo, '');
+  const orch = await settled(orchestrator, started.id);
+  assert.equal(orch.tasks[0]?.status, 'completed', orch.tasks[0]?.error ?? '');
+  db.close();
+});
+
+test('work git could not commit for a reason that is not a hook fails the task with attention, and is never merged (H3, L1)', async () => {
+  const { db, repo, orchestrator, taskOf } = graph();
+  const gate = join(mkdtempSync(join(tmpdir(), 'claudio-truth-h3-')), 'go');
+  const started = orchestrator.create(spec(repo, [{ id: 'a', prompt: `FAKE-WRITE a.txt done\nFAKE-WAIT-FOR ${gate}` }]));
+  const worktree = (await until(() => taskOf(started.id, 'a').worktree, (w) => !!w && existsSync(w), 'the worktree')) as string;
+  // A worker killed mid-git leaves its lock behind
+  const gitDir = git(worktree, 'rev-parse', '--absolute-git-dir');
+  writeFileSync(join(gitDir, 'index.lock'), '');
+  writeFileSync(gate, '');
+  const orch = await settled(orchestrator, started.id);
+  const a = orch.tasks[0] as OrchestrationTaskState;
+  assert.equal(a.status, 'failed');
+  assert.equal(a.attention?.kind, 'uncommitted');
+  assert.match(a.attention?.message ?? '', /index\.lock/);
+  assert.doesNotMatch(a.error ?? '', /hooks/, 'git\'s failure is not reported as the hooks\'');
+  assert.match(git(worktree, 'status', '--porcelain'), /a\.txt/, 'the work is still in the worktree');
+  assert.notEqual(orch.status, 'completed');
+  assert.notEqual(orch.integration?.status, 'merged');
+  db.close();
+});
+
+test('a worktree left with an unfinished merge that has conflicts fails the task with attention, not completed (H3)', async () => {
+  const { db, repo, orchestrator, taskOf } = graph();
+  const gate = join(mkdtempSync(join(tmpdir(), 'claudio-truth-h3m-')), 'go');
+  const started = orchestrator.create(spec(repo, [{ id: 'a', prompt: `FAKE-WAIT-FOR ${gate}` }]));
+  const worktree = (await until(() => taskOf(started.id, 'a').worktree, (w) => !!w && existsSync(w), 'the worktree')) as string;
+  const g = (...args: string[]) => execFileSync('git', ['-C', worktree, '-c', 'user.name=W', '-c', 'user.email=w@example.com', ...args], { stdio: 'pipe' });
+  // The worker started a merge and left it with a conflict
+  const here = git(worktree, 'rev-parse', '--abbrev-ref', 'HEAD');
+  g('checkout', '-q', '-b', 'side');
+  writeFileSync(join(worktree, 'README.md'), 'side\n');
+  g('commit', '-qam', 'side');
+  g('checkout', '-q', here);
+  writeFileSync(join(worktree, 'README.md'), 'here\n');
+  g('commit', '-qam', 'here');
+  assert.throws(() => g('merge', 'side'));
+  writeFileSync(gate, '');
+  const orch = await settled(orchestrator, started.id);
+  const a = orch.tasks[0] as OrchestrationTaskState;
+  assert.equal(a.status, 'failed');
+  assert.equal(a.attention?.kind, 'uncommitted');
+  assert.match(a.attention?.message ?? '', /README\.md/);
+  assert.notEqual(orch.status, 'completed');
+  db.close();
+});
+
 test('with a convention detected, the task and merge commits follow it and pass the hook', async () => {
   const { db, repo, orchestrator } = graph();
   writeFileSync(join(repo, 'commitlint.config.cjs'), "module.exports = { extends: ['@commitlint/config-conventional'] };\n");
@@ -218,6 +314,28 @@ test('a task whose branch could not be merged leaves the graph failed, with the 
   } finally {
     if (saved === undefined) delete process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP;
     else process.env.FAKE_CLAUDE_INTEGRATOR_GIVES_UP = saved;
+    db.close();
+  }
+});
+
+test('an integrator resolution that keeps none of a task\'s changes leaves that task out, not merged (M3)', async () => {
+  const saved = process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+  process.env.FAKE_CLAUDE_INTEGRATOR_OURS = '1';
+  const { db, repo, orchestrator } = graph();
+  try {
+    const orch = await settled(
+      orchestrator,
+      orchestrator.create(spec(repo, [{ id: 'left', prompt: 'FAKE-WRITE same.txt from left' }, { id: 'right', prompt: 'FAKE-WRITE same.txt from right' }])).id,
+    );
+    const right = orch.tasks.find((t) => t.id === 'right');
+    assert.equal(orch.integration?.status, 'conflicted', orch.integration?.error ?? '');
+    assert.ok(!orch.integration?.merged.includes('right'));
+    assert.equal(right?.attention?.kind, 'merge-conflict');
+    assert.match(right?.attention?.message ?? '', /none of its changes/);
+    assert.equal(orch.status, 'failed');
+  } finally {
+    if (saved === undefined) delete process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+    else process.env.FAKE_CLAUDE_INTEGRATOR_OURS = saved;
     db.close();
   }
 });

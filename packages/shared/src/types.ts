@@ -4856,16 +4856,25 @@ export interface OrchestrationTaskState extends OrchestrationTaskSpec {
   placement?: OrchestrationTaskPlacement | null;
   /** Earlier placements of a task placed again that still owe a stop or their refs' deletion; internal */
   previousPlacements?: OrchestrationTaskPlacement[];
+  /**
+   * Turns another agent's message started in the task's chat since its last recorded result: what its
+   * worktree holds since is not the task's work, and the integration never commits it as such. Absent
+   * (graphs stored before, and most tasks) is none
+   */
+  agentTurnsAfterResult?: number;
 }
 
 /**
  * - `commit-refused`: the repository's commit hooks refused the commit of the work the worker left
  *   uncommitted; `message` is what they said, and the work stays uncommitted in the worktree
+ * - `uncommitted`: work in the task's worktree is not committed for a reason that is not a hook's: git
+ *   could not commit it (a lock, an unfinished merge with conflicts), or, on a completed task, a turn
+ *   after its result changed files the integration leaves out; `message` says which
  * - `merge-conflict`: the task's branch could not be merged into the integration branch; `paths`
  *   are the files that conflicted
  */
 export interface OrchestrationTaskAttention {
-  kind: 'commit-refused' | 'merge-conflict';
+  kind: 'commit-refused' | 'merge-conflict' | 'uncommitted';
   message: string;
   paths?: string[];
 }
@@ -5195,7 +5204,11 @@ export interface VerifyOrchestrationRequest {
 }
 
 /** `fixed`: it failed, the fixer mended it, and the re-run passed. */
-export type VerificationStatus = 'pending' | 'running' | 'passed' | 'fixed' | 'failed';
+/**
+ * `inconclusive`: the checks passed, but over a branch with no change from the graph's base (`unchanged`),
+ * so they say nothing about the tasks' work; it never reads as passed, and fails the graph under `failGraph`
+ */
+export type VerificationStatus = 'pending' | 'running' | 'passed' | 'fixed' | 'failed' | 'inconclusive';
 
 export interface VerificationCommand {
   command: string;
