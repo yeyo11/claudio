@@ -84,19 +84,30 @@ export const retentionAsks = (wouldDrop: number | null): boolean => wouldDrop !=
 export const retentionDrops = (before: number | null, after: number | null): boolean => after !== null && (before === null || after < before);
 
 /**
- * The number a limit row shows: the draft while the row is being edited (`undefined` for an emptied
- * field), else what is stored. `null` means not edited: a draft that outlived its editing would show a
- * retention refused at the confirmation, or a save that failed, or one another device replaced, as if
- * it were in force.
+ * The number a limit row shows: the draft while the row is being edited or its save is in flight
+ * (`undefined` for an emptied field), else what is stored. `null` means not edited: a draft that
+ * outlived its save would show a retention refused at the confirmation, or a save that failed, or one
+ * another device replaced, as if it were in force.
  */
 export const rowShown = (draft: number | undefined | null, stored: number | null, suggested: number): number | undefined => (draft === null ? shownValue(stored, suggested) : draft);
 
-/** Leaving an edited row: what to save (null for nothing) and the draft, always dropped */
-export function rowLeft(draft: number | undefined | null, stored: number | null, suggested: number): { save: number | null; draft: null } {
+/**
+ * Leaving an edited row: what to save (null for nothing) and the draft. A number that saves stays on
+ * screen until its save settles (`rowSettled`): no save writes the cache before the server answers, and a
+ * retention first counts what it drops and may ask, so dropping it here showed the old number all along,
+ * as if the edit were undone. A row with nothing to save drops its draft at once.
+ */
+export function rowLeft(draft: number | undefined | null, stored: number | null, suggested: number): { save: number | null; draft: number | null } {
   if (draft === null) return { save: null, draft: null };
   const next = draft ?? suggested;
-  return { save: next === stored ? null : next, draft: null };
+  return next === stored ? { save: null, draft: null } : { save: next, draft: next };
 }
+
+/**
+ * A row's draft once its save settled (saved, refused at the confirmation, or failed): dropped, so the row
+ * reads what is in force, unless the person typed something else while it was saving
+ */
+export const rowSettled = (draft: number | undefined | null, saved: number): number | undefined | null => (draft === saved ? null : draft);
 
 /** One optional limit: a switch with its words, and its number beside it, whose room is kept while off. Saves at once */
 export function LimitRow({
@@ -119,7 +130,8 @@ export function LimitRow({
   suggested: number;
   min?: number;
   max: number;
-  onSave: (value: number | null) => void;
+  /** Settles when the save does, however it ends (saved, refused at a confirmation, failed) */
+  onSave: (value: number | null) => Promise<unknown>;
   testid: string;
 }) {
   const [draft, setDraft] = useState<number | undefined | null>(null);
@@ -135,10 +147,13 @@ export function LimitRow({
         if (!on || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
         const left = rowLeft(draft, stored, suggested);
         setDraft(left.draft);
-        if (left.save !== null) onSave(left.save);
+        const saving = left.save;
+        if (saving === null) return;
+        const settle = () => setDraft((current) => rowSettled(current, saving));
+        void onSave(saving).then(settle, settle);
       }}
     >
-      <Switch className="check me-wake-switch" checked={on} onChange={(next) => onSave(switchValue(next, shown, suggested))}>
+      <Switch className="check me-wake-switch" checked={on} onChange={(next) => void onSave(switchValue(next, shown, suggested)).catch(() => undefined)}>
         <span className="me-wake-text">
           <span>{typeof label === 'string' ? label : label(shown ?? suggested)}</span>
           <span className="small muted">{hint}</span>
@@ -185,7 +200,7 @@ function Waking({ wake }: { wake: OwnDevicesWakePolicy }) {
             stored={wake.dailyCap}
             suggested={SUGGESTED.dailyCap}
             max={100_000}
-            onSave={(dailyCap) => save.mutate({ dailyCap })}
+            onSave={(dailyCap) => save.mutateAsync({ dailyCap })}
             testid="me-my-devices-daily-cap"
           />
           <LimitRow
@@ -195,7 +210,7 @@ function Waking({ wake }: { wake: OwnDevicesWakePolicy }) {
             stored={minutes}
             suggested={SUGGESTED.intervalMinutes}
             max={1440}
-            onSave={(value) => save.mutate(intervalChange(value))}
+            onSave={(value) => save.mutateAsync(intervalChange(value))}
             testid="me-my-devices-interval"
           />
         </div>
@@ -213,21 +228,15 @@ function Limits({ settings }: { settings: MyDevicesSettings }) {
     mutationFn: (body: UpdateMyDevicesSettingsRequest) => myDevicesSettingsApi.setSettings(body),
     onSuccess: (next) => client.setQueryData(myDevicesSettingsKeys.settings, next),
   });
-  const retention = (key: RetentionKey) => (value: number | null) => {
-    if (!retentionDrops(settings.retention[key], value) || value === null) {
-      save.mutate(settingsChange('retention', key, value));
-      return;
-    }
+  // Each settles when its save does, so the row keeps the typed number on screen until then
+  const retention = (key: RetentionKey) => async (value: number | null): Promise<unknown> => {
+    if (!retentionDrops(settings.retention[key], value) || value === null) return save.mutateAsync(settingsChange('retention', key, value));
     // The daemon counts what would go now; a preview that fails still lets the person decide on the sentence
-    void myDevicesSettingsApi
-      .preview(settingsChange('retention', key, value))
-      .then((preview) => preview.wouldDrop, () => null)
-      .then((wouldDrop) => (retentionAsks(wouldDrop) ? confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value, wouldDrop), confirmLabel: t('myDevices.history.confirm'), danger: true }) : true))
-      .then((ok) => {
-        if (ok) save.mutate(settingsChange('retention', key, value));
-      });
+    const wouldDrop = await myDevicesSettingsApi.preview(settingsChange('retention', key, value)).then((preview) => preview.wouldDrop, () => null);
+    const ok = retentionAsks(wouldDrop) ? await confirm({ title: t('myDevices.history.confirmTitle'), body: retentionNotice(t, key, value, wouldDrop), confirmLabel: t('myDevices.history.confirm'), danger: true }) : true;
+    return ok ? save.mutateAsync(settingsChange('retention', key, value)) : undefined;
   };
-  const limit = (key: LimitKey) => (value: number | null) => save.mutate(settingsChange('limits', key, value));
+  const limit = (key: LimitKey) => (value: number | null) => save.mutateAsync(settingsChange('limits', key, value));
   const r = settings.retention;
   const everything = keepsEverything(settings);
   const l = settings.limits;

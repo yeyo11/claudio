@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-27T20:00:00Z
+updated_at: 2026-12-27T23:00:00Z
 tags:
     - mesh
     - devices
@@ -317,7 +317,9 @@ Truthfully, for this release (the owner's ruling 5):
 "Publish to the project channel" (a post's menu, or its sheet on a phone; shared projects only) is the
 one action of the tab that leaves the person's own devices, and a channel post that reached other
 people's devices cannot be taken back. It asks first, in a dialog that names the audience ("every member
-of {{project}}") and quotes the post's first line, with an explicit, not destructive, Publish; Cancel
+of {{project}}") and quotes the post's first line with words of its own (past a code fence, a rule or a
+bare heading or quote mark, so a post that opens with a fence is still recognisable), with an explicit,
+not destructive, Publish; Cancel
 sends nothing (`confirmPublish` in `MyDevices.tsx`; H1 of the 2026-12-27 web review, built on the
 review's recommended option while the owner's ruling is awaited).
 
