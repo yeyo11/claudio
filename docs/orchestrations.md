@@ -1,6 +1,6 @@
 ---
 created_at: 2026-09-29T00:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - orchestration
     - planner
@@ -325,8 +325,15 @@ tests in `packages/core/test/orchestrator-truth.test.ts`):
   `conflicted` (the integrator could not merge a branch, or the hooks refused a merge commit), each
   task left out carries `attention` (`merge-conflict` with its `paths`, or `commit-refused`), the
   integration's `error` names each task with why, and the graph ends `failed` with that in
-  `orch.error`; the page says "The integration failed this graph". An integration that could not
-  run fails the graph the same way. Integrating again clears the old `merge-conflict` marks.
+  `orch.error`; the page says "The integration failed this graph" and lists each task left out in
+  its own words (the task's id and its paths as literals, never the server's English sentence). On
+  the board such a task is drawn as failing the graph: a bad "Not merged" badge and box, counted as
+  failed in its stage's count, bar and step, and that box says why once, naming the paths; the
+  integration card does not repeat the error in warn. A task whose commit the hooks refused says it
+  once, in its failed box, with the hooks' output as a literal. An integration that could not run fails
+  the graph the same way, its git output quoted. Integrating again clears the old `merge-conflict`
+  marks. A branch with no change from the base: the verification card says so in the page's words,
+  and leaves out the server's same sentence at the head of the report.
 - **No integration or synthesis on a full disk.** Each checks the free space first (512 MB, on the
   repository's and the data directory's filesystems): below it, the integration fails at once with
   `not enough free disk space to start the integration: …`, and the synthesis is not started, its

@@ -132,6 +132,7 @@
       "title": "Join your other devices to {{name}}",
       "readyTitle": "Invite for your devices",
       "body": "Your other devices join as the owner, with your board and your role: nobody is added. Open the invite on each device with its own clone of the repository.",
+      "olderTitle": "If your other device runs an older Claudio",
       "older": "Your other device needs this version of Claudio or a newer one: an older one cannot read this invite and says something unexpected went wrong.",
       "revoked": "A device of yours that you lose and revoke is shut out by every member's device on this version of Claudio or a newer one: it is refused there, what it writes afterwards does not count, and nothing more is sent to it. A member on an older version still lets it write as you until they update. Hand this invite only to your own devices.",
       "create": "Create the invite",
@@ -188,7 +189,9 @@
     },
     "fromExpired": "From {{owner}} · you would join as {{role}}",
     "ownRevoke": "If you lose this device, revoke it from another one: every member's device on this version of Claudio or a newer one shuts it out.",
-    "ownDevices": "It is your own project: nothing of this copy is sent now. Once the board arrives from your other device, each item here is paired once with the same one there (same type, title and description). Where the two copies differ, the one changed last wins and the other's values stay in the item's history; the comments of both are kept. Until the board arrives, your changes to these items stay on this device, and are sent then."
+    "ownDevices": "It is your own project: nothing of this copy is sent now.",
+    "ownPairingTitle": "How this copy is paired with your other device's",
+    "ownPairing": "Once the board arrives from your other device, each item here is paired once with the same one there (same type, title and description). Where the two copies differ, the one changed last wins and the other's values stay in the item's history; the comments of both are kept. Until the board arrives, your changes to these items stay on this device, and are sent then."
   },
   "palette": {
     "join": "Join {{name}}",

@@ -67,8 +67,8 @@
     "cannotStart_other": "No puede empezar hasta que {{names}} se reintenten o se descarten.",
     "givenUp": "Descartada: el grafo termina sin esta rama.",
     "previousFailed": "El intento anterior falló:",
-    "attentionCommitRefused": "Requiere atención: los hooks del repositorio rechazaron el commit de Claudio, así que el trabajo sigue sin commit en el worktree.",
-    "attentionMergeConflict": "Requiere atención: su rama no se ha fusionado, así que el grafo no está completo.",
+    "attentionCommitRefused": "Los hooks del repositorio rechazaron el commit de Claudio, así que el trabajo sigue sin commit en el worktree.",
+    "attentionMergeConflict": "Su rama no se ha fusionado, así que el grafo no está completo.",
     "prompt": "Prompt",
     "result": "Resultado",
     "chat": "Chat",
@@ -111,7 +111,10 @@
       "pending": "Aún no ha empezado",
       "stopped": "Detenida antes de terminar",
       "interrupted": "Interrumpida por un reinicio"
-    }
+    },
+    "badgeNotMerged": "Sin fusionar",
+    "attentionPaths_one": "Conflicto en",
+    "attentionPaths_other": "Conflictos en"
   },
   "list": {
     "templates": "Plantillas",

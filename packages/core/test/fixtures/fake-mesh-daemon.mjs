@@ -388,7 +388,8 @@ const methods = {
     const pr = held(p.project);
     if (pr.owner !== state.person) refuse('not-owner', 'only the owner invites');
     if (!/^[0-9a-f]{64}$/.test(String(p.person))) refuse('bad-params', 'person: 64 hexadecimal characters');
-    const role = p.role === 'viewer' ? 'viewer' : 'member';
+    // Named with the owner's own person, the ticket is for the owner's other devices: they join as the owner
+    const role = p.person === pr.owner ? 'owner' : p.role === 'viewer' ? 'viewer' : 'member';
     const name = String(p.name ?? '');
     return waitForSignature(
       'project-invite',

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-26T12:00:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - mesh
     - e2e
@@ -55,10 +55,14 @@ repository and a clone imported as a project on each peer, so joining finds each
 `meshProjectOf`, `itemOn`, `until`, and **`phantom(store, name, device)`**: a third person no Claudio
 runs for, whose device goes online or off and who creates and sets items, claims and releases them,
 messages a person or one of their chats as an agent, posts, says they sync a tracker, proposes and
-approves decisions, written straight into the store. `addPhantom` invites them and joins their device.
+approves decisions, written straight into the store, and who revokes a device of theirs (`revoke()`), which
+`project.members` then marks `revoked` among their devices, as the real daemon does once the revocation record
+reached it. A second phantom of the same name is another device of the same person. `addPhantom` invites them
+and joins their device. An invite named with the owner's own person is the owner's ticket for their other
+devices: it gives the role `owner` and adds nobody to the chain.
 
 Specs on it: `mesh-fake-shared` (the fake itself through two cores), `mesh-shared-board`,
-`mesh-members`, `mesh-agent-messages`, `mesh-channel` and `my-devices-channel` ([mesh-shared-board.md](mesh-shared-board.md),
+`mesh-members`, `mesh-agent-messages`, `mesh-channel`, `my-devices-channel` and `mesh-revocations` ([mesh-shared-board.md](mesh-shared-board.md),
 [mesh-members-screen.md](mesh-members-screen.md), [mesh-agent-card.md](mesh-agent-card.md),
 [mesh-channel.md](mesh-channel.md)). The channel needs nothing of the fake beyond `project.append`: a
 reply and a reaction are `post` ops whose text carries the envelope, so the fake stores them as it stores

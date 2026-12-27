@@ -288,8 +288,9 @@ test("the owner's ticket says an older Claudio cannot read it, and that only mem
   ] as const) {
     await i18n.changeLanguage(lang);
     const form = wrap(<OwnDevicesForm project={project} person={ME} onInvited={() => undefined} />);
-    assert.match(form, /data-testid="invite-own-older"/);
-    assert.match(form, older);
+    // Folded: it matters only when the other device is behind, and its refusal says so too
+    assert.match(form, new RegExp(i18n.t('sharing:invite.own.olderTitle')));
+    assert.match(i18n.t('sharing:invite.own.older'), older);
     assert.match(form, /data-testid="invite-own-revoked"/);
     assert.match(form, revoked);
   }

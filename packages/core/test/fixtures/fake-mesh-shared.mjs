@@ -208,7 +208,11 @@ export function membersOf(p, dir) {
     ...m,
     devices: Object.entries(p.devices)
       .filter(([, d]) => d.person === m.person)
-      .map(([device, d]) => ({ device, name: readDevice(dir, device)?.name ?? d.name, seq: p.ops.filter((o) => o.device === device).length })),
+      .map(([device, d]) => {
+        const known = readDevice(dir, device);
+        // A device its person revoked, which the real daemon marks once the revocation record reached it
+        return { device, name: known?.name ?? d.name, seq: p.ops.filter((o) => o.device === device).length, ...(known?.revoked ? { revoked: true } : {}) };
+      }),
   }));
 }
 
@@ -419,14 +423,16 @@ export function inviteToProject(dir, projectId, { person, name, role, ttlMs }) {
   return locked(dir, () => {
     const p = readProject(dir, projectId);
     if (!p) refuse('no-such-project', 'no such shared project');
-    const given = role === 'viewer' ? 'viewer' : 'member';
-    const entry = chainEntry(p, 'member.add', { person, name, role: given });
-    writeProject(dir, p);
+    // The owner's ticket for their own other devices adds nobody: they join as the owner (no role asked)
+    const own = person === p.owner;
+    const given = own ? 'owner' : role === 'viewer' ? 'viewer' : 'member';
+    const entry = own ? null : chainEntry(p, 'member.add', { person, name, role: given });
+    if (entry) writeProject(dir, p);
     const code = newId();
     const issuedMs = Date.now();
     const expiresMs = issuedMs + Math.min(Number(ttlMs ?? 7 * 86_400_000), 30 * 86_400_000);
     writeJson(join(dir, 'tickets', `${code}.json`), { project: p.id, invitee: person, inviteeName: name, role: given, issuedMs, expiresMs });
-    return { ticket: `${TICKET_PREFIX}${code}`, expiresMs, entry: entry.entry };
+    return { ticket: `${TICKET_PREFIX}${code}`, expiresMs, entry: entry?.entry ?? null };
   });
 }
 
@@ -548,6 +554,13 @@ export function logOf(p, dir, person, params) {
 export function phantomDeviceWrite(dir, { person, personName, device, deviceName, online = true, kind = 'desktop' }) {
   ensureShared(dir);
   writeDevice(dir, { device, name: deviceName, person, personName, kind, phantom: true, online, beatMs: null });
+}
+
+/** The phantom's person revokes one of their devices: every member's daemon marks it among the person's devices */
+export function phantomDeviceRevoke(dir, device) {
+  const d = readDevice(dir, device);
+  if (!d) refuse('no-such-device', 'no such device in the store');
+  writeDevice(dir, { ...d, revoked: true, online: false });
 }
 
 /** The phantom's device joins a project it was invited to, as its own Claudio would after reading the ticket */
