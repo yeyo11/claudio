@@ -757,7 +757,10 @@ fn on_frame(d: &Arc<Daemon>, device: &str, person: &str, f: Frame) {
         Frame::Summary { members, entries, heads, .. } => {
             let theirs: BTreeMap<String, u64> = heads.into_iter().map(|(dev, seq)| (dev.0, seq)).collect();
             let answer = d.with_projects(|ps| {
-                let p = ps.get(&project)?;
+                let p = ps.get_mut(&project)?;
+                // Whether this device holds what the peer does: until it has caught up with one peer
+                // it gives no head of its own for a revoked device (`Project::my_revocation`)
+                p.peer_heads(device, &theirs);
                 let ops = p.missing_for(&theirs);
                 let all = if p.chain().head() != members.0 || p.chain().len() != entries as usize {
                     p.entries()

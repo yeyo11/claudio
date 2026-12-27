@@ -132,7 +132,16 @@ pub struct Project {
     held: Option<Held>,
     /// Members' device revocations held for this project, and the cut each revoked device gets
     revocations: Revocations,
+    /// Whether this device has caught up with the project since it joined it or this daemon started:
+    /// it held every op a live peer announced, or read every device ref of the remote. Until then it
+    /// gives no head of its own for a revoked device ([`Self::my_revocation`])
+    caught_up: bool,
+    /// Per peer, the heads its summary announced that this device did not hold yet
+    behind: BTreeMap<String, BTreeMap<String, u64>>,
 }
+
+/// Peers whose announced heads are remembered until this device catches up with one of them
+const MAX_BEHIND: usize = 64;
 
 /// The writes of one `project.append`. Spike S2 measured 1,000 ops at 3.4–5.2 s (plan §7.6d): one
 /// write and sync to disk, and one signature check, per op. This device's own ops still join the
@@ -176,6 +185,8 @@ impl Project {
             disk,
             held: None,
             revocations: Revocations::default(),
+            caught_up: false,
+            behind: BTreeMap::new(),
         }
     }
 
@@ -334,7 +345,39 @@ impl Project {
             let slice: Vec<Op> = ops.by_ref().take(MAX_PENDING / 2).collect();
             self.ingest_slice(slice, now, &mut rep);
         }
+        if !self.caught_up && !rep.added.is_empty() && self.behind.values().any(|t| self.covers(t)) {
+            self.mark_caught_up();
+        }
         rep
+    }
+
+    /// Whether this device holds every op of `theirs` (seq per device).
+    fn covers(&self, theirs: &BTreeMap<String, u64>) -> bool {
+        theirs.iter().all(|(d, seq)| self.holds_seq(d, *seq))
+    }
+
+    /// A live peer's summary: the heads it holds. This device has caught up once it holds them all,
+    /// now or when the ops it lacked are taken.
+    pub fn peer_heads(&mut self, peer: &str, theirs: &BTreeMap<String, u64>) {
+        if self.caught_up {
+            return;
+        }
+        if self.covers(theirs) {
+            self.mark_caught_up();
+        } else if self.behind.len() < MAX_BEHIND || self.behind.contains_key(peer) {
+            self.behind.insert(peer.to_string(), theirs.clone());
+        }
+    }
+
+    /// This device has caught up with the project (a peer's summary covered, a refs round that read
+    /// every device ref to its tip, or a project it has just created).
+    pub fn mark_caught_up(&mut self) {
+        self.caught_up = true;
+        self.behind.clear();
+    }
+
+    pub fn caught_up(&self) -> bool {
+        self.caught_up
     }
 
     fn ingest_slice(&mut self, mut ops: Vec<Op>, now: Option<u64>, rep: &mut Ingest) {
@@ -1252,23 +1295,54 @@ impl Project {
     }
 
     /// This device's record of its person's revocations, for the person's whole `list`: `None` when
-    /// the list revokes nothing, or when the record held already carries this list.
+    /// the list revokes nothing, or when the record held already carries this list and every head
+    /// this device can give.
+    ///
+    /// The head it gives a revoked device (mesh-1 and mesh-2 of the final review):
+    /// 1. the one the project already cuts at, when some record gives one: never above it, so a
+    ///    republish (the list grew) never reopens what was shut, and never below it, so this
+    ///    device's own count (a log still partial) never cuts deeper than what a witness saw;
+    /// 2. otherwise its own count of the device's log, but only as a witness: an entry enrolling
+    ///    this device precedes the one revoking that device in the list, this device joined the
+    ///    project before that revocation, and it has caught up with the project since it joined or
+    ///    started ([`Self::caught_up`]);
+    /// 3. otherwise none: a device that never saw the log, or holds part of it, erases nothing.
     pub fn my_revocation(&mut self, me: &Me, list: &crate::devlist::DeviceList) -> Option<Record> {
-        if list.view().revoked.is_empty() || list.person() != me.person {
+        let revoked = list.view().revoked;
+        if revoked.is_empty() || list.person() != me.person {
             return None;
         }
         // Only a member publishes; whom the chain does not name is not heard
         self.chain.role_now(&me.person)?;
-        if let Some(cur) = self.revocations.record_by(&me.person, &me.device)
-            && cur.entries.len() >= list.len()
-        {
-            return None;
+        let heads: BTreeMap<String, u64> =
+            revoked.iter().filter_map(|d| Some((d.clone(), self.head_to_publish(me, list, d)?))).collect();
+        if let Some(cur) = self.revocations.record_by(&me.person, &me.device) {
+            let grew = list.len() > cur.entries.len();
+            // A head it can give now and could not then (it caught up since): published again
+            let more = list.len() == cur.entries.len()
+                && heads.keys().any(|d| !cur.heads.iter().any(|(h, _)| h.0 == *d));
+            if !grew && !more {
+                return None;
+            }
         }
         let at = self.meta.clock.tick(now_ms());
         self.persist_meta();
-        let logs = &self.logs;
-        let held = |d: &str| logs.get(d).map_or(0, |l| l.ops.len() as u64);
-        Some(Record::publish(&me.device_sk, &me.cert, &self.id, list, at, held))
+        Some(Record::publish(&me.device_sk, &me.cert, &self.id, list, at, |d| heads.get(d).copied()))
+    }
+
+    /// The head this device gives `device` in its record, by the rule of [`Self::my_revocation`].
+    fn head_to_publish(&self, me: &Me, list: &crate::devlist::DeviceList, device: &str) -> Option<u64> {
+        if let Some(head) = self.revocations.cut(&me.person, device).and_then(|c| c.head) {
+            return Some(head);
+        }
+        if !self.caught_up {
+            return None;
+        }
+        let revoked_ms = list.revoked_since_enrolled(&me.device, device)?;
+        if self.meta.joined_ms > revoked_ms {
+            return None;
+        }
+        Some(self.logs.get(device).map_or(0, |l| l.ops.len() as u64))
     }
 }
 
@@ -1768,6 +1842,8 @@ impl Projects {
         disk.append_entries(&[genesis]).map_err(rpc_err("bad-state"))?;
         let meta = Meta { v: 1, remote, peers: Vec::new(), clock, joined_ms: now };
         let mut proj = Project::new(chain, meta, Some(disk));
+        // A project it has just made: nobody holds anything of it this device does not
+        proj.mark_caught_up();
         // The creating device writes its certificate at once, as a joiner's does: until it has a log
         // the members list the owner with no device (the run of 2026-12-20, defect 6)
         let mut rep = Ingest::default();

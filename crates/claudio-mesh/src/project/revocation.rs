@@ -6,16 +6,24 @@
 //!   ([`crate::devlist`]), chained and signed by the person key, whose public half is the person id.
 //!   A member checks every entry with the person id alone; nothing new is signed by the person key.
 //! - **The cut is per project, by heads.** The device that publishes a record adds, for each device
-//!   the list revokes, the last seq of that device it held in the project, and signs the record with
-//!   its own device key. Its certificate is in the list, so a member knows it is the person's. An op
-//!   of a revoked device past that head is kept and excluded, whatever its clock says; one at or
-//!   below it still counts. Unlike a removed member's, a revoked device gets no window for writes in
-//!   flight: a device is revoked because it was lost, and a window that trusts its clock would be the
-//!   thief's quota (the owner's ruling on H1 of the 2026-12-27 review).
+//!   the list revokes, a head, and signs the record with its own device key. Its certificate is in
+//!   the list, so a member knows it is the person's. An op of a revoked device past that head is kept
+//!   and excluded, whatever its clock says; one at or below it still counts. Unlike a removed
+//!   member's, a revoked device gets no window for writes in flight: a device is revoked because it
+//!   was lost, and a window that trusts its clock would be the thief's quota (the owner's ruling on
+//!   H1 of the 2026-12-27 review).
+//! - **Only a witness sets a head** ([`super::Project::my_revocation`]). A publisher repeats the head
+//!   the project already cuts at, if any; otherwise it gives its own count of the device's log only
+//!   when an entry enrolling it precedes the revocation in the list, it joined the project before
+//!   the revocation and it has caught up with the project since it joined or started; otherwise it
+//!   gives none. So a republish (the list grew) never reopens what was shut, and a device with empty
+//!   or partial logs (just joined, or behind) never erases the lost device's history (the owner's
+//!   ruling on mesh-1 and mesh-2 of the final review). A device no record gives a head is revoked
+//!   (refused live) with nothing cut until a witness publishes.
 //! - **The earliest view cuts.** Across publishers a device's head is the smallest any record gives
 //!   it, so a later, wider view (a device of the person that took more of the lost one's writes
 //!   before it heard of the revocation) never reopens what an earlier one shut (ruling on M2). The
-//!   price: honest writes of the lost device that one publisher never saw are left out.
+//!   price: honest writes of the lost device that the first witness never saw are left out.
 //! - **A revoked device publishes nothing.** Lists are append-only, so a revoked device can always
 //!   show an older prefix in which it is not revoked yet. A publisher is judged against the longest
 //!   list held for its person (every record's entries merged), and a record whose publisher that
@@ -60,7 +68,8 @@ pub struct Record {
     pub entries: Vec<devlist::Entry>,
     /// The publisher's clock in the project when it published: the window's bound
     pub at: Hlc,
-    /// Per revoked device, the last seq of it the publisher held in the project (0: none)
+    /// Per revoked device the publisher witnessed, the last seq of it that cuts
+    /// ([`super::Project::my_revocation`] says which); a device it did not witness has none
     pub heads: Vec<(H, u64)>,
     /// The publishing device, one of the list's devices and not revoked by it
     pub publisher: DeviceCert,
@@ -73,17 +82,18 @@ impl Record {
         Record { sig: String::new(), ..self.clone() }
     }
 
-    /// A record of `list`'s revocations for `project`, signed by this device.
+    /// A record of `list`'s revocations for `project`, signed by this device, with the head `head`
+    /// gives each revoked device (none for a device it answers `None` for).
     pub fn publish(
         device: &SecretKey,
         cert: &DeviceCert,
         project: &str,
         list: &DeviceList,
         at: Hlc,
-        held: impl Fn(&str) -> u64,
+        head: impl Fn(&str) -> Option<u64>,
     ) -> Record {
         let view = list.view();
-        let heads = view.revoked.iter().map(|d| (H::new(d.clone()), held(d))).collect();
+        let heads = view.revoked.iter().filter_map(|d| Some((H::new(d.clone()), head(d)?))).collect();
         let mut r = Record {
             v: FORMAT_VERSION,
             project: H::new(project),
@@ -163,19 +173,22 @@ pub struct Taken {
     pub changed: bool,
 }
 
-/// Where a revoked device's writes stop counting: the last seq of it any publisher had held when it
-/// published (the smallest across records). No window past it, whatever the op's clock.
+/// Where a revoked device's writes stop counting: the smallest head any record gives it. No window
+/// past it, whatever the op's clock. A device no record gives a head (no device that witnessed its
+/// log has published yet) is revoked, so refused live, but nothing of it is cut until one does: a
+/// device that never saw its log must not erase its history (the owner's ruling on mesh-2 of the
+/// final review).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cut {
     /// The earliest clock of a record that revokes the device, for display; it decides nothing
     pub at: Hlc,
-    pub head: u64,
+    pub head: Option<u64>,
 }
 
 impl Cut {
     /// Whether the device's op at `seq` still counts.
     pub fn counts(&self, seq: u64) -> bool {
-        seq <= self.head
+        self.head.is_none_or(|h| seq <= h)
     }
 }
 
@@ -277,7 +290,7 @@ impl Revocations {
         self.lists.retain(|p, _| records.contains_key(p));
     }
 
-    fn cuts_key(&self) -> BTreeMap<String, (String, Hlc, u64)> {
+    fn cuts_key(&self) -> BTreeMap<String, (String, Hlc, Option<u64>)> {
         self.cuts.iter().map(|(d, (p, c))| (d.clone(), (p.clone(), c.at, c.head))).collect()
     }
 
@@ -285,18 +298,15 @@ impl Revocations {
         let mut cuts: HashMap<String, (String, Cut)> = HashMap::new();
         for (person, by_publisher) in &self.records {
             let Some(list) = self.lists.get(person) else { continue };
+            let first = by_publisher.values().map(|r| r.at).min().unwrap_or_default();
             for d in list.view().revoked {
-                // Every record that revokes the device gives it a head (0: the publisher held none of
-                // its ops); the smallest wins. A device only a branch of the list revokes that no
-                // record covers (lists are a graph) gets none: nothing of it counts
-                let mut cut: Option<Cut> = None;
+                // A record gives a head only for a device its publisher witnessed; the smallest
+                // wins. One no record gives a head is revoked with nothing cut yet
+                let mut cut = Cut { at: first, head: None };
                 for r in by_publisher.values() {
                     let Some((_, head)) = r.heads.iter().find(|(h, _)| h.0 == d) else { continue };
-                    let c = cut.get_or_insert(Cut { at: r.at, head: *head });
-                    c.at = c.at.min(r.at);
-                    c.head = c.head.min(*head);
+                    cut.head = Some(cut.head.map_or(*head, |h| h.min(*head)));
                 }
-                let cut = cut.unwrap_or(Cut { at: Hlc::default(), head: 0 });
                 cuts.insert(d, (person.clone(), cut));
             }
         }
@@ -387,7 +397,7 @@ mod tests {
 
     fn publish(p: &Person, by: usize, at: u64, head: u64) -> Record {
         let (sk, cert) = &p.devices[by];
-        Record::publish(sk, cert, PROJECT, &p.list, Hlc::new(at, 0), |_| head)
+        Record::publish(sk, cert, PROJECT, &p.list, Hlc::new(at, 0), |_| Some(head))
     }
 
     #[test]
@@ -444,7 +454,7 @@ mod tests {
         let cert = DeviceCert::issue(&jose.sk, &stranger.public(), "X");
         forged.push((
             "a publisher outside the list",
-            Record::publish(&stranger, &cert, PROJECT, &jose.list, Hlc::new(1_000, 0), |_| 0),
+            Record::publish(&stranger, &cert, PROJECT, &jose.list, Hlc::new(1_000, 0), |_| Some(0)),
         ));
 
         // The revoked device publishing its own record
@@ -455,7 +465,7 @@ mod tests {
         let other = "cd".repeat(32);
         forged.push((
             "another project",
-            Record::publish(sk, cert, &other, &jose.list, Hlc::new(1_000, 0), |_| 0),
+            Record::publish(sk, cert, &other, &jose.list, Hlc::new(1_000, 0), |_| Some(0)),
         ));
 
         for (what, r) in forged {
@@ -482,14 +492,14 @@ mod tests {
         revoke(&mut jose, 1);
         let honest = publish(&jose, 0, 2_000, 5);
         let (sk, cert) = &jose.devices[1];
-        let stale = Record::publish(sk, cert, PROJECT, &older, Hlc::new(u64::MAX / 2, 0), |_| u64::MAX);
+        let stale = Record::publish(sk, cert, PROJECT, &older, Hlc::new(u64::MAX / 2, 0), |_| Some(u64::MAX));
         assert!(stale.check(PROJECT).is_ok(), "on its own the stale record checks out");
 
         let mut revs = Revocations::default();
         revs.take(PROJECT, vec![honest.clone()], |_| true);
         let t = revs.take(PROJECT, vec![stale.clone()], |_| true);
         assert!(t.added.is_empty() && t.forged == 1, "{:?}", t.refused);
-        assert_eq!(revs.cut(&person, &two).unwrap().head, 5);
+        assert_eq!(revs.cut(&person, &two).unwrap().head, Some(5));
 
         let mut revs = Revocations::default();
         let t = revs.take(PROJECT, vec![stale], |_| true);
@@ -497,7 +507,7 @@ mod tests {
         let t = revs.take(PROJECT, vec![honest], |_| true);
         assert!(t.changed);
         assert_eq!(revs.records_of(&person).len(), 1, "the stale record is dropped");
-        assert_eq!(revs.cut(&person, &two).unwrap().head, 5);
+        assert_eq!(revs.cut(&person, &two).unwrap().head, Some(5));
         assert!(!revs.cut(&person, &two).unwrap().counts(6));
     }
 
@@ -518,8 +528,38 @@ mod tests {
                 revs.take(PROJECT, vec![r], |_| true);
             }
             let cut = revs.cut(&person, &laptop).unwrap();
-            assert_eq!((cut.head, cut.at), (3, Hlc::new(1_000, 0)));
+            assert_eq!((cut.head, cut.at), (Some(3), Hlc::new(1_000, 0)));
             assert!(!cut.counts(4));
+        }
+    }
+
+    /// mesh-2 of the final review: a record that gives the device no head (its publisher never
+    /// witnessed the device's log: it joined, or was enrolled, after the revocation) revokes it but
+    /// cuts nothing; a witness's head cuts, and the headless record neither lowers nor raises it.
+    #[test]
+    fn a_record_without_a_head_revokes_and_cuts_nothing() {
+        let mut jose = person(3);
+        let person = jose.list.person().to_string();
+        let phone = jose.devices[2].1.device.clone();
+        revoke(&mut jose, 2);
+        let (sk, cert) = &jose.devices[1];
+        let blind = Record::publish(sk, cert, PROJECT, &jose.list, Hlc::new(5_000, 0), |_| None);
+        assert!(blind.heads.is_empty());
+        let witness = publish(&jose, 0, 1_000, 30);
+        for order in [[blind.clone(), witness.clone()], [witness.clone(), blind.clone()]] {
+            let mut revs = Revocations::default();
+            let t = revs.take(PROJECT, vec![order[0].clone()], |_| true);
+            assert!(t.refused.is_empty(), "{:?}", t.refused);
+            let alone = *revs.cut(&person, &phone).unwrap();
+            if order[0] == blind {
+                assert!(revs.revoked(&person, &phone));
+                assert_eq!(alone.head, None);
+                assert!(alone.counts(1) && alone.counts(1_000_000), "nothing of it is cut");
+            }
+            revs.take(PROJECT, vec![order[1].clone()], |_| true);
+            let cut = revs.cut(&person, &phone).unwrap();
+            assert_eq!(cut.head, Some(30));
+            assert!(cut.counts(30) && !cut.counts(31));
         }
     }
 
@@ -545,7 +585,7 @@ mod tests {
             assert_eq!(revs.records_of(&person).len(), 2);
             assert_eq!(revs.revoked_of(&person).len(), 2);
             let c = jose.devices[2].1.device.clone();
-            assert_eq!(revs.cut(&person, &c).unwrap().head, 4, "the smallest head of any record");
+            assert_eq!(revs.cut(&person, &c).unwrap().head, Some(4), "the smallest head of any record");
             if let Some(s) = &seen {
                 assert_eq!(s, &key);
             }

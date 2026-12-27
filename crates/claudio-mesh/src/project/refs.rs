@@ -306,6 +306,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     // sort, so the rest keep their order)
     refs.sort_by_key(|(name, _)| rereads.get(name).copied().unwrap_or(0));
     let present: BTreeSet<String> = refs.iter().map(|(name, _)| name.clone()).collect();
+    let tips: Vec<(String, String)> = refs.clone();
     for (name, tip) in refs {
         if read.get(&name) == Some(&tip) {
             continue;
@@ -379,7 +380,7 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
             })
             .collect()
     });
-    d.sync.with_state_saved(project, |s| {
+    let caught_up = d.sync.with_state_saved(project, |s| {
         s.rereads.retain(|name, _| present.contains(name));
         for (name, upto, settled) in outcome {
             if settled {
@@ -397,7 +398,17 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
                 s.read.insert(name, upto);
             }
         }
+        // Every device ref read to its tip: this device has caught up with the remote
+        // (`Project::my_revocation` waits for it, or for a live peer's summary)
+        tips.iter().all(|(name, tip)| s.read.get(name) == Some(tip))
     });
+    if caught_up {
+        d.with_projects(|ps| {
+            if let Some(p) = ps.get_mut(project) {
+                p.mark_caught_up();
+            }
+        });
+    }
 
     // ---- write: this device's new batches, sealed to the audience ----
     let aud = d

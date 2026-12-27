@@ -2338,3 +2338,183 @@ fn the_creating_device_is_listed_with_the_owner_and_an_older_project_heals_at_it
     pb.append_local(b, vec![AppendReq::Post { text: "hi".into() }], None, 10_000).unwrap();
     assert_eq!(owners_devices(&pb.members_json())[0]["device"], json!(b.device));
 }
+
+// ---- which head a device publishes for a revoked device (mesh-1 and mesh-2 of the final review) --
+
+/// Jose's devices A (the person key) and a phone, enrolled in that order, the phone then revoked.
+fn jose_with_a_phone() -> (SecretKey, Me, Me, crate::devlist::DeviceList) {
+    use crate::devlist::{Change, DeviceList};
+    let jose = SecretKey::generate();
+    let (a, phone) = (me(&jose, "A", true), me(&jose, "Phone", false));
+    let mut list = DeviceList::genesis(&jose, "Jose", a.cert.clone()).unwrap();
+    list.append(&jose, Change::Enrol { cert: phone.cert.clone(), holds_person_key: false }).unwrap();
+    list.append(&jose, Change::Revoke { device: phone.device.clone(), reason: "lost".into() }).unwrap();
+    (jose, a, phone, list)
+}
+
+fn enrol_into(list: &mut crate::devlist::DeviceList, jose: &SecretKey, d: &Me) {
+    use crate::devlist::Change;
+    list.append(jose, Change::Enrol { cert: d.cert.clone(), holds_person_key: false }).unwrap();
+}
+
+/// A replica of Jose's project, joined at `joined_ms` (0: before anything).
+fn jose_replica(genesis: &Entry, joined_ms: u64) -> Project {
+    let meta = Meta { joined_ms, ..Meta::default() };
+    Project::new(Chain::from_genesis(genesis.clone()).unwrap(), meta, None)
+}
+
+fn phone_head(p: &Project, jose: &SecretKey, phone: &Me) -> Option<u64> {
+    p.revocations.cut(&pk_hex(&jose.public()), &phone.device).and_then(|c| c.head)
+}
+
+/// What `p` makes of the phone's ops: (counted, left out).
+fn phone_counted(p: &Project, phone: &Me) -> (usize, usize) {
+    let ops = p.ops_of(&phone.device, 0);
+    let out = ops.iter().filter(|o| matches!(p.verdict_of(o), Verdict::Excluded(_))).count();
+    (ops.len() - out, out)
+}
+
+/// mesh-1: A revokes the phone having held 5 of its ops. The thief writes 40 more, which reach A
+/// (from a member that took them first, or a daemon of 0.26.1) and are kept, left out. Weeks later
+/// Jose enrols a new device: the list grows, A publishes again, and its new record must not carry
+/// the phone's whole log as its head, or every member's board counts the thief's 40 ops.
+#[test]
+fn a_republish_after_the_list_grows_never_raises_the_head_that_cuts() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..4 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    pa.mark_caught_up();
+    let rec = pa.my_revocation(&a, &list).expect("A publishes");
+    assert!(pa.take_revocations(vec![rec]).changed);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(5));
+    for i in 0..40 {
+        raw(&mut pa, &phone, None, new_item(&format!("thief {i}"), &[]), 3_000 + i);
+    }
+    assert_eq!(phone_counted(&pa, &phone), (5, 40));
+    // Nothing new: no record
+    assert!(pa.my_revocation(&a, &list).is_none());
+
+    enrol_into(&mut list, &jose, &me(&jose, "New", false));
+    let again = pa.my_revocation(&a, &list).expect("the list grew: A publishes again");
+    assert_eq!(again.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [5]);
+    pa.take_revocations(vec![again]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(5));
+    assert_eq!(phone_counted(&pa, &phone), (5, 40), "the thief's ops stay out");
+}
+
+/// mesh-2: Jose revoked the phone months ago, after it wrote 30 honest ops; A published head 31.
+/// Now Jose enrols a new machine N and joins it to the project: its logs are empty, or partial
+/// while live sync runs. Its record must never cut the phone's history, on its own board or on a
+/// member's that holds A's record.
+#[test]
+fn a_device_that_joined_after_the_revocation_never_cuts_the_history() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..30 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    pa.mark_caught_up();
+    let ra = pa.my_revocation(&a, &list).unwrap();
+    pa.take_revocations(vec![ra.clone()]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(31));
+    // A member's daemon (Ana's, say) holds every op and A's record
+    let mut member = jose_replica(&genesis, 0);
+    sync(&pa, &mut member);
+    member.take_revocations(vec![ra.clone()]);
+    assert_eq!(phone_counted(&member, &phone), (31, 0));
+
+    let n = me(&jose, "N", false);
+    enrol_into(&mut list, &jose, &n);
+    let joined = crate::keys::now_ms() + 60_000;
+    for held in [0usize, 10] {
+        // N just joined, holding none or 10 of the phone's ops and none of the records; it even
+        // caught up with a peer that is behind (a daemon of 0.26.1, which holds no record)
+        let mut pn = jose_replica(&genesis, joined);
+        pn.ingest(pa.ops_of(&phone.device, 0).into_iter().take(held).collect());
+        pn.mark_caught_up();
+        let rn = pn.my_revocation(&n, &list).expect("N publishes the list it holds");
+        assert!(rn.heads.is_empty(), "held {held}: N saw none of the phone's log before it was revoked");
+        pn.take_revocations(vec![rn.clone()]);
+        assert!(pn.revoked_device(&jose_person(&jose), &phone.device), "the phone is revoked at N");
+        assert_eq!(phone_head(&pn, &jose, &phone), None);
+        assert_eq!(phone_counted(&pn, &phone), (held, 0), "held {held}: nothing of it is cut at N");
+        // At the member's, N's record changes nothing
+        let mut m = member.clone();
+        assert!(!m.take_revocations(vec![rn]).changed);
+        assert_eq!(phone_counted(&m, &phone), (31, 0), "held {held}");
+        // Once A's record reaches N, it cuts there too, and N's next record repeats A's head
+        sync(&pa, &mut pn);
+        pn.take_revocations(vec![ra.clone()]);
+        assert_eq!(phone_head(&pn, &jose, &phone), Some(31));
+        let rn = pn.my_revocation(&n, &list).expect("N now has a head to give");
+        assert_eq!(rn.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [31]);
+    }
+}
+
+fn jose_person(jose: &SecretKey) -> String {
+    pk_hex(&jose.public())
+}
+
+/// The other half of the rule: a device of Jose's enrolled and in the project before the phone was
+/// revoked gives its own count, but only once it has caught up since it started; and a device
+/// enrolled after the revocation gives none even when it caught up (it never saw the phone's log
+/// while it was the phone's).
+#[test]
+fn only_a_witness_that_caught_up_gives_its_own_count() {
+    let (jose, a, phone, mut list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut pa = jose_replica(&genesis, 0);
+    for i in 0..6 {
+        raw(&mut pa, &phone, None, new_item(&format!("honest {i}"), &[]), 2_000 + i);
+    }
+    // Before it caught up (a restart, say): the list, no head
+    let early = pa.my_revocation(&a, &list).unwrap();
+    assert!(early.heads.is_empty());
+    pa.take_revocations(vec![early]);
+    assert_eq!(phone_counted(&pa, &phone), (7, 0), "no head yet: nothing is cut");
+    assert!(pa.my_revocation(&a, &list).is_none(), "nothing new to say");
+    // Caught up: it publishes again, now with its count
+    pa.mark_caught_up();
+    let r = pa.my_revocation(&a, &list).expect("a head to give");
+    assert_eq!(r.heads.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [7]);
+    pa.take_revocations(vec![r]);
+    assert_eq!(phone_head(&pa, &jose, &phone), Some(7));
+
+    // A device enrolled after the revocation, in the project from the start, caught up: no head
+    let late = me(&jose, "Late", false);
+    enrol_into(&mut list, &jose, &late);
+    let mut pl = jose_replica(&genesis, 0);
+    sync(&pa, &mut pl);
+    pl.mark_caught_up();
+    let r = pl.my_revocation(&late, &list).unwrap();
+    assert!(r.heads.is_empty());
+}
+
+/// Catching up, as live sync sees it: a peer's summary this device's heads cover, now or once the
+/// ops it lacked are taken.
+#[test]
+fn a_device_catches_up_when_it_holds_what_a_peer_announced() {
+    let (jose, _a, phone, _list) = jose_with_a_phone();
+    let genesis = Entry::genesis(&jose, "Board", "Jose", Hlc::new(1_000, 0));
+    let mut full = jose_replica(&genesis, 0);
+    for i in 0..3 {
+        raw(&mut full, &phone, None, new_item(&format!("op {i}"), &[]), 2_000 + i);
+    }
+    let theirs: BTreeMap<String, u64> = full.heads().into_iter().map(|(d, (s, _))| (d, s)).collect();
+    let mut p = jose_replica(&genesis, 0);
+    assert!(!p.caught_up());
+    p.peer_heads("peer", &theirs);
+    assert!(!p.caught_up(), "it lacks the peer's ops");
+    p.ingest(full.ops_of(&phone.device, 0).into_iter().take(2).collect());
+    assert!(!p.caught_up(), "still one short");
+    p.ingest(full.ops_of(&phone.device, 2));
+    assert!(p.caught_up());
+    // A peer that holds less is caught up with at once
+    let mut q = jose_replica(&genesis, 0);
+    q.peer_heads("empty", &BTreeMap::new());
+    assert!(q.caught_up());
+}

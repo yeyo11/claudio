@@ -355,6 +355,43 @@ impl DeviceList {
         view
     }
 
+    /// When `device` was revoked after `witness` was enrolled: the time of the earliest entry that
+    /// revokes `device` and has an entry enrolling `witness` among its ancestors. `None` when every
+    /// revocation of it came before that enrolment or beside it on another branch: the revoking
+    /// device had not seen `witness` yet. The order is the list's own, never a clock.
+    pub fn revoked_since_enrolled(&self, witness: &str, device: &str) -> Option<u64> {
+        let enrols: HashSet<&str> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| matches!(&e.change, Change::Enrol { cert, .. } if cert.device == witness))
+            .map(|(h, _)| h.as_str())
+            .collect();
+        if enrols.is_empty() {
+            return None;
+        }
+        self.entries
+            .iter()
+            .filter(|(_, e)| matches!(&e.change, Change::Revoke { device: d, .. } if d == device))
+            .filter(|(h, _)| {
+                let mut seen: HashSet<&str> = HashSet::new();
+                let mut todo: Vec<&str> = vec![h.as_str()];
+                while let Some(x) = todo.pop() {
+                    if !seen.insert(x) {
+                        continue;
+                    }
+                    if x != h.as_str() && enrols.contains(x) {
+                        return true;
+                    }
+                    if let Some(e) = self.entries.get(x) {
+                        todo.extend(e.prev.iter().map(String::as_str));
+                    }
+                }
+                false
+            })
+            .map(|(_, e)| e.at_ms)
+            .min()
+    }
+
     pub fn is_revoked(&self, device: &str) -> bool {
         self.entries.values().any(|e| matches!(&e.change, Change::Revoke { device: d, .. } if d == device))
     }
@@ -529,5 +566,37 @@ mod tests {
         let bin = postcard::to_allocvec(&entries).unwrap();
         let back: Vec<Entry> = postcard::from_bytes(&bin).unwrap();
         assert_eq!(back, entries);
+    }
+
+    #[test]
+    fn a_revocation_follows_an_enrolment_only_when_it_saw_it() {
+        let jose = SecretKey::generate();
+        let (_, a) = device(&jose, "A");
+        let (_, b) = device(&jose, "B");
+        let (_, phone) = device(&jose, "Phone");
+        let mut list = DeviceList::genesis(&jose, "Jose", a.clone()).unwrap();
+        list.append(&jose, Change::Enrol { cert: b.clone(), holds_person_key: false }).unwrap();
+        list.append(&jose, Change::Enrol { cert: phone.clone(), holds_person_key: false }).unwrap();
+        let mut branch = list.clone();
+        let r = list
+            .append(&jose, Change::Revoke { device: phone.device.clone(), reason: "lost".into() })
+            .unwrap();
+        assert_eq!(list.revoked_since_enrolled(&a.device, &phone.device), Some(r.at_ms));
+        assert_eq!(list.revoked_since_enrolled(&b.device, &phone.device), Some(r.at_ms));
+        assert_eq!(list.revoked_since_enrolled(&a.device, &b.device), None, "B is not revoked");
+        // Enrolled after the revocation
+        let (_, c) = device(&jose, "C");
+        list.append(&jose, Change::Enrol { cert: c.clone(), holds_person_key: false }).unwrap();
+        assert_eq!(list.revoked_since_enrolled(&c.device, &phone.device), None);
+        // Enrolled on another branch, beside the revocation: the revoking device had not seen it
+        let (_, d) = device(&jose, "D");
+        branch.append(&jose, Change::Enrol { cert: d.clone(), holds_person_key: false }).unwrap();
+        list.merge(branch.entries());
+        assert_eq!(list.revoked_since_enrolled(&d.device, &phone.device), None);
+        assert_eq!(
+            list.revoked_since_enrolled("ab", &phone.device),
+            None,
+            "a device the list never enrolled"
+        );
     }
 }
