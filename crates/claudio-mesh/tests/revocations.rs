@@ -138,6 +138,29 @@ fn revoked_here(n: &mut Node, project: &str, device: &str) -> bool {
         .any(|d| d["device"] == json!(device) && d["revoked"] == json!(true))
 }
 
+/// The records `n` stores for the project, as it stored them (`revocations.json`).
+fn records_at(n: &Node, project: &str) -> Vec<Record> {
+    let path = n.data.join("projects").join(project).join("revocations.json");
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Where `n` cuts `device`'s ops: the smallest head its records give it (`None`: none gives one).
+fn cut_at(n: &Node, project: &str, device: &str) -> Option<u64> {
+    records_at(n, project)
+        .iter()
+        .flat_map(|r| r.heads.iter().filter(|(d, _)| d.0 == device).map(|(_, h)| *h))
+        .min()
+}
+
+/// The record `publisher` published that `n` stores: its list's length and the head it gives
+/// `device`.
+fn record_of(n: &Node, project: &str, publisher: &str, device: &str) -> Option<(usize, Option<u64>)> {
+    records_at(n, project)
+        .into_iter()
+        .find(|r| r.publisher.device == publisher)
+        .map(|r| (r.entries.len(), r.heads.iter().find(|(d, _)| d.0 == device).map(|(_, h)| *h)))
+}
+
 /// The verdict `n` gives each op of `device`, by title for item creations.
 fn verdicts(n: &mut Node, project: &str, device: &str) -> Vec<(String, String)> {
     let log = n.call("project.log", json!({"project": project, "device": device}));
@@ -286,7 +309,9 @@ fn a_revoked_device_with_its_clock_set_back_gets_no_window() {
     std::fs::write(&meta, serde_json::to_vec(&m).unwrap()).unwrap();
     restart(&mut a);
     a.call("devices.revoke", json!({"device": b_id, "reason": "stolen"}));
-    until("Ana holds the revocation", 15 * SECOND, || revoked_here(&mut ana, &project, &b_id));
+    // A just started: it gives B a head once it has caught up with Ana (mesh-2 of the final review)
+    until("Ana cuts B at A's head", 15 * SECOND, || cut_at(&ana, &project, &b_id) == Some(2));
+    assert!(revoked_here(&mut ana, &project, &b_id));
     let r = sync(&mut a, &project);
     assert_eq!(r["revocationsPushed"], json!(true), "{r}");
 
@@ -343,11 +368,12 @@ fn the_earliest_head_cuts_and_a_later_publisher_never_reopens_it() {
     until("C counts B's new item", 10 * SECOND, || titles(&mut c, &project) == ["B after", "B before"]);
     b.stop();
 
-    // A comes back: C learns of the revocation and publishes its own record, with the wider head
+    // A comes back: C learns of the revocation and publishes its own record: with the wider head
+    // when the list reaches it before A's record, with A's head when after (never above a cut held)
     restart(&mut a);
     until("C holds B as revoked", 20 * SECOND, || revoked_here(&mut c, &project, &b_id));
-    // C's record goes out with its refs (reverting the smallest head to the largest makes the
-    // assertion below fail: C's record reaches Ana)
+    let c_id = c.id();
+    until("C publishes its record", 20 * SECOND, || record_of(&c, &project, &c_id, &b_id).is_some());
     let r = sync(&mut c, &project);
     assert_eq!(r["revocationsPushed"], json!(true), "C pushes its own record: {r}");
     // Ana hears both records and both devices' ops, through the remote and live
@@ -409,7 +435,7 @@ fn a_forged_revocation_is_refused() {
     let cert = DeviceCert::issue(&mallory, &device.public(), "M");
     let mut list = DeviceList::genesis(&mallory, "Jose", cert.clone()).unwrap();
     list.append(&mallory, Change::Revoke { device: a_id.clone(), reason: "forged".into() }).unwrap();
-    let mut forged = Record::publish(&device, &cert, &project, &list, Hlc::new(u64::MAX / 2, 0), |_| 0);
+    let mut forged = Record::publish(&device, &cert, &project, &list, Hlc::new(u64::MAX / 2, 0), |_| Some(0));
     forged.person.0 = jose.clone();
     for e in &mut forged.entries {
         e.person = jose.clone();
@@ -417,7 +443,7 @@ fn a_forged_revocation_is_refused() {
     // And Mallory's own, honest record naming a device of Jose's: of someone else's list
     let mut own = DeviceList::genesis(&mallory, "Mallory", cert.clone()).unwrap();
     own.append(&mallory, Change::Revoke { device: a_id.clone(), reason: "not mine".into() }).unwrap();
-    let stranger = Record::publish(&device, &cert, &project, &own, Hlc::new(1, 0), |_| 0);
+    let stranger = Record::publish(&device, &cert, &project, &own, Hlc::new(1, 0), |_| Some(0));
 
     let to = [seal::recipient(&pk_from_hex(&ana_id).unwrap()).unwrap()];
     let remote = s.0.join("remote.git");
@@ -520,4 +546,103 @@ fn a_daemon_of_0_26_1_keeps_syncing_without_the_protection() {
     assert!(!titles(&mut ana, &project).contains(&"B after".to_string()));
     assert!(!live_peers(&mut ana, &project).contains(&b_id));
     let _ = carl_id;
+}
+
+/// mesh-2 of the final review: Jose revoked B; later he enrols a new machine N and joins it to the
+/// project. N's logs are empty when it first ticks, and it never saw B's log while B was Jose's: its
+/// record gives B no head of its own (only A's, once A's record reached it), so B's earlier item
+/// still counts on Ana's board and on N's.
+#[test]
+fn a_device_that_joined_after_the_revocation_cuts_nothing_of_the_history() {
+    let Board { s, mut a, mut b, mut ana, project, b_id, jose } = board("rev-joined-late", false);
+    b.stop();
+    a.call("devices.revoke", json!({"device": b_id, "reason": "lost"}));
+    until("Ana cuts B at A's head", 10 * SECOND, || cut_at(&ana, &project, &b_id) == Some(2));
+    assert_eq!(titles(&mut ana, &project), ["B before"]);
+
+    let mut n = start(&s, "M");
+    enrol(&mut a, &mut n, json!({}));
+    let n_id = n.id();
+    let t = a.call("project.invite", json!({"project": project, "person": jose, "name": "Jose"}))["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    n.call("project.join", json!({"ticket": t}));
+    until("Ana holds N's record", 20 * SECOND, || record_of(&ana, &project, &n_id, &b_id).is_some());
+    let (_, head) = record_of(&ana, &project, &n_id, &b_id).unwrap();
+    assert!(head.is_none() || head == Some(2), "N gives B no head of its own: {head:?}");
+    assert_eq!(cut_at(&ana, &project, &b_id), Some(2));
+    assert_eq!(
+        verdicts(&mut ana, &project, &b_id),
+        [("B before".to_string(), "effective".to_string())],
+        "B's earlier item still counts"
+    );
+    assert_eq!(titles(&mut ana, &project), ["B before"]);
+    until("N holds B's item, cut at A's head", 15 * SECOND, || {
+        titles(&mut n, &project) == ["B before"] && cut_at(&n, &project, &b_id) == Some(2)
+    });
+    assert_eq!(hash(&mut n, &project), hash(&mut ana, &project));
+}
+
+/// mesh-1 of the final review, with a daemon of 0.26.1 in the project: A revokes B having held 2
+/// of its ops. B comes back and writes on; Carl's daemon, which reads no revocation, admits it and
+/// relays its item to A and Ana, who keep it and leave it out. Then Jose enrols a new device, so
+/// A's list grows and A publishes again: its new record must carry the head that cut, never B's
+/// whole log, or the thief's item counts on every board.
+#[test]
+fn a_republish_after_the_list_grows_never_reopens_what_was_shut() {
+    let Board { s, mut a, mut b, mut ana, project, b_id, .. } = board("rev-republish", false);
+    let mut carl = start_old(&s, "C");
+    carl.create_person("Carl");
+    let carl_person = person_of(&mut carl);
+    let t = a.call("project.invite", json!({"project": project, "person": carl_person, "name": "Carl"}))
+        ["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    carl.call("project.join", json!({"ticket": t}));
+    let (a_id, ana_id) = (a.id(), ana.id());
+    until("Carl in sessions with A and Ana", 15 * SECOND, || {
+        let p = live_peers(&mut carl, &project);
+        p.contains(&a_id) && p.contains(&ana_id)
+    });
+
+    b.stop();
+    a.call("devices.revoke", json!({"device": b_id, "reason": "stolen"}));
+    until("Ana cuts B at A's head", 10 * SECOND, || cut_at(&ana, &project, &b_id) == Some(2));
+    let (first_len, first_head) = record_of(&ana, &project, &a_id, &b_id).unwrap();
+    assert_eq!(first_head, Some(2));
+
+    // The thief brings B back: Carl admits it and relays its item to A and Ana
+    restart(&mut b);
+    create(&mut b, &project, "B after");
+    until("A and Ana hold B's new op, relayed by Carl", 20 * SECOND, || {
+        verdicts(&mut a, &project, &b_id).len() == 2 && verdicts(&mut ana, &project, &b_id).len() == 2
+    });
+    b.stop();
+    for n in [&mut a, &mut ana] {
+        assert_eq!(titles(n, &project), ["B before"], "{}", n.name);
+    }
+
+    // Weeks later Jose enrols a new device: the list grows and A publishes again
+    let mut n = start(&s, "M");
+    enrol(&mut a, &mut n, json!({}));
+    until("Ana holds A's new record", 20 * SECOND, || {
+        record_of(&ana, &project, &a_id, &b_id).is_some_and(|(len, _)| len > first_len)
+    });
+    assert_eq!(record_of(&ana, &project, &a_id, &b_id).unwrap().1, Some(2), "A's new record keeps the cut");
+    assert_eq!(cut_at(&ana, &project, &b_id), Some(2));
+    assert_eq!(cut_at(&a, &project, &b_id), Some(2));
+    for n in [&mut a, &mut ana] {
+        assert_eq!(
+            verdicts(n, &project, &b_id)[1],
+            ("B after".to_string(), "after-revocation".to_string()),
+            "{}",
+            n.name
+        );
+        assert_eq!(titles(n, &project), ["B before"], "{}", n.name);
+    }
+    // Carl's sessions stayed up throughout: no frame it cannot read reached it
+    let p = live_peers(&mut carl, &project);
+    assert!(p.contains(&a_id) && p.contains(&ana_id), "{p:?}");
 }

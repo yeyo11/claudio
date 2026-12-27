@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-27T18:00:00Z
+updated_at: 2026-12-27T22:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -667,8 +667,22 @@ shared project the person is in learns it, checks it against the person's key al
 - **The record.** A device of the person publishes, into each shared project where the person is a
   member, one record: the person's whole device list (every entry chained and signed by the person
   key, whose public half is the person id), the publisher's clock in the project, per revoked device
-  the last seq of it the publisher held there (0 when it held none), and the publisher's certificate.
-  The publisher signs the record with its device key. Nothing new is signed by the person key.
+  the publisher witnessed a head (below), and the publisher's certificate. The publisher signs the
+  record with its device key. Nothing new is signed by the person key.
+- **Which head a device publishes** (`Project::my_revocation`; the owner's ruling on mesh-1 and
+  mesh-2 of the final review, 2026-12-27). For each device the list revokes:
+  1. the head the project already cuts it at, when some record held gives one: never above it, so a
+     record published again when the list grows never reopens what was shut, and never below it;
+  2. otherwise the publisher's own count of that device's log, only as a **witness**: an entry
+     enrolling the publisher precedes the one revoking the device in the list (the list's own order,
+     never a clock), the publisher joined the project before the revocation (`joinedMs` against the
+     revocation entry's time), and it has **caught up** with the project since it joined or its
+     daemon started: it held every op a live peer's summary announced, or its refs round read every
+     device ref to its tip (a project it created counts as caught up);
+  3. otherwise no head: a machine just joined, or one behind, erases nothing.
+
+  A device publishes again when its list grows or when it can now give a head its record lacked
+  (it caught up since).
 - **Checked by every member** with the person id alone: every entry of the list, the publisher's
   certificate (the person's, in the list, not revoked by it), the publisher's signature, and that each
   head names a device the list revokes. The publisher is also judged against the longest list held
@@ -683,17 +697,18 @@ shared project the person is in learns it, checks it against the person's key al
   - **ops**: one past the head is kept and excluded (`after-revocation`), whatever its clock; one at
     or below it still counts. There is no window for writes in flight, as a removal has: a device is
     revoked because it was lost, and a window that trusts its clock would be the thief's quota (the
-    owner's ruling of 2026-12-27). A device the publisher never saw has head 0: nothing of it counts.
-    The op of a revoked device that names its certificate (`device`) still counts, so the log stays
-    whole;
+    owner's ruling of 2026-12-27). A device no record gives a head (no witness has published yet) is
+    revoked, so refused live and sealed nothing, but nothing of it is cut until a witness's record
+    arrives. The op of a revoked device that names its certificate (`device`) still counts, so the
+    log stays whole;
   - **sealing**: the audience leaves it out, so the next batch and the next roster are sealed
     without it, and the dial loop stops dialling it.
 - **The earliest view cuts; order does not matter.** Per person and publisher the larger record is
   kept (a longer list, then a later clock, then the signature); across publishers a device's head is
   the smallest any record gives it, so a later, wider view (a device of the person that took more of
   the lost one's writes before it heard) never reopens what an earlier one shut (the owner's ruling of
-  2026-12-27). The price: honest writes of the lost device that one publisher had not seen yet are
-  left out. A record that arrives after the ops it excludes works the projection out again, so
+  2026-12-27). The price: honest writes of the lost device that the first witness had not seen yet
+  are left out. A record that arrives after the ops it excludes works the projection out again, so
   every daemon that holds the same records shows the same board. Each of the person's devices that
   learns the revocation publishes its own record, and publishes again when its list grows, or when
   it joins a project later (the dial loop's tick looks every second, cheaply).
@@ -740,14 +755,27 @@ shared project the person is in learns it, checks it against the person's key al
     B's when it revokes B (a thief setting B's clock back); B's op a little after its last honest one
     by its own clock is left out on Ana's board;
   - `the_earliest_head_cuts_and_a_later_publisher_never_reopens_it`: Jose's home server C, off at
-    the revocation, takes B's later item live, then publishes its own record with a wider head; on
-    Ana's board A's smaller head cuts, and C's board agrees;
+    the revocation, takes B's later item live, then publishes its own record (with the wider head
+    when the list reaches it before A's record); on Ana's board A's smaller head cuts, and C's board
+    agrees;
+  - `a_device_that_joined_after_the_revocation_cuts_nothing_of_the_history` (mesh-2): Jose enrols a
+    new machine after revoking B and joins it to the project with empty logs; its record gives B no
+    head of its own, B's earlier item still counts on Ana's board and on the new machine's, and both
+    boards are equal;
+  - `a_republish_after_the_list_grows_never_reopens_what_was_shut` (mesh-1): a daemon of 0.26.1
+    admits the revoked B and relays its new item to A and Ana, who leave it out; Jose then enrols a
+    new device, A's list grows and A publishes again, still with the head that cut; the item stays
+    out on both boards and the 0.26.1 daemon's sessions stay up;
   - `a_daemon_of_0_26_1_keeps_syncing_without_the_protection`: Carl's daemon stands in for 0.26.1;
     it keeps its sessions and its refs round, admits B and counts B's item, and relays it to Ana, who
     leaves it out.
   - Unit tests: `revocation.rs` (the cut with no window, six kinds of forgery, a revoked publisher
     with an older prefix of the list, the smallest head in either order, the same cuts in any order,
-    the blob), `live.rs` (a 0.26.1 hello and the new one read both ways).
+    a record without a head that revokes and cuts nothing, the blob), `live.rs` (a 0.26.1 hello and
+    the new one read both ways), `devlist.rs` (a revocation follows an enrolment only when it saw
+    it), `project/tests.rs` (a republish after the list grows never raises the head; a device joined
+    after the revocation, with empty or partial logs, never cuts the history; only a witness that
+    caught up gives its own count; catching up with a peer's summary).
 
 ### Measured
 
