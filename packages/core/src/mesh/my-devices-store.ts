@@ -282,6 +282,18 @@ export class MyDevicesStore {
     });
   }
 
+  /** The messages `chat` on `device` sent in a scope, newest first, each with whether the device it names acked it */
+  sentBy(scope: string, device: string, chat: string, limit: number): Array<{ row: MineRow; acked: boolean }> {
+    const rows = prepared(
+      this.sql,
+      "SELECT m.*, EXISTS (SELECT 1 FROM my_devices_ops a WHERE a.scope = m.scope AND a.kind = 'ack' AND a.ref = m.op AND a.device = json_extract(m.body, '$.toDevice')) AS acked FROM my_devices_ops m WHERE m.chat = ? AND m.scope = ? AND m.device = ? AND m.kind = 'message' ORDER BY m.at_ms DESC, m.op DESC LIMIT ?",
+    ).all(chat, scope, device, limit) as unknown as Array<Row & { acked: number }>;
+    return rows.flatMap((r) => {
+      const row = rowOf(r);
+      return row ? [{ row, acked: r.acked === 1 }] : [];
+    });
+  }
+
   /**
    * Messages to `device` it has not acked: those whose delivery did not finish (the scope could not be
    * read, the core stopped between keeping the row and the inbox), oldest first
@@ -300,9 +312,15 @@ export class MyDevicesStore {
   }
 
   /** The writes held, in the order they were made */
-  heldWrites(): Array<{ id: number; scope: string; chat: string | null; payload: Record<string, unknown> }> {
-    const rows = prepared(this.sql, 'SELECT id, scope, chat, payload FROM my_devices_held ORDER BY id').all() as Array<{ id: number; scope: string; chat: string | null; payload: string }>;
-    return rows.map((r) => ({ id: r.id, scope: r.scope, chat: r.chat, payload: JSON.parse(r.payload) as Record<string, unknown> }));
+  heldWrites(): Array<{ id: number; scope: string; chat: string | null; payload: Record<string, unknown>; at: string }> {
+    const rows = prepared(this.sql, 'SELECT id, scope, chat, payload, created_at FROM my_devices_held ORDER BY id').all() as Array<{
+      id: number;
+      scope: string;
+      chat: string | null;
+      payload: string;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({ id: r.id, scope: r.scope, chat: r.chat, payload: JSON.parse(r.payload) as Record<string, unknown>, at: r.created_at }));
   }
 
   heldCount(scope: string): number {
