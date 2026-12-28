@@ -705,6 +705,7 @@
 }
 
 .now-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px 12px;
@@ -729,6 +730,20 @@
 
 .now-title {
   color: var(--text);
+}
+
+/* The title takes its whole row as its target (a stretched link): one line of text is 20 px, short of
+   a 44 px touch target on a phone and of 24 px on a desktop */
+a.now-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Above the stretched link, so its own tooltip still answers the pointer */
+.now-row .home-ring {
+  position: relative;
+  z-index: 1;
 }
 
 .now-ticker {
