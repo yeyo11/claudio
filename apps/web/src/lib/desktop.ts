@@ -131,6 +131,64 @@ export function notifyPageReady(): void {
   send();
 }
 
+/** What `afterFirstPaint` reads of the page; the real document and frame clock by default */
+export interface PaintClock {
+  hidden(): boolean;
+  requestFrame(callback: () => void): number;
+  cancelFrame(handle: number): void;
+  /** Subscribes to visibility changes; returns the unsubscribe function */
+  onVisibilityChange(listener: () => void): () => void;
+}
+
+const documentClock = (): PaintClock => ({
+  hidden: () => document.visibilityState === 'hidden',
+  requestFrame: (callback) => requestAnimationFrame(callback),
+  cancelFrame: (handle) => cancelAnimationFrame(handle),
+  onVisibilityChange: (listener) => {
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  },
+});
+
+/**
+ * Calls `callback` once the first commit has painted: two frames later in a visible page. A hidden
+ * page (the desktop window closed to the tray, minimized, or on a locked screen) gets no frames at
+ * all, so there the commit is as far as rendering goes and it is called at once, or as soon as a
+ * visible page that is still waiting is hidden. Waiting for frames there is what rolled 0.27.0 back
+ * on idle desktops: its trial waits 30 s for `notifyPageReady` and the frames never came.
+ * Returns the function that cancels it.
+ */
+export function afterFirstPaint(callback: () => void, clock: PaintClock = documentClock()): () => void {
+  let done = false;
+  let frame: number | null = null;
+  let unsubscribe = (): void => undefined;
+  const cancel = (): void => {
+    if (frame !== null) clock.cancelFrame(frame);
+    frame = null;
+    unsubscribe();
+  };
+  const fire = (): void => {
+    if (done) return;
+    done = true;
+    cancel();
+    callback();
+  };
+  if (clock.hidden()) {
+    fire();
+    return cancel;
+  }
+  unsubscribe = clock.onVisibilityChange(() => {
+    if (clock.hidden()) fire();
+  });
+  frame = clock.requestFrame(() => {
+    frame = clock.requestFrame(fire);
+  });
+  return () => {
+    done = true;
+    cancel();
+  };
+}
+
 /** Opens what the tray picks (a live chat, New chat…) with the app's router, keeping its state. */
 export function useDesktopNavigation(): void {
   const navigate = useNavigate();
