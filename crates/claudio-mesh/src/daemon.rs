@@ -3659,6 +3659,8 @@ impl Daemon {
                         m.wants.insert(k.clone(), Want { target: top, after: 0, anchor: false, sent: false });
                         m.queue.push_back(k);
                     }
+                    // A want already on its way may have been served below these ops: it asks on
+                    (None, Some(w)) => w.target = w.target.max(top),
                     _ => {}
                 }
             }
@@ -3711,19 +3713,29 @@ impl Daemon {
                                     w.anchor = true;
                                     w.sent = false;
                                     m.queue.push_front(k.clone());
+                                } else if clean && head > w.after && head < w.target {
+                                    // New ops dropped while this want was out (they did not follow
+                                    // the head) lie above the page it was served: asked for too
+                                    w.after = head;
+                                    w.sent = false;
+                                    m.queue.push_front(k.clone());
                                 } else {
                                     m.wants.remove(&k);
                                 }
                             }
                         }
                         // A new op that does not follow the head: what lies between is asked for
-                        None if merged.behind && m.on && !m.wants.contains_key(&k) => {
-                            m.wants.insert(
-                                k.clone(),
-                                Want { target: top, after: head, anchor: false, sent: false },
-                            );
-                            m.queue.push_back(k.clone());
-                        }
+                        None if merged.behind && m.on => match m.wants.get_mut(&k) {
+                            // Asked for once the want on its way comes back below them
+                            Some(w) => w.target = w.target.max(top),
+                            None => {
+                                m.wants.insert(
+                                    k.clone(),
+                                    Want { target: top, after: head, anchor: false, sent: false },
+                                );
+                                m.queue.push_back(k.clone());
+                            }
+                        },
                         None => {}
                     }
                 }
