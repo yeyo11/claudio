@@ -805,9 +805,17 @@ and replace a lost one.
   `livenessFailures`; the tests set them in milliseconds). Each miss is logged; the first makes calls
   fail at once, and an answer clears that and the count. The third miss in a row logs why, closes
   the connection (the calls in flight fail with `disconnected`, the mesh reads `starting`), kills the
-  daemon with SIGKILL and lets its exit go through the restarts above. Such a kill counts as a
-  restart, but at least 35 s pass between two, so a daemon that keeps freezing is started again
-  each time rather than given up as `kept-dying`. Why these numbers: a healthy daemon
+  daemon with SIGKILL and lets its exit go through the restarts above. Just before the kill, on
+  Linux, its threads are counted from `/proc/<pid>/task/*/stat` and `wchan` (`meshThreads`: on a
+  CPU, waiting on a futex, in disk wait, other); the count is logged and goes on the death
+  (`threads`, and a last line of `output`), so the report of a kill says what held the runtime.
+  Such kills are also counted on their own: at least 35 s pass between two, so the five restarts a
+  minute never see them, and a daemon that froze at every start was killed every 46 s for hours
+  without the person seeing why (CLAUDIO-3; the freeze reproduced was a large first refs round that
+  decoded and took its ops in on a runtime worker, under one lock, see mesh-projects.md). Three
+  kills within 15 minutes give it up as `kept-dying`, about 2.5 minutes after the first freeze; a daemon that then answered every probe
+  for 10 minutes has its earlier kills forgotten, so a rare freeze is still restarted each time
+  (`UNRESPONSIVE_DEATHS`, `UNRESPONSIVE_WINDOW_MS`, `ANSWERED_RESET_MS`). Why these numbers: a healthy daemon
   answers the probe in well under a millisecond, since it only needs one of its runtime's workers
   free, so 5 s is thousands of times that; three misses in a row, the first and the last sent 30 s
   apart, mean no answer at all for at least 35 s, which one slow fsync, a swap storm or a moment of
@@ -930,7 +938,11 @@ Nothing mounts it yet: the routes, `MeshHost` and `Core`'s wiring belong to anot
   frozen with `SIGSTOP` whose calls fail at once with `unavailable` after the first missed probe and
   which is killed and started again after the last, one paused and resumed twice that keeps running
   with its misses counted from zero each time, and a probe answered while the core's own loop was
-  busy past its timeout that counts as answered.
+  busy past its timeout that counts as answered; a daemon that connects and never answers the
+  probe, at production's proportions (the cycle outlasting the crash window), given up as
+  `kept-dying` after three kills with no fourth start and its threads on each death, one that
+  answered long enough between kills restarted again, and the thread count read from a fake
+  `/proc`.
 - `packages/core/test/mesh-daemon.test.ts`: the real daemon, built with `cargo build` when cargo is
   on the `PATH` (or taken from `CLAUDIO_MESH_BIN`), skipped otherwise. With `CI` set (CI, and
   Sluice's gates) it runs only when `CLAUDIO_MESH_BIN` is set or a local build left a binary,

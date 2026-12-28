@@ -2,7 +2,8 @@
 /** @jsxRuntime automatic */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { MeshClaimView, MeshInboxMessage, MeshWakePolicy, RemoteAgentEnd } from '@claudio/shared';
+import type { MeshClaimView, MeshInboxMessage, MeshWakePolicy, RemoteAgentEnd, SharedProject } from '@claudio/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -14,7 +15,8 @@ import { meshEnvelope } from '../../../packages/core/src/coordination/envelope';
 import i18n, { setLanguage } from '../src/i18n';
 import { ApiRequestError } from '../src/api';
 import { ClaimChip, claimsOnChat, PartOfClaim, waitingNames, WaitingList, type ChatMesh } from '../src/pages/chat/MeshParts';
-import { budgetValue, memberLimit, SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, wakeBudgets, wakeErrorWords, wakeSummary } from '../src/pages/me/WakeCard';
+import { budgetValue, memberLimit, retryWake, SUGGESTED_BELL_RINGS, SUGGESTED_CLAIMS_PER_PERSON, SUGGESTED_DAILY_CAP, SUGGESTED_INTERVAL_MINUTES, wakeBudgets, wakeErrorWords, WakeRow, wakeSummary } from '../src/pages/me/WakeCard';
+import { sharingApi, sharingKeys } from '../src/lib/api/sharing';
 
 // The agent message card across devices and people, the claims a chat shows and the wake rule in words
 // (docs/mesh-agent-card.md). The round trips are e2e/specs/mesh-agent-messages.spec.mjs.
@@ -239,4 +241,102 @@ test("a refused save of the wake rule speaks the person's language, never the se
   assert.equal(wakeErrorWords(t, tSharing, new ApiRequestError('project is not shared', 409, undefined, 'not-shared')), tSharing('errors.not-shared'));
   assert.equal(wakeErrorWords(t, tSharing, new ApiRequestError('wake policy store exploded', 500)), 'Algo ha fallado. Vuelve a intentarlo en un momento.');
   assert.equal(wakeErrorWords(t, tSharing, new TypeError('Failed to fetch')), 'Algo ha fallado. Vuelve a intentarlo en un momento.');
+});
+
+// A wake rule that fails to load says why and offers a retry, never an endless disabled "Cargando…"
+// (WCAG 2.5.3: the button's accessible name holds the words it shows)
+const SHARED: SharedProject = {
+  projectId: 'p1',
+  meshProject: 'm1',
+  name: 'claudio',
+  owner: ANA,
+  ownerName: 'Ana',
+  role: 'member',
+  remote: null,
+  hash: 'h',
+  items: 0,
+  members: [],
+  since: '2026-12-01T00:00:00.000Z',
+};
+const RULE: MeshWakePolicy = { mode: 'members', people: [], dailyCap: 20, minIntervalMs: 600_000, quotaGuard: 0.85, allowBypass: false };
+
+const wakeRow = (client: QueryClient) =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <ul>
+        <WakeRow shared={SHARED} />
+      </ul>
+    </QueryClientProvider>,
+  );
+
+/** The trigger's accessible name and the words it shows */
+function trigger(html: string): { name: string; shown: string; disabled: boolean } | null {
+  const tag = html.match(/<button[^>]*data-testid="me-wake-open"[^>]*>([\s\S]*?)<\/button>/);
+  if (!tag) return null;
+  const open = tag[0].slice(0, tag[0].indexOf('>') + 1);
+  return { name: open.match(/aria-label="([^"]*)"/)?.[1] ?? '', shown: textOf(tag[1] ?? '').trim(), disabled: / disabled=""/.test(open) };
+}
+
+test('the wake trigger names itself with the words it shows, loading or loaded', async (t) => {
+  setLanguage('es');
+  const loading = trigger(wakeRow(new QueryClient()));
+  assert.ok(loading, 'the trigger is there while the rule loads');
+  assert.equal(loading.shown, 'Cargando…');
+  assert.ok(loading.name.includes(loading.shown), `"${loading.name}" holds "${loading.shown}"`);
+  const client = new QueryClient();
+  t.mock.method(sharingApi, 'wake', async () => RULE);
+  await client.fetchQuery({ queryKey: sharingKeys.wake(SHARED.projectId), queryFn: () => sharingApi.wake(SHARED.projectId) });
+  const loaded = trigger(wakeRow(client));
+  assert.ok(loaded);
+  assert.equal(loaded.shown, 'Los miembros · 20 al día');
+  assert.ok(loaded.name.startsWith(loaded.shown), `"${loaded.name}" starts with "${loaded.shown}"`);
+  assert.ok(loaded.name.includes(SHARED.name), 'and says which project it changes');
+  assert.equal(loaded.disabled, false);
+});
+
+test('a wake rule that fails to load says why and retries, instead of loading for ever', async (t) => {
+  setLanguage('es');
+  // A static render is a fresh mount, which would read again; the row in the app is already mounted when its read fails
+  const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+  t.mock.method(sharingApi, 'wake', async () => {
+    throw new ApiRequestError('mesh daemon unreachable', 503, undefined, 'mesh-unavailable');
+  });
+  await client
+    .fetchQuery({ queryKey: sharingKeys.wake(SHARED.projectId), queryFn: () => sharingApi.wake(SHARED.projectId), retry: false })
+    .catch(() => undefined);
+  const failed = wakeRow(client);
+  assert.equal(trigger(failed), null, 'no disabled trigger stuck on "Cargando…"');
+  assert.doesNotMatch(failed, /Cargando/);
+  assert.match(failed, /data-testid="me-wake-error"/);
+  const text = textOf(failed);
+  assert.ok(text.includes('No se ha podido cargar la regla'), text);
+  assert.ok(text.includes(i18n.getFixedT('es', 'sharing')('errors.mesh-unavailable')), 'the reason, in the person\'s words');
+  assert.doesNotMatch(text, /unreachable/, "never the server's English");
+  const retry = failed.match(/<button[^>]*data-testid="me-wake-retry"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(retry, 'a retry button');
+  assert.equal(textOf(retry[1] ?? '').trim(), 'Reintentar');
+  assert.match(retry[0], /aria-label="Reintentar[^"]*claudio"/, 'its name starts with what it shows and names the project');
+  // A failure the sharing routes do not name still says why in the person's words: no answer at all
+  // (the client's status 0), or a server that answered with a failure
+  t.mock.method(sharingApi, 'wake', async () => {
+    throw new ApiRequestError('Network error', 0, 'Failed to fetch');
+  });
+  await retryWake(client, SHARED.projectId);
+  assert.ok(textOf(wakeRow(client)).includes('No se ha podido cargar la regla. No hay conexión con el servidor.'), textOf(wakeRow(client)));
+  assert.doesNotMatch(wakeRow(client), /Failed to fetch/);
+  t.mock.method(sharingApi, 'wake', async () => {
+    throw new ApiRequestError('wake policy store exploded', 500);
+  });
+  await retryWake(client, SHARED.projectId);
+  assert.ok(textOf(wakeRow(client)).includes('El servidor ha fallado al leerla.'));
+  assert.doesNotMatch(wakeRow(client), /exploded/);
+  // The retry reads the rule again, and the row shows it
+  t.mock.method(sharingApi, 'wake', async () => RULE);
+  await retryWake(client, SHARED.projectId);
+  const back = wakeRow(client);
+  assert.doesNotMatch(back, /me-wake-error/);
+  const loaded = trigger(back);
+  assert.ok(loaded);
+  assert.equal(loaded.shown, 'Los miembros · 20 al día');
+  assert.equal(loaded.disabled, false);
 });

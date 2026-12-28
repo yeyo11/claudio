@@ -3,7 +3,7 @@ import { countsUsage, createRebuilder, debugsTelemetry, rebuildEnvelope, sendsEr
 import { ensureInstallIdentity } from '@claudio/telemetry/install-id';
 import { installRoot, loadSentry, Reporter, type LogLevel, type ReportContext, type Timing } from '@claudio/telemetry/node';
 import { SOURCE_FACTS } from '@claudio/telemetry/source-facts';
-import { takeServerExit } from './launcher/protocol.ts';
+import { takeServerExit, type ServerExit } from './launcher/protocol.ts';
 import type { MeshDeath } from './mesh/index.ts';
 import { TelemetrySender } from './telemetry-sender.ts';
 import type { TelemetryService } from './telemetry-service.ts';
@@ -29,6 +29,32 @@ export function meshDeathError({ code, signal, unresponsive, panic }: MeshDeath)
   // The daemon's own place, not this process's: Sentry groups by it, and the allow-list keeps a
   // Rust file only under its crate's name
   error.stack = `${error.name}: ${error.message}\n    at app:///crates/${panic.file}:${String(panic.line)}:1`;
+  return error;
+}
+
+/**
+ * What a server that died under the launcher is reported as, by the next one: with the reason it left,
+ * and a stack of its own, since the one this process would give is the stack of the server reporting it.
+ */
+export function serverExitError({ code, reason }: Pick<ServerExit, 'code' | 'reason'>): ProcessExitError {
+  // Each reason a whole sentence in the source, so the scrubber keeps it
+  const error = new ProcessExitError(
+    'launcher.server-exit',
+    `the server exited with code ${String(code)} under the launcher${
+      reason === undefined
+        ? ''
+        : reason === 'port-taken'
+          ? ': its port was taken'
+          : reason === 'pre-start'
+            ? ': it failed before it started'
+            : reason === 'start-failed'
+              ? ': its start failed'
+              : reason === 'refused:deliberate'
+                ? ': it refused to start over a setting'
+                : `: it refused to start (${reason.slice('refused:'.length)})`
+    }`,
+  );
+  error.stack = `${error.name}: ${error.message}\n    at app:///packages/core/src/launcher/main.ts:1:1`;
   return error;
 }
 
@@ -113,7 +139,8 @@ export class TelemetryReports {
       if (failure && event && failure.sent) telemetry.store.recordSent('error', JSON.stringify(event), new Date(failure.at));
       else if (event) this.accept(event);
       const exit = takeServerExit(dataDir);
-      if (exit) this.about(exit.version).error(new ProcessExitError('launcher.server-exit', `the server exited with code ${String(exit.code)} under the launcher`), { area: 'launcher', level: 'fatal' });
+      const at = exit ? Date.parse(exit.at) : Number.NaN;
+      if (exit) this.about(exit.version).error(serverExitError(exit), { area: 'launcher', level: 'fatal', output: exit.output, ...(Number.isNaN(at) ? {} : { at }) });
     } catch (error) {
       this.failures.failed(error);
     }

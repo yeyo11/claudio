@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-24T12:00:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-27T18:00:00Z
 tags:
     - telemetry
     - privacy
@@ -61,6 +61,8 @@ copied into an empty object, so anything not listed is absent.
   else as `<external>`, with function names, line and column. No local variables, no source lines.
 - The route as its template (`GET /api/chats/:id`), never an address, and a product area (`chats`,
   `terminal`, `harnesses`…).
+- On a page error that a browser translator or an extension usually causes, whether the page had been
+  translated: a yes or no, never the language or the words.
 - Up to 30 of the last warning and error log lines and, from a screen, the route patterns you
   navigated through. The lines go through the same rules as the message.
 - A **random installation id**, on error reports only. It is not your name, your email or any id of
@@ -68,7 +70,10 @@ copied into an empty object, so anything not listed is absent.
 
 Processes report when: a request fails with a server error; the server, a page, the desktop shell or
 the MCP server hits an unhandled error; the server, the desktop's server, the terminal host or the
-mesh daemon ends when nobody asked it to (a mesh daemon's panic with its source file and line); a
+mesh daemon ends when nobody asked it to (a mesh daemon's panic with its source file and line, and
+one killed for not answering with how many of its threads were running, waiting on a futex or in
+disk wait; a server under the container's launcher with the reason it gave, when it ended, how long it
+ran and the last lines of its error output, which go through the same rules as the message); a
 server cannot start; or an update is rolled back.
 
 ## What is never sent

@@ -1,7 +1,11 @@
 <!doctype html>
-<html lang="en">
+<!-- Not for the browser to translate: the app has its own languages, and a translator that swaps the
+     text nodes React owns makes its next commit throw, which took the whole app to the error page
+     (CLAUDIO-2). `translate="no"` is the standard; Chrome's translator also reads the google meta. -->
+<html lang="en" translate="no">
   <head>
     <meta charset="UTF-8" />
+    <meta name="google" content="notranslate" />
     <!-- `interactive-widget=resizes-content`: the on-screen keyboard shrinks the layout viewport
          instead of only the visual one, so `100dvh` is what is still visible and the browser has no
          reason to scroll the page out from under the top bar to reveal the field being typed in.

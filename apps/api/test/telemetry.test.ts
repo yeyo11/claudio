@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -266,4 +266,57 @@ test('a headless Claudio says once at start that it reports, and how to stop it;
   assert.match(said, /CLAUDIO_TELEMETRY=off or DO_NOT_TRACK=1/);
   assert.equal(said.includes('usage counts'), false);
   assert.equal((await start({ CLAUDIO_TELEMETRY: 'off' })).includes('error reports'), false);
+});
+
+test('a start that fails on a plain Error, a mistake of ours, is reported; a refusal a person has to fix is not', async (t) => {
+  const start = async (extra: Record<string, string>): Promise<{ failure: boolean; reported: Reported[]; message: string }> => {
+    const root = mkdtempSync(join(tmpdir(), 'claudio-start-failure-'));
+    roots.add(root);
+    const env: Record<string, string> = {
+      CLAUDE_BIN: '/nonexistent/claude',
+      CLAUDE_CONFIG_DIR: join(root, 'claude'),
+      CLAUDIO_WORKSPACE_DIR: join(root, 'workspace'),
+      CLAUDIO_DATA_DIR: join(root, 'data'),
+      CLAUDIO_TUNNEL: 'off',
+      ...extra,
+    };
+    const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, env);
+    const from = ingest.received.length;
+    let message = '';
+    try {
+      await assert.rejects(startServer({ port: 0, portFallback: false }), (err: Error) => ((message = err.message), true));
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    return { failure: existsSync(join(root, 'data', 'telemetry-start-failure.json')), reported: ingest.received.slice(from).map((one) => one.payload as unknown as Reported), message };
+  };
+
+  // A bug in the core's construction, thrown the way most of the core throws: a bare `new Error`
+  const drivers = t.mock.method(Core.prototype as unknown as { sessionDrivers: () => unknown }, 'sessionDrivers', () => {
+    throw new Error('the drivers were asked for before the vault');
+  });
+  const bug = await start({});
+  drivers.mock.restore();
+  assert.equal(bug.message, 'the drivers were asked for before the vault');
+  assert.equal(bug.failure, true, 'the next server is told');
+  assert.deepEqual(
+    bug.reported.map((event) => [event.level, event.tags.area, event.exception?.values.at(-1)?.type]),
+    [['fatal', 'server', 'Error']],
+  );
+
+  // What a person has to fix stays theirs: a headless Claudio refused for its configuration, a
+  // variable the configuration refuses, and one the core refuses while it is built
+  for (const [env, said] of [
+    [{ CLAUDIO_PROFILE: 'headless', CLAUDIO_AUTH_MODE: 'token', CLAUDIO_AUTH_TOKEN: 'start-failure-test-token-0123456789', CLAUDIO_DEFAULT_PERMISSION_MODE: 'dontAsk' }, /^a headless Claudio does not start/],
+    [{ CLAUDIO_LAN_PORT: 'zoraida' }, /^CLAUDIO_LAN_PORT: /],
+    [{ CLAUDIO_SECRET_KEY: 'quillberg' }, /^CLAUDIO_SECRET_KEY must be 32 bytes/],
+  ] as const) {
+    const refusal = await start(env);
+    assert.match(refusal.message, said);
+    assert.deepEqual([refusal.failure, refusal.reported.length], [false, 0], JSON.stringify(env));
+  }
 });

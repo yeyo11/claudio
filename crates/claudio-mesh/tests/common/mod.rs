@@ -83,6 +83,11 @@ impl Client {
         Client { stream: BufReader::new(stream), next: 1 }
     }
 
+    /// How long a call may wait for its answer; 30 s unless a test asks for more
+    pub fn stream_timeout(&mut self, d: Duration) {
+        self.stream.get_ref().set_read_timeout(Some(d)).unwrap();
+    }
+
     /// One request, its answer: `Ok(result)` or `Err(error object)`.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         self.try_call(method, params)

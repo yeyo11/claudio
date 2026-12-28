@@ -44,6 +44,8 @@ export const AREAS = [
 export const LEVELS = ['fatal', 'error', 'warning', 'info'] as const;
 export const BREADCRUMB_CATEGORIES = ['log', 'navigation'] as const;
 export const OPERATIONS = ['http.server', 'ui.load', 'ui.navigation', 'task'] as const;
+/** Who else changed the nodes React owns, on a page's DOM `NotFoundError` (`browser.ts`, `domConflict`) */
+const DOM_CONFLICTS = ['translator', 'unknown'] as const;
 const PLATFORMS = ['node', 'javascript'] as const;
 const OS_NAMES = ['Linux', 'macOS', 'Windows', 'Android', 'iOS', 'ChromeOS'] as const;
 const RUNTIME_NAMES = ['node', 'Electron', 'Chrome', 'Edge', 'Firefox', 'Safari'] as const;
@@ -92,6 +94,7 @@ export interface TelemetryTags {
   status?: number;
   code?: string;
   forwarded?: 'true';
+  dom_conflict?: (typeof DOM_CONFLICTS)[number];
 }
 
 export interface TelemetryContexts {
@@ -293,6 +296,7 @@ export function createRebuilder({ facts, roots = [], identity = {}, installId }:
         status,
         code,
         forwarded: String(said.forwarded) === 'true' ? 'true' : undefined,
+        dom_conflict: oneOf(DOM_CONFLICTS, said.dom_conflict),
       }) as TelemetryTags,
     );
   };

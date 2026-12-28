@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-23T22:00:00Z
-updated_at: 2026-12-24T12:00:00Z
+updated_at: 2026-12-27T18:00:00Z
 tags:
     - plan
     - study
@@ -174,6 +174,7 @@ A deny-list filter on Sentry's event leaves every field nobody thought of. Inste
 | `tags.route` | The Fastify route template (`GET /chats/:id`) or the React Router pattern, and only one that is in the source: a visited path has the same shape. Never a URL |
 | `tags.area` | A closed enum (`chats`, `orchestrations`, `flow`, `harnesses`, `terminal`, `mesh`, `updates`, `accounts`…) |
 | `tags.status` | HTTP status, when there is one |
+| `tags.dom_conflict` | On a page's `NotFoundError` from `removeChild` or `insertBefore`, the shape React throws when something else replaced the nodes it owns: `translator` when Chrome's translator marked the page (a `translated-ltr`/`-rtl` class on `<html>`, or a `<font>` in it), else `unknown`. A tag and not a drop, because a bug of Claudio's can take the same shape (CLAUDIO-2) |
 | `breadcrumbs[]` | At most 30: log lines from the ring buffer and navigations as route templates, each through the scrubber; `level`, `category` from an enum, `timestamp` |
 | `sdk` | A constant: `{ name: 'claudio', version: '1', settings: { infer_ip: 'never' } }`. Without it Sentry's Relay fills a JavaScript event's `user.ip_address` from the connection it came over |
 | `fingerprint` | Type + code + top in-app frame, computed and never copied. In a web chunk the frame is the file without its hash, because hashes and minified names change in every build |
@@ -659,9 +660,19 @@ three digits. A template needs two literal words, so no single common word becom
 - **A server that cannot start** has no outbox. It sends its report itself, once an hour at most, and leaves
   `telemetry-start-failure.json` in the data directory for the ledger of the next one that starts. What a
   person has to fix (the port or the data directory taken, a refused setting) is not reported.
-- **A server that dies** under the launcher leaves `app/server-exit.json` with its version and exit code, and
-  the next one reports it as that version. The launcher keeps no tail of its stderr: the server writes
-  straight to the container's log, and a pipe between them would lose its last lines when the launcher dies.
+- **A server that dies** under the launcher leaves `app/server-exit.json` with its version, exit code, when
+  it died, how long it ran and the last 20 lines of its stderr, and the next one reports it as that version
+  (CLAUDIO-1 had only the code, and the stack of the server that reported it). The launcher pipes the
+  server's stderr and writes every chunk on to its own, so the container's log shows what it showed; a
+  launcher that dies takes the container with it. A server that ends itself with 1 first writes its
+  reason in the same file (`port-taken`, `refused:<code>`, `refused:deliberate`, `start-failed`,
+  `pre-start`), which the launcher keeps when the pid is its child's. The report has a fixed stack in
+  `launcher/main.ts`, the reason as a sentence of the message, and the lines stamped with the time of the
+  death; the lines are scrubbed like any other.
+- **A start that fails on a plain `Error`** is reported: at start only a refusal that declares itself
+  (a status, a validation, or `ConfigRefusal`, which the refusals of a setting or of a file of the person's
+  in the data directory throw) is a person's to fix. A bare `new Error` there is as
+  likely a mistake of ours, which `deliberate` used to hide.
 - **An unreadable `app-settings.json` means off**, because the choice in it may have been a "no".
 - **`CLAUDIO_TELEMETRY_DEBUG=1`** prints each rebuilt event in the log and sends none.
 - **Usage counts** leave as a `trace_metric` item with a random trace per count, as the protocol asks for one.
@@ -782,7 +793,6 @@ nothing was sent to Sentry: every test posts to a fake ingest on loopback.
 - No `held` state: reports are sent from the first start (Q3).
 - One Sentry project, `claudio`, with the process as a tag, not one per process.
 - The web and the server build their timings by hand; neither runs the SDK's tracing.
-- The launcher keeps a dead server's version and exit code, not the end of its stderr.
 - The Sentry release is created and finalized by a job of its own in `release.yml`, not in `publish`.
 - `edge` images report but upload no source maps.
 - Deletion requests go through a private report on GitHub, the project's one private channel.

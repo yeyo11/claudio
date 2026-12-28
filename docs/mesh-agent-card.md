@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-20T02:00:00Z
-updated_at: 2026-12-25T18:30:00Z
+updated_at: 2026-12-27T12:00:00Z
 tags:
     - mesh
     - agents
@@ -77,6 +77,12 @@ unless the person turns it on (the card says so); switched on, it fills the sugg
 10 minutes) in a number field, and switched off it saves `null`.
 `GET` / `PUT /projects/:id/sharing/wake`. The card is absent while the person shares no project.
 
+A row whose rule fails to load says so in the trigger's place, with why in the person's words (a
+refusal the sharing routes name, else "the server failed to read it" or "no connection to the server")
+and a **Reintentar** that reads it again; before this, the trigger stayed disabled on "Cargando…" for
+ever. The trigger's accessible name starts with the words it shows and then names the project, so a
+voice user who says what they see reaches it (WCAG 2.5.3 Label in Name).
+
 ## Backend added for these screens
 
 `GET /mesh/inbox/waiting` and the `mesh.inbox` event, and `GET /chats/:id/mesh/outbox` (the outbox
@@ -86,7 +92,8 @@ keeps the sending chat and the id `mesh_send` answered): [mesh-coordination.md](
 
 - `apps/web/test/mesh-agent-card.test.tsx`: the card of another device, of another person's agent and
   of one without a name, the delivery words, a refused send, the envelope read back word for word, which
-  claim a chat shows, the chip's words, and the wake rule's summary.
+  claim a chat shows, the chip's words, the wake rule's summary, the trigger's accessible name, and a
+  rule that fails to load (why, and a retry that brings it back).
 - `packages/core/test/mesh-wake.test.ts` and `mesh-coordination.test.ts`, `apps/api/test/mesh-coordination.test.ts`:
   the routes.
 - `e2e/specs/mesh-agent-messages.spec.mjs`, over two servers that are two persons and a phantom third

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { corsWildcardIgnored } from '@claudio/shared';
+import { ConfigRefusal, corsWildcardIgnored } from '@claudio/shared';
 import type { AuthConfig, AuthMode, AuthTokenResult, OidcConfig, SetAuthTokenRequest, UpdateAuthConfigRequest } from '@claudio/shared';
 import { writeAtomic } from '../config/files.ts';
 import type { AuthEnv, CoreConfig } from '../paths.ts';
@@ -62,7 +62,7 @@ function sameSecret(presented: string, storedHex: string): boolean {
 
 function parseMode(value: unknown): AuthMode {
   if (value === 'none' || value === 'token' || value === 'oidc') return value;
-  throw new Error("mode must be 'none', 'token' or 'oidc'");
+  throw new ConfigRefusal("mode must be 'none', 'token' or 'oidc'");
 }
 
 function parseOidc(value: unknown): OidcConfig {
@@ -148,7 +148,7 @@ export class AuthStore {
     this.oidcVerifier = verifier;
     const desktop = env.CLAUDIO_DESKTOP_TOKEN?.trim();
     // Starting with a secret too short to be one would hand the guard a guessable way in
-    if (desktop && desktop.length < MIN_SECRET_LENGTH) throw new Error(`CLAUDIO_DESKTOP_TOKEN must be at least ${String(MIN_SECRET_LENGTH)} characters`);
+    if (desktop && desktop.length < MIN_SECRET_LENGTH) throw new ConfigRefusal(`CLAUDIO_DESKTOP_TOKEN must be at least ${String(MIN_SECRET_LENGTH)} characters`);
     this.desktopHash = desktop ? sha256(desktop).toString('hex') : null;
     if (existsSync(this.file)) {
       try {
@@ -159,7 +159,7 @@ export class AuthStore {
       } catch (error) {
         // Falling back to the default would open a wrapper that was closed, so nothing starts
         // until a person looks at the file: an unreadable guard is not an absent one.
-        throw new Error(`${this.file} is not readable as JSON (${errorMessage(error)}); fix or delete it`);
+        throw new ConfigRefusal(`${this.file} is not readable as JSON (${errorMessage(error)}); fix or delete it`);
       }
       const reset = resetFromEnvironment(env, this.stored);
       if (reset) {
@@ -435,8 +435,8 @@ function fromEnvironment(env: AuthEnv): StoredAuth {
   const mode = env.CLAUDIO_AUTH_MODE?.trim();
   if (mode) {
     const parsed = parseMode(mode);
-    if (parsed === 'token' && !stored.tokenHash) throw new Error('CLAUDIO_AUTH_MODE=token needs CLAUDIO_AUTH_TOKEN');
-    if (parsed === 'oidc' && !stored.oidc) throw new Error('CLAUDIO_AUTH_MODE=oidc needs CLAUDIO_OIDC_ISSUER and CLAUDIO_OIDC_AUDIENCE');
+    if (parsed === 'token' && !stored.tokenHash) throw new ConfigRefusal('CLAUDIO_AUTH_MODE=token needs CLAUDIO_AUTH_TOKEN');
+    if (parsed === 'oidc' && !stored.oidc) throw new ConfigRefusal('CLAUDIO_AUTH_MODE=oidc needs CLAUDIO_OIDC_ISSUER and CLAUDIO_OIDC_AUDIENCE');
     stored.mode = parsed;
   }
   const readOnly = env.CLAUDIO_READ_ONLY?.trim();
@@ -475,7 +475,7 @@ function resetFromEnvironment(env: AuthEnv, stored: StoredAuth): StoredAuth | nu
   if (!flagOn(env.CLAUDIO_AUTH_TOKEN_RESET)) return null;
   const token = env.CLAUDIO_AUTH_TOKEN?.trim();
   // A reset that silently did nothing would leave the person locked out and wondering why
-  if (!token) throw new Error('CLAUDIO_AUTH_TOKEN_RESET needs CLAUDIO_AUTH_TOKEN');
+  if (!token) throw new ConfigRefusal('CLAUDIO_AUTH_TOKEN_RESET needs CLAUDIO_AUTH_TOKEN');
   const hash = sha256(token).toString('hex');
   if (stored.envResetHash === hash) return null;
   return { ...stored, tokenHash: hash, tokenId: 'env', tokenCreatedAt: new Date().toISOString(), envResetHash: hash };

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +48,22 @@ export const LIVENESS_TIMEOUT_MS = 5_000;
 /** Misses in a row that get the daemon killed and started again */
 export const LIVENESS_FAILURES = 3;
 
+/*
+ * Kills for not answering are counted apart from crashes. The crash rule (5 restarts within 60 s)
+ * never sees them: a kill comes 45 s after the start, so a daemon that froze at every start was
+ * killed and started again every 46 s for hours, and the person never saw why the mesh did not work
+ * (CLAUDIO-3). Three kills within 15 minutes give it up as `kept-dying`, with the notice and its
+ * "Check again": two restarts were given the chance to come up, which a one-off freeze (a swap storm,
+ * a slow disk) passes, and the give-up comes about 2.5 minutes after the first freeze, not never.
+ * A daemon that then answered every probe for 10 minutes earned a clean count, so one that freezes
+ * now and then, far apart, is still restarted each time.
+ */
+/** Kills for not answering, within `UNRESPONSIVE_WINDOW_MS`, that give the daemon up */
+export const UNRESPONSIVE_DEATHS = 3;
+export const UNRESPONSIVE_WINDOW_MS = 15 * 60_000;
+/** How long a daemon answers every probe before its earlier kills are forgotten */
+export const ANSWERED_RESET_MS = 10 * 60_000;
+
 export type MeshUnavailableReason = 'no-binary' | 'vault-unsealed' | 'kept-dying' | 'unsafe-socket-dir';
 
 export interface MeshUnavailable {
@@ -60,8 +76,10 @@ export interface MeshDeath {
   signal: string | null;
   /** The supervisor killed it: it had stopped answering */
   unresponsive: boolean;
-  /** The last lines it wrote to stderr */
+  /** The last lines it wrote to stderr, then, for one killed for not answering, its threads' line */
   output: readonly string[];
+  /** What its threads were doing just before it was killed for not answering, where `/proc` tells */
+  threads?: MeshThreads;
   /** Where and why it panicked, when that is what ended it */
   panic?: MeshPanic;
 }
@@ -87,6 +105,56 @@ function panicOf(code: number | null, signal: string | null, output: readonly st
   if (signal !== 'SIGABRT' && code !== 101) return undefined;
   const found = output.map((line) => PANIC_LINE.exec(line)).findLast((match) => match !== null);
   return found ? { file: found[1] ?? '', line: Number(found[2]), message: found[3] ?? '' } : undefined;
+}
+
+/**
+ * What the daemon's threads were doing, counted from `/proc/<pid>/task/*` (Linux; the daemon is this
+ * user's child, so no privilege is needed). Read just before a daemon that stopped answering is
+ * killed: every worker on a futex says a lock or a blocking call held the runtime, threads in disk
+ * wait say I/O, threads on a CPU say work that never yields. Counts only, nothing the person wrote.
+ */
+export interface MeshThreads {
+  total: number;
+  /** On a CPU or ready for one (`R`) */
+  running: number;
+  /** Asleep in the kernel on a futex: a held mutex, a condition variable, an idle worker */
+  futex: number;
+  /** In uninterruptible sleep (`D`), most often disk I/O or swap */
+  disk: number;
+  other: number;
+}
+
+/** Counts a process's threads by what they wait on; null where `/proc` cannot tell (not Linux, the process gone) */
+export function meshThreads(pid: number, proc = '/proc'): MeshThreads | null {
+  let tids: string[];
+  try {
+    tids = readdirSync(join(proc, String(pid), 'task'));
+  } catch {
+    return null;
+  }
+  const counts: MeshThreads = { total: 0, running: 0, futex: 0, disk: 0, other: 0 };
+  for (const tid of tids) {
+    let state: string;
+    let wchan = '';
+    try {
+      const stat = readFileSync(join(proc, String(pid), 'task', tid, 'stat'), 'utf8');
+      // The command name is in parentheses and may hold either: the state follows the last one
+      state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
+    } catch {
+      continue; // a thread that ended meanwhile
+    }
+    try {
+      wchan = readFileSync(join(proc, String(pid), 'task', tid, 'wchan'), 'utf8');
+    } catch {
+      // Kept from a reader without ptrace access: the state alone still counts
+    }
+    counts.total += 1;
+    if (state === 'R') counts.running += 1;
+    else if (state === 'D') counts.disk += 1;
+    else if (wchan.includes('futex')) counts.futex += 1;
+    else counts.other += 1;
+  }
+  return counts.total > 0 ? counts : null;
 }
 
 export interface MeshSupervisorListener {
@@ -131,6 +199,11 @@ export interface MeshSupervisorOptions {
   livenessIntervalMs?: number;
   livenessTimeoutMs?: number;
   livenessFailures?: number;
+  /** Kills for not answering within `unresponsiveWindowMs` that give the daemon up (`UNRESPONSIVE_*` above) */
+  maxUnresponsiveDeaths?: number;
+  unresponsiveWindowMs?: number;
+  /** How long a daemon answers every probe before its earlier kills are forgotten */
+  answeredResetMs?: number;
 }
 
 /**
@@ -218,6 +291,10 @@ export class MeshSupervisor {
   private running = false;
   private failure: MeshUnavailable | null = null;
   private readonly restarts: number[] = [];
+  /** When the daemons killed for not answering were killed, the oldest first */
+  private readonly unresponsiveDeaths: number[] = [];
+  /** What the daemon killed for not answering was doing, for its death to tell */
+  private killedThreads: { threads: MeshThreads; line: string } | null = null;
   private restartTimer: NodeJS.Timeout | null = null;
   private readyTimer: NodeJS.Timeout | null = null;
   private livenessTimer: NodeJS.Timeout | null = null;
@@ -287,6 +364,7 @@ export class MeshSupervisor {
     if (unsafe) return this.giveUp(unsafe);
     this.running = true;
     this.restarts.length = 0;
+    this.unresponsiveDeaths.length = 0;
     this.spawn(bin);
     return null;
   }
@@ -373,6 +451,7 @@ export class MeshSupervisor {
     }
     this.child = child;
     this.killedFor = null;
+    this.killedThreads = null;
     this.secret = randomBytes(32);
     // The first line of stdin, read before anything else; stdin then stays open and unread
     child.stdin?.write(`${this.secret.toString('hex')}\n`);
@@ -396,13 +475,15 @@ export class MeshSupervisor {
     });
     child.on('exit', (code, signal) => {
       const killedFor = this.child === child ? this.killedFor : null;
+      const killed = this.child === child ? this.killedThreads : null;
       const unasked = this.child === child && this.running;
-      this.childGone(child, killedFor ?? `the mesh daemon exited (${signal ?? String(code)})`, release);
+      this.childGone(child, killedFor ?? `the mesh daemon exited (${signal ?? String(code)})`, release, killedFor !== null);
       if (unasked)
         child.once('close', () => {
           const lines = [...output, tail.trim()].filter((line) => line !== '');
           const panic = panicOf(code, signal, lines);
-          this.opts.listener?.died?.({ code, signal, unresponsive: killedFor !== null, output: lines, ...(panic ? { panic } : {}) });
+          // The threads' line last: the report keeps the newest lines, and it is the one that says why
+          this.opts.listener?.died?.({ code, signal, unresponsive: killedFor !== null, output: killed ? [...lines, killed.line] : lines, ...(killed ? { threads: killed.threads } : {}), ...(panic ? { panic } : {}) });
         });
     });
     this.readyTimer = setTimeout(() => {
@@ -416,7 +497,7 @@ export class MeshSupervisor {
     this.client.start();
   }
 
-  private childGone(child: ChildProcess, reason: string, release: () => void): void {
+  private childGone(child: ChildProcess, reason: string, release: () => void, unresponsive = false): void {
     release();
     if (this.child !== child) return;
     this.removeRelayToken();
@@ -425,7 +506,7 @@ export class MeshSupervisor {
     this.readyTimer = null;
     this.stopLiveness();
     this.client.stop();
-    if (this.running) this.lost(reason);
+    if (this.running) this.lost(reason, unresponsive);
   }
 
   /**
@@ -443,7 +524,10 @@ export class MeshSupervisor {
     const timeout = this.opts.livenessTimeoutMs ?? LIVENESS_TIMEOUT_MS;
     const limit = this.opts.livenessFailures ?? LIVENESS_FAILURES;
     const log = (message: string): void => this.opts.listener?.log?.(`claudio-mesh: ${message}`);
+    const resetAfter = this.opts.answeredResetMs ?? ANSWERED_RESET_MS;
     let misses = 0;
+    /** Since when every probe was answered; null after a miss */
+    let answeringSince: number | null = Date.now();
     const schedule = (): void => {
       this.livenessTimer = setTimeout(() => {
         this.livenessTimer = null;
@@ -459,10 +543,16 @@ export class MeshSupervisor {
           this.client.setUnresponsive(null);
         }
         misses = 0;
+        answeringSince ??= Date.now();
+        if (this.unresponsiveDeaths.length > 0 && Date.now() - answeringSince >= resetAfter) {
+          log(`answered every liveness probe for ${Math.round(resetAfter / 1000)} s; its earlier kills for not answering no longer count`);
+          this.unresponsiveDeaths.length = 0;
+        }
         schedule();
         return;
       }
       misses += 1;
+      answeringSince = null;
       log(`no answer to a liveness probe within ${timeout} ms (${misses} of ${limit} in a row)`);
       if (misses === 1) this.client.setUnresponsive(`the mesh daemon is not answering: no answer to a liveness probe within ${timeout} ms`);
       if (misses < limit) {
@@ -471,6 +561,13 @@ export class MeshSupervisor {
       }
       const reason = `the mesh daemon stopped answering (${limit} liveness probes in a row, ${timeout} ms each)`;
       log(`${reason}; killing it`);
+      // Read before the kill, while its threads still wait where they froze
+      const threads = child.pid === undefined ? null : meshThreads(child.pid);
+      if (threads) {
+        const line = `threads before the kill: ${threads.total} in all, ${threads.running} running, ${threads.futex} waiting on a futex, ${threads.disk} in disk wait, ${threads.other} other`;
+        log(line);
+        this.killedThreads = { threads, line };
+      }
       this.killedFor = reason;
       this.stopLiveness();
       // The calls in flight fail now, and the mesh reads `starting` until the new daemon answers
@@ -487,9 +584,20 @@ export class MeshSupervisor {
   }
 
   /** The daemon died with nobody asking it to, or was killed for not answering */
-  private lost(reason: string): void {
+  private lost(reason: string, unresponsive = false): void {
     this.opts.listener?.log?.(reason);
     const now = Date.now();
+    if (unresponsive) {
+      const window = this.opts.unresponsiveWindowMs ?? UNRESPONSIVE_WINDOW_MS;
+      while (this.unresponsiveDeaths.length && (this.unresponsiveDeaths[0] ?? 0) < now - window) this.unresponsiveDeaths.shift();
+      this.unresponsiveDeaths.push(now);
+      const deaths = this.unresponsiveDeaths.length;
+      if (deaths >= (this.opts.maxUnresponsiveDeaths ?? UNRESPONSIVE_DEATHS)) {
+        this.running = false;
+        this.giveUp({ reason: 'kept-dying', message: `${reason}, and stopped answering again after each of its last ${deaths - 1} restarts` });
+        return;
+      }
+    }
     const window = this.opts.restartWindowMs ?? 60_000;
     while (this.restarts.length && (this.restarts[0] ?? 0) < now - window) this.restarts.shift();
     if (this.restarts.length >= (this.opts.maxRestarts ?? 5)) {

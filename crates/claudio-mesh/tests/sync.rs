@@ -577,3 +577,104 @@ fn a_log_over_32_mib_is_written_as_several_commits_and_read_back_whole() {
     assert_eq!(r["ops"], json!(152), "his device op, the item and 150 values: {r}");
     assert_eq!(hash(&mut ana, &project), jose_hash);
 }
+
+/// CLAUDIO-3: a daemon killed for not answering the core's liveness probe, again at every start. A
+/// device reading a large log in one refs round must keep answering: the probe (an unknown method)
+/// needs only a free runtime worker, and the core's own `project.*` calls keep arriving meanwhile.
+/// `taskset -c 0-3` gives it the four workers of a small machine.
+#[test]
+fn a_large_refs_round_leaves_the_daemon_answering() {
+    let s = Scratch::new("sync-large-round");
+    let remote = bare_remote(&s);
+    let mut jose = node(&s, "J", "Jose");
+    let mut ana = node(&s, "A", "Ana");
+    let ana_person = person_of(&mut ana);
+    let project = project_of(&mut jose, &remote);
+    let ticket = jose.call(
+        "project.invite",
+        json!({"project": project, "person": ana_person, "name": "Ana", "ttlMs": 600_000}),
+    )["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let out = jose.call(
+        "project.append",
+        json!({"project": project, "ops": [{"type": "item.create", "fields": {"title": "Big", "status": "todo"}}]}),
+    );
+    let item = out["ops"][0]["item"].as_str().unwrap().to_string();
+    sync(&mut jose, &project);
+    jose.stop();
+    // Ana joins, and Jose starts his ref over for her while his log is still small: no daemon here
+    // starts with the large log, which a debug build takes longer to load than a start may take
+    ana.call("project.join", json!({"ticket": ticket}));
+    sync(&mut ana, &project);
+    ana.stop();
+    jose.restart();
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["rerooted"], json!(true), "{r}");
+    // 200,000 small ops: before the fix the round's decoding (2 s) and its ingest under the projects'
+    // lock (4 s) held the runtime, and a probe waited over 5 s, the core's limit
+    let (calls, per) = (2_000, 100);
+    for i in 0..calls {
+        let ops: Vec<Value> = (0..per)
+            .map(|j| json!({"type": "item.set", "item": item, "field": format!("f{}", j % 3), "value": format!("{i:03}{j}").repeat(10)}))
+            .collect();
+        jose.call("project.append", json!({"project": project, "ops": ops}));
+    }
+    // Sealing the whole log takes a debug build longer than a call's usual 30 s
+    jose.rpc.stream_timeout(Duration::from_secs(600));
+    let r = sync(&mut jose, &project);
+    assert_eq!(r["pushed"], json!(true), "{r}");
+    jose.stop();
+    ana.restart();
+
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The core's calls on the projects, as they keep coming while the round runs
+    let callers: Vec<_> = (0..2)
+        .map(|_| {
+            let (socket, project, done) = (ana.socket.clone(), project.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut c = Client::connect(&socket);
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = c.call("project.state", json!({"project": project}));
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            })
+        })
+        .collect();
+    let round = {
+        let (socket, project) = (ana.socket.clone(), project.clone());
+        std::thread::spawn(move || {
+            let mut c = Client::connect(&socket);
+            c.stream_timeout(Duration::from_secs(600));
+            let t = Instant::now();
+            let r = c.call("project.sync", json!({"project": project}));
+            (r, t.elapsed())
+        })
+    };
+    let mut probe = Client::connect(&ana.socket);
+    let mut worst = Duration::ZERO;
+    let mut probes = 0;
+    while !round.is_finished() {
+        let t = Instant::now();
+        let _ = probe.call("core.liveness", json!({}));
+        worst = worst.max(t.elapsed());
+        probes += 1;
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    for c in callers {
+        c.join().unwrap();
+    }
+    let (r, took) = round.join().unwrap();
+    let r = r.unwrap();
+    eprintln!("TIMING large-round {:.1} worst-probe {:.1} probes {probes}", ms(took), ms(worst));
+    assert_eq!(r["unreadable"], json!(0), "{r}");
+    assert!(r["ops"].as_u64().unwrap() as usize > calls * per, "{r}");
+    assert!(
+        worst < SECOND,
+        "the liveness probe waited {:.1} ms during a {:.1} ms round",
+        ms(worst),
+        ms(took)
+    );
+}
