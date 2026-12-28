@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.28.0](https://github.com/yeyo11/claudio/compare/v0.27.0...v0.28.0) (2026-12-28)
+
+
+### Features
+
+* **orchestrations:** let a person accept the integrator's resolution of a task ([#369](https://github.com/yeyo11/claudio/issues/369)) ([4a54c3c](https://github.com/yeyo11/claudio/commit/4a54c3c9e9f81e8ae53918b382b62fe6ed6fea32))
+
+
+### Bug fixes
+
+* **mesh:** My devices as it behaves on three real machines ([#373](https://github.com/yeyo11/claudio/issues/373)) ([785e5c8](https://github.com/yeyo11/claudio/commit/785e5c8a86328406f7310219e3e72031ac744b06))
+* the errors Sentry reported from 0.26.1 ([#371](https://github.com/yeyo11/claudio/issues/371)) ([da14939](https://github.com/yeyo11/claudio/commit/da1493994b961a66e94bb3a3961324aab6483ceb))
+* **web:** tell the desktop trial the page rendered when its window is hidden ([#372](https://github.com/yeyo11/claudio/issues/372)) ([87efb93](https://github.com/yeyo11/claudio/commit/87efb93415b2089370148426a74a4d4f5576c51f))
+
 ## [0.27.0](https://github.com/yeyo11/claudio/compare/v0.26.1...v0.27.0) (2026-12-27)
 
 
