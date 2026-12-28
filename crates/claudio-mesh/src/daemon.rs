@@ -496,6 +496,19 @@ struct Want {
     /// is taken as an anchor
     anchor: bool,
     sent: bool,
+    /// The peer showed an op above `target` while this want was in flight (a frame dropped at the
+    /// gate, or one that did not follow the head): the page that answers it may stop short of that
+    /// op, which nothing else would ask for again, so the answer asks once more
+    stale: bool,
+}
+
+impl Want {
+    fn raise(&mut self, top: u64) {
+        if top > self.target {
+            self.target = top;
+            self.stale |= self.sent;
+        }
+    }
 }
 
 impl Daemon {
@@ -3519,10 +3532,10 @@ impl Daemon {
                     }
                     let w = if differs {
                         // Ask for the peer's op at its head: merging it compares the two and notes the fork
-                        Want { target: hi, after: hi - 1, anchor: false, sent: false }
+                        Want { target: hi, after: hi - 1, anchor: false, sent: false, stale: false }
                     } else {
                         // Below the peer's floor this device takes the first op it is served as an anchor
-                        Want { target: hi, after: head, anchor: head + 1 < lo, sent: false }
+                        Want { target: hi, after: head, anchor: head + 1 < lo, sent: false, stale: false }
                     };
                     m.wants.insert(k.clone(), w);
                     m.queue.push_back(k);
@@ -3626,9 +3639,13 @@ impl Daemon {
                         m.queue.push_front(k);
                     }
                     (None, None) if top > 0 && room => {
-                        m.wants.insert(k.clone(), Want { target: top, after: 0, anchor: false, sent: false });
+                        m.wants.insert(
+                            k.clone(),
+                            Want { target: top, after: 0, anchor: false, sent: false, stale: false },
+                        );
                         m.queue.push_back(k);
                     }
+                    (None, Some(w)) => w.raise(top),
                     _ => {}
                 }
             }
@@ -3670,10 +3687,13 @@ impl Daemon {
                         Some(more) => {
                             if let Some(w) = m.wants.get_mut(&k) {
                                 let clean = merged.refused.is_empty();
-                                if more && clean && head > w.after {
+                                // Short of an op the peer showed since: on from here
+                                let short = head < w.target && (head > w.after || w.stale);
+                                if (more && head > w.after || short) && clean {
                                     w.after = head;
                                     w.anchor = false;
                                     w.sent = false;
+                                    w.stale = false;
                                     m.queue.push_front(k.clone());
                                 } else if merged.behind && clean && !w.anchor {
                                     // The peer's floor rose since its summary: start above it
@@ -3687,13 +3707,22 @@ impl Daemon {
                             }
                         }
                         // A new op that does not follow the head: what lies between is asked for
-                        None if merged.behind && m.on && !m.wants.contains_key(&k) => {
-                            m.wants.insert(
-                                k.clone(),
-                                Want { target: top, after: head, anchor: false, sent: false },
-                            );
-                            m.queue.push_back(k.clone());
-                        }
+                        None if merged.behind && m.on => match m.wants.get_mut(&k) {
+                            Some(w) => w.raise(top),
+                            None => {
+                                m.wants.insert(
+                                    k.clone(),
+                                    Want {
+                                        target: top,
+                                        after: head,
+                                        anchor: false,
+                                        sent: false,
+                                        stale: false,
+                                    },
+                                );
+                                m.queue.push_back(k.clone());
+                            }
+                        },
                         None => {}
                     }
                 }
