@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import test, { after, before } from 'node:test';
 import { WebSocket } from 'ws';
 import type { FastifyInstance } from 'fastify';
 import { API_VERSION } from '@claudio/shared';
 import type { DeviceAutoUpdateView, MyDevice, Terminal, TerminalTicket, MyDevicesChats, MyDevicesNotifications, MyDevicesOrchestrations, MyDevicesUpdate } from '@claudio/shared';
-import { Core, loadConfig, MESH_SETTINGS_FILE } from '@claudio/core';
+import { Core, loadConfig, MESH_SETTINGS_FILE, MeshError, type ForwardClient } from '@claudio/core';
 import { fakeMesh, type FakeDevice } from '../../../packages/core/test/mesh-fake-pair.ts';
 import { buildApp } from '../src/app.ts';
 import { seesSignIns } from '../src/routes/events.ts';
@@ -429,6 +430,43 @@ test('with authentication off, this device reaches no other device and gathers n
   } finally {
     assert.equal((await a.app.inject({ method: 'PUT', url: '/api/security/auth', payload: JSON.stringify({ mode: 'token' }), headers: { host: 'localhost', 'content-type': 'application/json' } })).statusCode, 200);
   }
+});
+
+test("a page whose connection to the device is lost on the way is asked once more, and a second loss is refused naming the device, never sent in half", async (t) => {
+  // What the daemon says when the connection to B goes away under an answer: the head and half the page came
+  const real = a.core.mesh.forwardClient;
+  t.after(() => {
+    a.core.mesh.forwardClient = real;
+  });
+  let asked = 0;
+  let losses = 0;
+  a.core.mesh.forwardClient = () =>
+    ({
+      request: (device: string, init: { path: string }) => {
+        asked += 1;
+        const lost = asked <= losses;
+        const body = new Readable({ read: () => undefined });
+        body.push(lost ? '{"half":' : JSON.stringify({ path: init.path }));
+        if (lost) setImmediate(() => body.destroy(new MeshError('connection-lost', "the connection to the device was lost before its answer's end")));
+        else body.push(null);
+        return Promise.resolve({ device, deviceName: 'B', via: 'relay', slow: true, status: 200, headers: { 'content-type': 'application/json' }, body });
+      },
+    }) as unknown as ForwardClient;
+
+  losses = 1;
+  const again = await a.call('GET', `/api/forward/${B.device}/api/projects`);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.json(), { path: '/api/projects' });
+  assert.equal(asked, 2, 'asked once more');
+
+  asked = 0;
+  losses = 2;
+  const refused = await a.call('GET', `/api/forward/${B.device}/api/projects`);
+  assert.equal(refused.status, 502);
+  const body = refused.json() as { code: string; error: string };
+  assert.equal(body.code, 'forward.connection-lost');
+  assert.match(body.error, /^B: /, 'the refusal names the device');
+  assert.equal(asked, 2, 'only once more');
 });
 
 test('a device whose core stopped serving is refused as not serving, at once', async () => {

@@ -16,6 +16,7 @@ import { meKeys } from '../src/lib/api/me';
 import { myDevicesKeys, myDevicesUnavailable } from '../src/lib/api/my-devices';
 import { myDevicesSettingsKeys } from '../src/lib/api/my-devices-settings';
 import { sharingKeys } from '../src/lib/api/sharing';
+import { codeKey, deviceUnreached } from '../src/lib/devices-model';
 import { targetsFor } from '../src/lib/events';
 import { projectViews } from '../src/pages/dashboard/views';
 import { postRefusal } from '../src/pages/home/my-devices/Composer';
@@ -450,4 +451,22 @@ test('a stream keeps its first placement while its posts grow, until the person 
   stream.grow();
   assert.equal(placed, 0, 'stopped (the tab left, a thread placed its own row), it places nothing');
   assert.equal(stream.watching(), 0);
+});
+
+test("another device's tab that could not read its project there names the device and why, in both languages", async () => {
+  assert.equal(deviceUnreached('forward.connection-lost'), 'forward.connection-lost');
+  assert.equal(deviceUnreached('forward.device-offline'), 'forward.device-offline');
+  assert.equal(deviceUnreached('forward.device-forbidden'), null, 'a refusal is no failure to reach it');
+  assert.equal(deviceUnreached('my-devices.no-scope'), null);
+  assert.equal(deviceUnreached(undefined), null);
+  const words = {
+    en: 'PC-Work could not be reached: the connection to it was lost.',
+    es: 'No se ha podido contactar con PC-Work: se ha perdido la conexión con él.',
+  } as const;
+  for (const lang of ['en', 'es'] as const) {
+    setLanguage(lang);
+    await i18n.changeLanguage(lang);
+    const reason = i18n.t(`devices:codes.${codeKey('forward.connection-lost')}`);
+    assert.equal(i18n.t('myDevices:errors.deviceUnreachable', { device: 'PC-Work', reason }), words[lang]);
+  }
 });

@@ -7,7 +7,7 @@ import test, { after } from 'node:test';
 import { API_VERSION, API_VERSION_MIN } from '@claudio/shared';
 import { CapacityReporter, readCapacity } from '../src/mesh/capacity.ts';
 import { FRAME, FrameDecoder, MAX_DATA, encodeFrame, encodeJsonFrame, type Frame } from '../src/mesh/forward-frames.ts';
-import { ForwardClient, ForwardServer, apiFit, deviceActor, isDeviceActor, type ForwardInboundRequest } from '../src/mesh/forward.ts';
+import { ForwardClient, ForwardServer, apiFit, deviceActor, isDeviceActor, retryWhenLost, type ForwardInboundRequest } from '../src/mesh/forward.ts';
 import { MeshError, type MeshCapacityReading } from '../src/mesh/protocol.ts';
 
 /*
@@ -226,6 +226,55 @@ test('a request: refused before the device, answered with a body both ways, brok
   const broken = await client.request('b'.repeat(64), { path: '/api/broken' });
   assert.equal(broken.status, 200);
   await assert.rejects(broken.body.toArray(), reasonOf('forward-failed'));
+});
+
+test('a connection lost under a GET is asked once more; a write, a second loss or an answer inside a body is said as connection-lost', async () => {
+  // Each path loses its connection as many times as `losses` says before answering
+  const asked = new Map<string, number>();
+  const losses: Record<string, number> = { '/api/once': 1, '/api/twice': 2, '/api/write': 1, '/api/page': 1 };
+  const { path } = await fakeDaemon((conn) => {
+    const params = conn.first.params as Record<string, unknown>;
+    const at = String(params.path);
+    const n = (asked.get(at) ?? 0) + 1;
+    asked.set(at, n);
+    conn.answer({ device: params.device, name: 'B' });
+    const lose = n <= (losses[at] ?? 0);
+    if (lose && at === '/api/page') {
+      // The head and half the page came, then the connection to the device went away
+      conn.json(FRAME.HEAD, { status: 200, headers: { 'content-type': 'application/json' } });
+      conn.send(FRAME.DATA, '{"half":');
+    }
+    if (lose) {
+      conn.json(FRAME.ERROR, { reason: 'connection-lost', message: "the connection to the device was lost before its answer's end" });
+      return void conn.socket.end();
+    }
+    conn.json(FRAME.HEAD, { status: 200, headers: { 'content-type': 'application/json' } });
+    conn.send(FRAME.DATA, '{"ok":true}');
+    conn.send(FRAME.END);
+    conn.socket.end();
+  });
+  const client = new ForwardClient({ socketPath: path });
+  const device = 'b'.repeat(64);
+
+  const once = await client.request(device, { path: '/api/once' });
+  assert.equal(Buffer.concat(await once.body.toArray()).toString(), '{"ok":true}');
+  assert.equal(asked.get('/api/once'), 2, 'asked once more');
+
+  await assert.rejects(client.request(device, { path: '/api/twice' }), reasonOf('connection-lost'));
+  assert.equal(asked.get('/api/twice'), 2, 'only once more');
+
+  await assert.rejects(client.request(device, { method: 'POST', path: '/api/write', body: '{}' }), reasonOf('connection-lost'));
+  assert.equal(asked.get('/api/write'), 1, 'a write is never asked twice');
+
+  // Inside a body the asker decides: the whole answer is asked again once, through `retryWhenLost`
+  const half = await client.request(device, { path: '/api/page' });
+  await assert.rejects(half.body.toArray(), reasonOf('connection-lost'));
+  const whole = await retryWhenLost({ method: 'GET' }, async () => {
+    const res = await client.request(device, { path: '/api/page', retry: false });
+    return Buffer.concat(await res.body.toArray()).toString();
+  });
+  assert.equal(whole, '{"ok":true}');
+  assert.equal(asked.get('/api/page'), 2);
 });
 
 test('an asker that stops reading gives the request up, and an aborted request closes its connection', async () => {

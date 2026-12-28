@@ -74,6 +74,9 @@ pub const DEFAULT_RELAY_RATE: u64 = 64 << 10;
 pub const DEFAULT_RELAY_MAX_BODY: u64 = 4 << 20;
 /// The reason a body over the relay's limit is refused with
 pub const TOO_LARGE_FOR_RELAY: &str = "too-large-for-relay";
+/// The reason an answer ends with when the connection to the device was lost on its way: the entry
+/// core may ask a GET again once, and otherwise tells the person the device could not be reached
+pub const CONNECTION_LOST: &str = "connection-lost";
 /// A paced body goes out in pieces of at most this, so control frames slip in between
 const PACED_PIECE: usize = 16 << 10;
 /// Requests waiting for the target's core to take them; past this the next is refused (`busy`).
@@ -662,15 +665,14 @@ async fn connection(d: &Arc<Daemon>, device: &str, fresh: bool) -> Result<Connec
         keep.closed().await;
     });
     let mut out = d.fwd.out.lock().unwrap();
-    let live = out.get(device).filter(|c| c.close_reason().is_none()).cloned();
-    if let (Some(other), false) = (live, fresh) {
-        // Another request dialled at the same time and won: one connection per device
+    if let Some(other) = out.get(device).filter(|c| c.close_reason().is_none()).cloned() {
+        // Another request dialled at the same time and won: one connection per device. The one
+        // pooled is never replaced while it lives (a fresh dial only follows a pooled connection
+        // that died): closing it would cut every request in flight on it
         conn.close(close::DUPLICATE.into(), b"duplicate");
         return Ok(other);
     }
-    if let Some(old) = out.insert(device.to_string(), conn.clone()) {
-        old.close(close::DUPLICATE.into(), b"replaced");
-    }
+    out.insert(device.to_string(), conn.clone());
     Ok(conn)
 }
 
@@ -918,8 +920,18 @@ enum End {
     Done,
     /// The side closed or failed before its end
     Gone(String),
+    /// The QUIC connection the side came over was lost (closed, timed out, reset) before its end
+    Lost(String),
     /// The side sent a frame against the rules
     Bad(&'static str, String),
+}
+
+/// A failed read: `Lost` when the connection under the stream went away, else `Gone`.
+fn read_failed(e: &anyhow::Error) -> End {
+    let lost = e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotConnected)
+    });
+    if lost { End::Lost(format!("{e:#}")) } else { End::Gone(format!("{e:#}")) }
 }
 
 /// The request side: a body then its end, or WebSocket messages up to a close.
@@ -936,7 +948,7 @@ async fn pump_request<R: AsyncRead + Unpin>(
             Ok(Some(f)) => f,
             Ok(None) if ended => return End::Done,
             Ok(None) => return End::Gone("the request ended before its end".into()),
-            Err(e) => return End::Gone(format!("{e:#}")),
+            Err(e) => return read_failed(&e),
         };
         if ended {
             return End::Bad("bad-frame", "a frame after the request's end".into());
@@ -979,7 +991,7 @@ async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, l
     };
     let mut limit = limit;
     let upgraded = match read_frame(src).await {
-        Err(e) => return gone(format!("{e:#}")),
+        Err(e) => return read_failed(&e),
         Ok(None) => return gone("the answer ended before its head".into()),
         Ok(Some(f)) if f.kind == kind::ERROR => {
             return if dst.send(sanitize_error(&f)).await {
@@ -1021,7 +1033,7 @@ async fn pump_response<R: AsyncRead + Unpin>(src: &mut R, dst: &Sink, k: Kind, l
         let f = match read_frame(src).await {
             Ok(Some(f)) => f,
             Ok(None) => return gone("the answer ended before its end".into()),
-            Err(e) => return gone(format!("{e:#}")),
+            Err(e) => return read_failed(&e),
         };
         if let Some(max) = limit
             && f.kind == kind::DATA
@@ -1085,7 +1097,7 @@ pub async fn relay<A, B>(
                 e = &mut resp, if resp_end.is_none() => resp_end = Some(e),
                 _ = tokio::time::sleep_until(grace.unwrap_or_else(tokio::time::Instant::now)), if grace.is_some() => break,
             }
-            let failed = |e: &Option<End>| matches!(e, Some(End::Gone(_) | End::Bad(..)));
+            let failed = |e: &Option<End>| matches!(e, Some(End::Gone(_) | End::Lost(_) | End::Bad(..)));
             if failed(&req_end) || failed(&resp_end) {
                 break;
             }
@@ -1115,7 +1127,7 @@ pub async fn relay<A, B>(
             req_dst.kill();
             resp_dst.end();
         }
-        (Some(End::Gone(_)), _) => {
+        (Some(End::Gone(_) | End::Lost(_)), _) => {
             // The asker left (the entry core, or the entry daemon's stream was reset): give both up
             req_dst.kill();
             resp_dst.kill();
@@ -1127,7 +1139,19 @@ pub async fn relay<A, B>(
             req_dst.kill();
             resp_dst.end();
         }
-        (_, Some(End::Gone(m))) => {
+        (_, Some(End::Lost(m))) if requester => {
+            // The connection to the device went away under the answer: said as such, so the core
+            // can ask a GET again or tell the person the device could not be reached
+            let message = format!("the connection to the device was lost before its answer's end: {m}");
+            let _ = tokio::time::timeout(
+                Duration::from_secs(1),
+                resp_dst.send(Frame::error(CONNECTION_LOST, &message)),
+            )
+            .await;
+            req_dst.kill();
+            resp_dst.end();
+        }
+        (_, Some(End::Gone(m) | End::Lost(m))) => {
             // The answer broke off: the asker is told, the request side given up
             let (reason, message) = if requester {
                 ("forward-failed", format!("the device's answer broke off: {m}"))

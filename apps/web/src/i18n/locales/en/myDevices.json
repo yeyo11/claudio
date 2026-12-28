@@ -123,6 +123,7 @@
   },
   "errors": {
     "loadFailed": "My devices could not be read.",
+    "deviceUnreachable": "{{device}} could not be reached: {{reason}}.",
     "retry": "Try again",
     "forked": "This device's history forked in this repository, so it writes no more here: link it again as a new device.",
     "tooLong": "The text is too long: split it into several posts.",

@@ -434,6 +434,34 @@ export interface ForwardRequestInit {
   headers?: ForwardHeaders;
   body?: ForwardBody;
   signal?: AbortSignal;
+  /**
+   * Whether a GET or HEAD without a body is asked once more when the connection to the device is
+   * lost before its answer's head (`connection-lost`); on by default. A caller that retries the
+   * whole answer itself (`retryWhenLost`) turns it off, so a request is asked again only once.
+   */
+  retry?: boolean;
+}
+
+/** The connection to the device went away under the request (the daemon's `connection-lost`), rather than the device saying no */
+export function connectionLost(error: unknown): boolean {
+  return error instanceof MeshError && error.reason === 'connection-lost';
+}
+
+const IDEMPOTENT: ReadonlySet<string> = new Set(['GET', 'HEAD']);
+
+/**
+ * Runs `attempt`, and once more when the connection to the device was lost on the way and asking
+ * again changes nothing on the device: a GET or HEAD with no body, not given up. Two devices that
+ * dialled each other at once, or a connection the device replaced, cost a page one more round trip
+ * instead of half an answer.
+ */
+export async function retryWhenLost<T>(init: { method?: string; body?: unknown; signal?: AbortSignal }, attempt: () => Promise<T>): Promise<T> {
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!connectionLost(error) || init.body !== undefined || !IDEMPOTENT.has((init.method ?? 'GET').toUpperCase()) || init.signal?.aborted) throw error;
+    return attempt();
+  }
 }
 
 export interface ForwardResponse {
@@ -462,9 +490,16 @@ export class ForwardClient {
    * Sends a request to `device` and resolves with the head of its answer, the body streaming
    * behind it. A device that is off, revoked or out of the version range is refused at once, with
    * a `MeshError` whose reason says which (`device-offline`, `device-revoked`, `version-mismatch`,
-   * `not-serving`, `bad-path`, …); an answer that breaks off destroys the body with one.
+   * `not-serving`, `bad-path`, …); an answer that breaks off destroys the body with one
+   * (`connection-lost` when the connection to the device went away). A GET or HEAD without a body
+   * whose connection is lost before the head is asked once more (`retry`).
    */
   async request(device: string, init: ForwardRequestInit): Promise<ForwardResponse> {
+    if (init.retry === false) return this.requestOnce(device, init);
+    return retryWhenLost(init, () => this.requestOnce(device, init));
+  }
+
+  private async requestOnce(device: string, init: ForwardRequestInit): Promise<ForwardResponse> {
     const { result, tunnel } = await this.open(device, 'http', init.method ?? 'GET', init.path, init.headers, init.signal);
     const name = isRecord(result) && typeof result.name === 'string' ? result.name : '';
     const via: MeshVia | null = isRecord(result) && (result.via === 'relay' || result.via === 'direct') ? result.via : null;

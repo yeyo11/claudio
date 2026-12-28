@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Transform, type Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
@@ -11,6 +11,7 @@ import {
   isDeviceActor,
   isForwardRefusal,
   queryWithoutToken,
+  retryWhenLost,
   type Core,
   type ForwardResponse,
   type ForwardSocket,
@@ -38,6 +39,12 @@ const TICKET_LIMIT = 16 * 1024;
 const MAX_RELAYED_TICKETS = 1024;
 /** How long a socket opened on the device waits for the browser's side to be bridged to it */
 const BRIDGE_WAIT_MS = 10_000;
+
+/**
+ * The largest page of JSON read whole before it is answered. The device views ask for pages well under
+ * it (the My devices page of a busy repository is tens of KB); a larger answer streams on as it came.
+ */
+export const WHOLE_PAGE_BYTES = 8 * 1024 * 1024;
 
 const hash = (ticket: string): string => createHash('sha256').update(ticket).digest('hex');
 
@@ -95,6 +102,36 @@ function counted(source: Readable, limit: number, over: () => void): Transform {
   source.once('error', (error) => copy.destroy(error));
   source.pipe(copy);
   return copy;
+}
+
+/**
+ * A successful JSON answer read whole, up to `limit`: a connection lost inside it fails here, where
+ * the request can still be asked again, instead of after the browser got half a page. Past the limit,
+ * what was read and the rest stream on; anything else (an event stream, a file) is left as it is (null).
+ */
+async function readPage(res: ForwardResponse, limit: number): Promise<Buffer | Readable | null> {
+  const type = res.headers['content-type'] ?? '';
+  if (res.status < 200 || res.status >= 300 || !type.toLowerCase().startsWith('application/json')) return null;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const pieces = res.body[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  for (;;) {
+    const next = await pieces.next();
+    if (next.done) return Buffer.concat(chunks);
+    chunks.push(next.value);
+    size += next.value.length;
+    if (size > limit) break;
+  }
+  return Readable.from(
+    (async function* rest() {
+      yield* chunks;
+      for (;;) {
+        const next = await pieces.next();
+        if (next.done) return;
+        yield next.value;
+      }
+    })(),
+  );
 }
 
 async function readLimited(body: Readable, limit: number): Promise<Buffer | null> {
@@ -195,8 +232,9 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
     });
     let over = false;
     let res: ForwardResponse;
-    try {
-      res = await client.request(device, {
+    let page: Buffer | Readable | null = null;
+    const ask = (retry: boolean): Promise<ForwardResponse> =>
+      client.request(device, {
         method: req.method,
         path: `${path}${queryWithoutToken(query)}`,
         headers: forwardRequestHeaders(req.headers),
@@ -208,7 +246,18 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
             }
           : {}),
         signal: abort.signal,
+        retry,
       });
+    try {
+      if (req.method === 'GET' && !hasBody) {
+        // A page is read whole first: a connection to the device lost under its head or its body is
+        // asked again once, and if that fails too the browser gets a refusal naming the device (two
+        // devices that dialled each other at once cut a 67 KB page in half before, plan §7.5)
+        ({ res, page } = await retryWhenLost({ method: 'GET', signal: abort.signal }, async () => {
+          const got = await ask(false);
+          return { res: got, page: await readPage(got, WHOLE_PAGE_BYTES) };
+        }));
+      } else res = await ask(true);
     } catch (error) {
       if (over && !reply.raw.destroyed) return tooLarge();
       if (reply.raw.destroyed) return reply.hijack();
@@ -241,7 +290,7 @@ export const forwardRoutes: FastifyPluginAsync<{ core: Core; guard: Guard }> = a
       res.body.destroy();
       return reply.send();
     }
-    return reply.send(res.body);
+    return reply.send(page ?? res.body);
   };
 
   /**

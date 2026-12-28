@@ -297,6 +297,12 @@ switch off, and on 0.27.0 got no `own_*` tool until someone called `PUT /chats/:
 the rest of Claudio's tools on or off in a live chat leaves the `own_*` tools where they are. The
 assistant, housekeeping and confined API chats still get none.
 
+The web asks the project's routes of the device the page is on, as every project read: a project's id
+is its own device's, so on another device's page (`/d/<id>/…`) the tab reads that device's routes through
+the mesh gateway. Asked of this device with another device's project id, the routes answered `404` and the
+tab said only "My devices could not be read". When the device cannot be reached the tab names it and why
+(`errors.deviceUnreachable`, the gateway's `forward.*` code in words) and keeps its Retry.
+
 ## Tests
 
 - `packages/core/test/my-devices-space.test.ts`, against a fake daemon: the fold and unread; a reply held

@@ -1,6 +1,7 @@
 import type { ChatContinuedOn, DeviceContinuation, MyDevice } from '@claudio/shared';
 import { isRecord } from '@claudio/shared';
 import { readJsonAnswer } from '../mesh/device-views.ts';
+import { retryWhenLost } from '../mesh/forward.ts';
 import type { CopiesContext } from './index.ts';
 import { PULL_EVERY_MS, PULL_EVERY_RELAY_MS } from './puller.ts';
 import type { DeviceContinuationRow } from './store.ts';
@@ -200,8 +201,11 @@ export class Continuations {
     const timer = setTimeout(() => abort.abort(), ANSWER_TIMEOUT_MS);
     timer.unref();
     try {
-      const res = await this.ctx.mesh.forwardClient().request(device, { method: 'GET', path: '/api/device-copies/continuations', headers: { accept: 'application/json' }, signal: abort.signal });
-      const read = await readJsonAnswer(res.body, ANSWER_BYTES, abort.signal);
+      // A connection lost on the way, before the head or inside the body, is asked once more
+      const { res, read } = await retryWhenLost({ method: 'GET', signal: abort.signal }, async () => {
+        const res = await this.ctx.mesh.forwardClient().request(device, { method: 'GET', path: '/api/device-copies/continuations', headers: { accept: 'application/json' }, signal: abort.signal, retry: false });
+        return { res, read: await readJsonAnswer(res.body, ANSWER_BYTES, abort.signal) };
+      });
       // A device too old to have copies continued nothing
       if (res.status === 404) return [];
       if (res.status !== 200) throw new Error(`it answered ${String(res.status)}`);
