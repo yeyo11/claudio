@@ -44,6 +44,33 @@ impl Drop for Scratch {
     }
 }
 
+/// A UDP port on loopback for a daemon that must come back where its peers last reached it.
+///
+/// The daemon binds it only once it has an identity, long after the port was chosen, so a port
+/// handed out by `bind(":0")` and released again was free only for a moment: the kernel gave it to
+/// the next socket anyone on the host bound to port 0, and the daemon then failed with "Address
+/// already in use". These ports come from below the kernel's ephemeral range, which port 0 never
+/// reaches; each process starts at its own offset, and a port another socket holds now is skipped.
+pub fn free_port() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let ephemeral_low = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range")
+        .ok()
+        .and_then(|r| r.split_whitespace().next()?.parse::<u64>().ok())
+        .unwrap_or(32768);
+    let high = ephemeral_low.min(32768);
+    let low = high.saturating_sub(12000).max(1024);
+    let span = high - low;
+    let start = u64::from(std::process::id()) * 97;
+    for _ in 0..span {
+        let port = low + (start + NEXT.fetch_add(1, Ordering::Relaxed)) % span;
+        let addr = format!("127.0.0.1:{port}");
+        if std::net::UdpSocket::bind(&addr).is_ok() {
+            return addr;
+        }
+    }
+    panic!("no free UDP port on loopback between {low} and {high}");
+}
+
 pub struct Client {
     stream: BufReader<UnixStream>,
     next: u64,

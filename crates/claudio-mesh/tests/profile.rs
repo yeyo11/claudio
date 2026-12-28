@@ -37,12 +37,6 @@ fn pair(s: &Scratch) -> (Node, Node, String, String) {
     pair_with(s, ["127.0.0.1:0".into(), "127.0.0.1:0".into()])
 }
 
-/// A UDP port free now on loopback, for a daemon that must come back where the other expects it.
-fn free_port() -> String {
-    let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    format!("127.0.0.1:{}", sock.local_addr().unwrap().port())
-}
-
 fn pair_with(s: &Scratch, binds: [String; 2]) -> (Node, Node, String, String) {
     let mut a = Node::start_with(s, "A", &["--bind", &binds[0], "--relay", "off"]);
     a.create_person("Jose");

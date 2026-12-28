@@ -42,11 +42,6 @@ fn restart(n: &mut Node) {
     n.restart();
 }
 
-fn free_port() -> String {
-    let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    format!("127.0.0.1:{}", sock.local_addr().unwrap().port())
-}
-
 fn until(what: &str, timeout: Duration, mut cond: impl FnMut() -> bool) {
     let deadline = Instant::now() + timeout;
     while !cond() {
