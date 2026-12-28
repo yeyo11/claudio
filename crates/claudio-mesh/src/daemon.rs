@@ -2315,22 +2315,28 @@ impl Daemon {
 
     async fn accept_device(self: Arc<Self>, conn: Connection, permit: OwnedSemaphorePermit) {
         let remote = pk_hex(&conn.remote_id());
+        // The accepted send stream outlives a refusal until the connection is closed: dropping it
+        // first would finish it, and the dialler could read that end of stream before the close
+        let mut accepted = None;
         let r = async {
             let (send, mut recv) = tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+            accepted = Some(send);
             let hello: Ctl =
                 tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
                     .await??;
             let Ctl::Hello { cert } = hello else { bail!("expected a hello") };
             let name = self.admit(&remote, &cert)?;
-            Ok::<_, anyhow::Error>((send, recv, name))
+            Ok::<_, anyhow::Error>((recv, name))
         }
         .await;
         drop(permit);
-        let (mut send, recv, name) = match r {
-            Ok(x) => x,
-            Err(e) => {
+        let (mut send, recv, name) = match (r, accepted) {
+            (Ok((recv, name)), Some(send)) => (send, recv, name),
+            (r, send) => {
+                let e = r.err().unwrap_or_else(|| anyhow!("no stream"));
                 // Nothing was sent: a refused dialler gets a close and no application byte
                 conn.close(close::REFUSED.into(), b"refused");
+                drop(send);
                 log!("refused {}: {e:#}", &remote[..8]);
                 self.emit("presence.refused", json!({"device": remote, "reason": format!("{e:#}")}));
                 return;
