@@ -892,6 +892,8 @@ export function createApi(base: string | (() => string)) {
     createReviewRole: (projectId: string, role: ReviewRoleInfo['role']) =>
       request<ReviewRoleInfo>(`/projects/${enc(projectId)}/review-roles/${enc(role)}`, { method: 'POST' }),
     integrateOrchestration: (id: string) => request<Orchestration>(`/orchestrations/${enc(id)}/integrate`, { method: 'POST' }),
+    acceptOrchestrationResolution: (id: string, taskId: string) =>
+      request<Orchestration>(`/orchestrations/${enc(id)}/tasks/${enc(taskId)}/accept-resolution`, { method: 'POST' }),
     orchestrationWorkflow: (id: string) => request<{ path: string; script: string }>(`/orchestrations/${enc(id)}/workflow`),
     saveOrchestrationWorkflow: (id: string, req: SaveOrchestrationWorkflowRequest) =>
       request<WorkflowDefinition>(`/orchestrations/${enc(id)}/workflow/save`, { method: 'POST', body: req }),

@@ -347,6 +347,68 @@ test('an integrator resolution that keeps none of a task\'s changes leaves that 
   }
 });
 
+test('a person accepts a resolution that kept the merged side: the task is merged, the acceptance is recorded and holds for that merge only', async () => {
+  const saved = process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+  process.env.FAKE_CLAUDE_INTEGRATOR_OURS = '1';
+  const { db, repo, orchestrator } = graph();
+  const integrated = async (id: string, before: string | null | undefined, what: string): Promise<Orchestration> =>
+    (await until(() => orchestrator.get(id), (o) => !!o?.integration && o.integration.startedAt !== before && o.integration.endedAt !== null, what)) as Orchestration;
+  try {
+    const orch = await settled(
+      orchestrator,
+      orchestrator.create(spec(repo, [{ id: 'left', prompt: 'FAKE-WRITE same.txt from left' }, { id: 'right', prompt: 'FAKE-WRITE same.txt from right' }])).id,
+    );
+    assert.equal(orch.integration?.status, 'conflicted', orch.integration?.error ?? '');
+    const dropped = orch.integration?.droppedByResolution ?? [];
+    assert.deepEqual(dropped.map((d) => d.taskId), ['right'], 'the task the resolution kept nothing of is named, with its merge');
+    const merge = dropped[0]?.merge ?? '';
+    assert.match(merge, /^[0-9a-f]{40}$/);
+
+    // Only a task the resolution dropped can have its resolution accepted
+    assert.throws(() => orchestrator.acceptResolution(orch.id, 'left', 'owner'), (e: unknown) => (e as { statusCode?: number; reason?: string }).statusCode === 409 && (e as { reason?: string }).reason === 'resolution-not-acceptable');
+    assert.throws(() => orchestrator.acceptResolution(orch.id, 'nope', 'owner'), (e: unknown) => (e as { statusCode?: number }).statusCode === 404);
+    assert.throws(() => orchestrator.acceptResolution('nope', 'right', 'owner'), (e: unknown) => (e as { statusCode?: number }).statusCode === 404);
+
+    const first = orch.integration?.startedAt;
+    orchestrator.acceptResolution(orch.id, 'right', 'owner');
+    const accepted = await integrated(orch.id, first, 'the integration after the acceptance');
+    assert.equal(accepted.integration?.status, 'merged', accepted.integration?.error ?? '');
+    assert.deepEqual([...(accepted.integration?.merged ?? [])].sort(), ['left', 'right']);
+    assert.deepEqual(accepted.integration?.droppedByResolution ?? [], []);
+    assert.equal(accepted.tasks.find((t) => t.id === 'right')?.attention ?? null, null);
+    const record = accepted.integration?.acceptedResolutions ?? [];
+    assert.equal(record.length, 1);
+    assert.deepEqual({ taskId: record[0]?.taskId, merge: record[0]?.merge, by: record[0]?.by }, { taskId: 'right', merge, by: 'owner' });
+    assert.ok(!Number.isNaN(Date.parse(record[0]?.at ?? '')), 'when it was accepted');
+    await until(() => orchestrator.get(orch.id)?.status, (s) => s === 'completed', 'the graph to complete');
+
+    // Integrated again, the same merge still brings the task in: the acceptance holds
+    const second = accepted.integration?.startedAt;
+    orchestrator.retryIntegration(orch.id);
+    const again = await integrated(orch.id, second, 'the second integration');
+    assert.equal(again.integration?.status, 'merged', again.integration?.error ?? '');
+    assert.deepEqual(again.integration?.acceptedResolutions?.map((a) => a.merge), [merge]);
+
+    // A new commit on the task's branch is a new merge, resolved again: judged again, not covered by the old acceptance
+    const right = again.tasks.find((t) => t.id === 'right');
+    const worktree = right?.worktree ?? '';
+    writeFileSync(join(worktree, 'same.txt'), 'from right, again');
+    git(worktree, 'commit', '-q', '-am', 'right again');
+    const third = again.integration?.startedAt;
+    orchestrator.retryIntegration(orch.id);
+    const judged = await integrated(orch.id, third, 'the integration of the new merge');
+    assert.equal(judged.integration?.status, 'conflicted', judged.integration?.error ?? '');
+    const now = judged.integration?.droppedByResolution ?? [];
+    assert.deepEqual(now.map((d) => d.taskId), ['right']);
+    assert.notEqual(now[0]?.merge, merge);
+    assert.match(judged.tasks.find((t) => t.id === 'right')?.attention?.message ?? '', /none of its changes/);
+  } finally {
+    if (saved === undefined) delete process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
+    else process.env.FAKE_CLAUDE_INTEGRATOR_OURS = saved;
+    db.close();
+  }
+});
+
 test("a resolution that drops one task's changes is seen even when another task's merge changed the same path (dropped-by-resolution)", async () => {
   const saved = process.env.FAKE_CLAUDE_INTEGRATOR_OURS;
   process.env.FAKE_CLAUDE_INTEGRATOR_OURS = 'last';

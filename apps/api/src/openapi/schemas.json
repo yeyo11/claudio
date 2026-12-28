@@ -5826,6 +5826,20 @@
           "string",
           "null"
         ]
+      },
+      "droppedByResolution": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DroppedByResolution"
+        },
+        "description": "Tasks left out because the merge that brought each in kept none of the paths it changed, with that merge commit: a resolution that rightly kept the merged side reads the same, so a person may accept it"
+      },
+      "acceptedResolutions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ResolutionAcceptance"
+        },
+        "description": "Resolutions a person accepted; each holds only while the same merge commit brings its task in"
       }
     },
     "required": [
@@ -5849,6 +5863,48 @@
       "failed"
     ],
     "description": "- `merging`: task branches are being merged into the integration branch\n- `resolving`: a merge conflicted and an integrator agent is resolving it\n- `merged`: every completed task's work is on the branch\n- `conflicted`: the integrator could not finish; the branch is left for a person\n- `failed`: integration could not run at all"
+  },
+  "DroppedByResolution": {
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string"
+      },
+      "merge": {
+        "type": "string",
+        "description": "The merge commit on the integration branch that brought the task's branch in"
+      }
+    },
+    "required": [
+      "taskId",
+      "merge"
+    ]
+  },
+  "ResolutionAcceptance": {
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string"
+      },
+      "merge": {
+        "type": "string",
+        "description": "The merge commit accepted: a new merge of the task is judged again"
+      },
+      "by": {
+        "type": "string",
+        "description": "Who accepted it, as the audit names the caller"
+      },
+      "at": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "taskId",
+      "merge",
+      "by",
+      "at"
+    ],
+    "description": "A person's word that the integrator's resolution of one task is right although it kept none of its changes"
   },
   "OrchestrationPullRequest": {
     "type": "object",

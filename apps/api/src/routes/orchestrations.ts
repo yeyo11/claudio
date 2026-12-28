@@ -217,6 +217,11 @@ export const orchestrationRoutes: FastifyPluginAsync<{ core: Core }> = async (ap
   // for a graph that finished before orchestrations integrated their own work.
   app.post<{ Params: { id: string } }>('/orchestrations/:id/integrate', (req) => core.orchestrator.retryIntegration(req.params.id));
 
+  // A person vouches for a resolution that kept none of a task's changes; a chat's token is refused in security.ts
+  app.post<{ Params: { id: string; taskId: string } }>('/orchestrations/:id/tasks/:taskId/accept-resolution', (req) =>
+    core.orchestrator.acceptResolution(req.params.id, req.params.taskId, req.actor ?? 'local'),
+  );
+
   // Runs the graph's checks on the integration branch: by hand, or again after a change to it
   app.post<{ Params: { id: string }; Body: VerifyOrchestrationRequest }>('/orchestrations/:id/verify', { preHandler: graphGate },(req) =>
     core.orchestrator.verify(req.params.id, req.body ?? {}),

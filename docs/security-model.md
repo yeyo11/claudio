@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-09T10:00:00Z
-updated_at: 2026-12-23T19:00:00Z
+updated_at: 2026-12-27T23:00:00Z
 tags:
     - security
     - secrets
@@ -359,9 +359,10 @@ everything it reads is untrusted, and it fails closed.
 - **Fail closed.** A reviewer that crashes, times out, overspends or answers outside the schema makes
   the gate `incomplete`, and an incomplete gate cannot pass. The pull request stays held while the
   gate is neither passed nor accepted.
-- **Only a person accepts.** `POST /orchestrations/:id/review/accept` and
-  `POST /projects/:id/review-roles/:role` answer `403` to a chat's token, also under `auth.mode:
-  none`, where the chat's label on the request is what refuses it. An acceptance needs a written
+- **Only a person accepts.** `POST /orchestrations/:id/review/accept`,
+  `POST /orchestrations/:id/tasks/:taskId/accept-resolution` (an integrator's resolution that kept none
+  of a task's changes) and `POST /projects/:id/review-roles/:role` answer `403` to a chat's token, also
+  under `auth.mode: none`, where the chat's label on the request is what refuses it. An acceptance needs a written
   reason, is bound to the head it was given on, and a new commit voids it. Reading the gate and
   asking for a retry stay open to a chat's token: a retry only runs Claudio's own gate again.
 
