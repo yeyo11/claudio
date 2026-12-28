@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { Core, loadConfig, MESH_BIN_ENV, MESH_SETTINGS_FILE } from '@claudio/core';
-import type { MeshEnrolRequest, MeshEnrolStarted, MeshInboxMessage, MeshStatus, MyDevicesClaimResult, MyDevicesPage, MyDevicesSent, MyDevicesSettings, MyDevicesSettingsPreview, Project, SharedProjectInvite, SharedProjectView } from '@claudio/shared';
+import type { MeshEnrolRequest, MeshEnrolStarted, MeshInboxMessage, MeshStatus, MyDevicesChatView, MyDevicesClaimResult, MyDevicesPage, MyDevicesSent, MyDevicesSettings, MyDevicesSettingsPreview, Project, SharedProjectInvite, SharedProjectView } from '@claudio/shared';
 import { MeshInbox } from '../../../packages/core/src/coordination/inbox.ts';
 import type { MeshMethods, MeshPresence } from '../../../packages/core/src/mesh/protocol.ts';
 import { buildApp } from '../src/app.ts';
@@ -450,6 +450,11 @@ test("one person's two devices share a private space over the real daemons, and 
   assert.equal(sentRes.status, 201, sentRes.text);
   const sent = sentRes.body as MyDevicesSent;
   assert.equal(sent.audience, 'my-devices');
+  // B is online and its core acks the message into the chat's inbox: the answer says so (0.27.0 said
+  // `delivered: false` here, having read the ack before B could have written it)
+  assert.deepEqual([sent.delivered, sent.queued], [true, undefined], sentRes.text);
+  const sentOnA = (await a.get<MyDevicesChatView>(`/api/chats/${chatA.id}/my-devices`)).sent;
+  assert.deepEqual(sentOnA.map((m) => [m.id, m.toChat, m.toDevice, m.state]), [[sent.id, chatB.id, joseB.device, 'delivered']]);
   await until("the message in B's chat's inbox", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.from.device.id === joseA.device));
   // A real wake: B's chat is an interactive one, idle, so the message starts a turn of its own
   await until("the message woke B's chat", () => inboxOf(b, chatB.id, scope).some((m) => m.text === message && m.state === 'delivered' && m.woke), 60_000);
@@ -515,7 +520,7 @@ test("one person's two devices share a private space over the real daemons, and 
   const whileOff = ['written while B was off 1', 'written while B was off 2', 'written while B was off 3'];
   for (const text of whileOff) assert.equal((await a.send('POST', `/api/projects/${onA.id}/my-devices`, { text })).status, 201);
   const queued = (await a.send('POST', `/api/chats/${chatA.id}/my-devices/messages`, { toChat: chatB.id, device: joseB.device, text: 'while you were off' })).body as MyDevicesSent;
-  assert.equal(queued.delivered, false, 'B is off: the message waits in A’s log');
+  assert.deepEqual([queued.delivered, queued.queued], [false, true], 'B is off: the message waits in A’s log');
   b = await wrapper('B', found.bin);
   await until('B caught up on what A wrote while it was off', async () => {
     const page = await b.get<MyDevicesPage>(`/api/projects/${onB.id}/my-devices`);
@@ -526,6 +531,8 @@ test("one person's two devices share a private space over the real daemons, and 
   assert.equal((await b.send('GET', `/api/projects/${onB.id}/my-devices/${(posted.body as { op: string }).op}`)).status, 200, 'and what it held before');
   await until("the queued message in B's chat's inbox", () => inboxOf(b, chatB.id, scope).some((m) => m.text === 'while you were off'), 60_000);
   await until("B's ack of the queued message on A", () => acked(queued.id), 60_000);
+  // and A's chat learns it through own_read
+  await until("the queued message delivered in A's own_read", async () => (await a.get<MyDevicesChatView>(`/api/chats/${chatA.id}/my-devices`)).sent.some((m) => m.id === queued.id && m.state === 'delivered'), 60_000);
 
   // ---- Retention: switching it on says first how much it would delete on this device, and deletes nothing
   const held = (await mineOf(b)('mine.status', { scope })).scopes[0]?.ops ?? 0;
