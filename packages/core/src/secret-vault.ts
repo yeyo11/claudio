@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { writeAtomic } from './config/files.ts';
 import type { CoreConfig } from './paths.ts';
 import { SecretBox } from './secret-box.ts';
-import { isRecord } from '@claudio/shared';
+import { ConfigRefusal, isRecord } from '@claudio/shared';
 
 /** The file every secret Claudio hands a CLI through its environment lives in */
 export const VAULT_FILE = 'secrets.json';
@@ -21,7 +21,7 @@ type KeySource = { kind: 'env'; hex: string } | { kind: 'file'; hex: string } | 
 
 function readKeyFile(file: string): string {
   const hex = readFileSync(file, 'utf8').trim();
-  if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error(`${file} must hold a 32-byte key as hex; remove it to have a new one made (every secret sealed with it is lost)`);
+  if (!/^[0-9a-f]{64}$/i.test(hex)) throw new ConfigRefusal(`${file} must hold a 32-byte key as hex; remove it to have a new one made (every secret sealed with it is lost)`);
   return hex;
 }
 

@@ -820,3 +820,32 @@
     min-height: var(--touch);
   }
 }
+
+/* A rule that did not load: why, in one faint line, and a retry beside it (the `.as-recents-error` pattern) */
+.me-wake-error {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 75%;
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--fg-3);
+}
+
+/* The words wrap; the retry stays beside them, never under */
+.me-wake-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.me-wake-error > .btn {
+  flex: none;
+}
+
+@container (max-width: 480px) {
+  .me-wake-error {
+    max-width: 100%;
+  }
+}

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { TelemetryLedgerEntry } from '@claudio/shared';
 import { collectSourceFacts } from '@claudio/telemetry/bundle-plugin';
 import { readInstallIdentity } from '@claudio/telemetry/install-id';
@@ -30,8 +33,8 @@ interface Event {
   level?: string;
   user?: { id: string };
   tags: Record<string, unknown>;
-  exception: { values: { type: string; code?: string; value?: string }[] };
-  breadcrumbs?: { message: string }[];
+  exception: { values: { type: string; code?: string; value?: string; stacktrace?: { frames: { filename: string }[] } }[] };
+  breadcrumbs?: { message: string; timestamp?: number }[];
 }
 
 async function setup(t: test.TestContext, { env = {}, config = tempConfig() }: { env?: Record<string, string>; config?: CoreConfig } = {}) {
@@ -195,6 +198,50 @@ test('a server that crashed under the launcher is reported by the next one, as t
   const [event] = await sent();
   assert.deepEqual([event?.release, event?.level, event?.exception.values[0]?.code, event?.tags.area], ['claudio@1.2.2', 'fatal', 'launcher.server-exit', 'launcher']);
   assert.equal(takeServerExit(dataDir), null, 'once');
+});
+
+test('a server that wrote to stderr and exited 1 under the launcher is reported by the next one with its reason, when it died and its last lines', async (t) => {
+  const { reports, sent, dataDir } = await setup(t);
+  const appDir = mkdtempSync(join(tmpdir(), 'claudio-launcher-app-'));
+  t.after(() => rmSync(appDir, { recursive: true, force: true }));
+  // The server leaves its reason in the file the launcher then completes, writes what docker logs
+  // shows, and ends the way index.ts ends on a taken port
+  const api = `
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+mkdirSync(join(process.env.CLAUDIO_DATA_DIR, 'app'), { recursive: true });
+writeFileSync(join(process.env.CLAUDIO_DATA_DIR, 'app', ${JSON.stringify(SERVER_EXIT_FILE)}), JSON.stringify({ pid: process.pid, reason: 'port-taken' }));
+process.stderr.write('${CANARIES.map((canary) => canary.text.replaceAll("'", '')).join(' ')}\\n');
+process.stderr.write("port 8797 on 0.0.0.0 is taken. Stop what holds it (ss -ltnp 'sport = :8797'), or run with PORT=<free port> and, for the web dev server, VITE_API_TARGET=http://127.0.0.1:<that port>.\\n");
+process.exit(1);
+`;
+  writeFileSync(join(appDir, 'api.mjs'), api);
+  writeFileSync(join(appDir, 'guard.mjs'), '');
+  writeFileSync(join(appDir, 'image.json'), JSON.stringify({ version: '1.2.2', imageInputs: 'x', nodeAbi: process.versions.modules }));
+  const launcher = spawn(process.execPath, [...process.execArgv, fileURLToPath(new URL('./fixtures/launcher-harness.ts', import.meta.url)), appDir, dataDir], {
+    env: { ...process.env, CLAUDIO_DATA_DIR: dataDir, PORT: '1', TRIAL_MS: '3000' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let logs = '';
+  launcher.stderr.on('data', (chunk: Buffer) => (logs += chunk.toString()));
+  const before = Date.now();
+  assert.equal(await new Promise((resolve) => launcher.once('exit', resolve)), 1);
+  assert.match(logs, /port 8797 on 0\.0\.0\.0 is taken/, 'docker logs still shows what the server wrote');
+
+  reports.start();
+  const [event] = await sent();
+  const caught = event?.exception.values.at(-1);
+  assert.deepEqual([event?.release, event?.level, caught?.code, event?.tags.area], ['claudio@1.2.2', 'fatal', 'launcher.server-exit', 'launcher']);
+  assert.equal(caught?.value, 'the server exited with code 1 under the launcher: its port was taken');
+  assert.deepEqual(caught?.stacktrace?.frames.map((frame) => frame.filename), ['app:///packages/core/src/launcher/main.ts'], 'not the stack of the server that reports it');
+  const lines = event?.breadcrumbs ?? [];
+  assert.match(lines.at(-2)?.message ?? '', /^port <n> on <ip> is taken\. Stop what holds it/);
+  assert.match(lines.at(-1)?.message ?? '', /^the server exited with code 1 after \d+ seconds$/);
+  // When it died, not when the next one reported it
+  const at = lines.at(-1)?.timestamp ?? 0;
+  assert.ok(at * 1000 >= before - 1000 && at * 1000 <= Date.now(), String(at));
+  assert.equal(lines.every((line) => line.timestamp === at), true);
+  for (const canary of CANARIES) assert.deepEqual(leaked(JSON.stringify(event), canary), [], canary.kind);
 });
 
 test('an exit somebody asked for leaves no word, and a planted file says nothing', (t) => {

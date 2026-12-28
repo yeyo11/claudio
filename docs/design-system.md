@@ -2854,7 +2854,13 @@ They restyle the agent message card and the scheduled turns' fold; classes in
   esperan" on `--idle-soft`.
 - **Who wakes my agents** (10.6 C): on Tú, a card of rows (`.me-wake-item`): the project and a select
   trigger that says the rule ("Los miembros · 20 al día") and opens its editor, a `Dialog` (a `Sheet` on
-  a phone) with a segmented control, two `NumberInput`s and two switches.
+  a phone) with a segmented control, two `NumberInput`s and two switches. The trigger's accessible name
+  starts with the words it shows ("Los miembros · 20 al día. Cambiar en claudio"; WCAG 2.5.3), and it is
+  disabled only while the rule is read. A rule that fails to load puts `.me-wake-error` in the trigger's
+  place: one `--fg-3` line with what failed and why ("No se ha podido cargar la regla. No hay conexión
+  con el servidor.") and a `.btn.btn-small` **Reintentar** beside it, the `.as-recents-error` pattern;
+  never a spinner that waits for ever. The row stays while the retry reads again (the button `aria-busy`,
+  keeping focus), and a rule that comes back hands focus to the trigger.
 
 ## 3. Live states and motion
 

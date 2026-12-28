@@ -70,6 +70,8 @@ export interface ReportContext {
   level?: 'fatal' | 'error' | 'warning';
   /** The last lines a child process wrote before it died */
   output?: readonly string[];
+  /** When it happened, in milliseconds since the epoch, for a failure reported later than it happened: its lines carry it */
+  at?: number;
 }
 
 export interface Timing {
@@ -127,9 +129,9 @@ export class Reporter {
     this.safely(() => {
       if (!this.options.enabled() || !this.admitted()) return;
       const error = thrown instanceof Error ? thrown : new Error(String(thrown));
-      const { area, route, status, forwarded, level, output = [] } = context;
+      const { area, route, status, forwarded, level, output = [], at } = context;
       // Taken now: the SDK may still be loading, and the lines after the failure are not about it
-      const now = Date.now() / 1000;
+      const now = (at !== undefined && Number.isFinite(at) ? at : Date.now()) / 1000;
       const breadcrumbs = [...(this.ring?.recent() ?? []), ...output.map((message) => ({ category: 'log', message, level: 'error' as const, timestamp: now }))].slice(-MAX_BREADCRUMBS);
       const tags = { ...(area ? { area } : {}), ...(route ? { route } : {}), ...(status !== undefined ? { status } : {}), ...(forwarded ? { forwarded: true } : {}) };
       this.withClient((client) => client.error(error, { tags, contexts: machineContexts(), breadcrumbs, ...(level ? { level } : {}) }));

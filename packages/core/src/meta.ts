@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { API_VERSION, API_VERSION_MIN, errorMessage, type ServerMeta } from '@claudio/shared';
+import { API_VERSION, API_VERSION_MIN, ConfigRefusal, errorMessage, type ServerMeta } from '@claudio/shared';
 
 /**
  * Who this server is to another Claudio: an id made once and kept, the version, the API range it
@@ -32,10 +32,10 @@ export function readInstanceId(dataDir: string): string {
     try {
       parsed = JSON.parse(readFileSync(file, 'utf8'));
     } catch (error) {
-      throw new Error(`${file} is not readable as JSON (${errorMessage(error)}); fix it, or delete it to give this server a new identity`);
+      throw new ConfigRefusal(`${file} is not readable as JSON (${errorMessage(error)}); fix it, or delete it to give this server a new identity`);
     }
     const id = (parsed as { instanceId?: unknown } | null)?.instanceId;
-    if (typeof id !== 'string' || !id) throw new Error(`${file} has no instanceId; fix it, or delete it to give this server a new identity`);
+    if (typeof id !== 'string' || !id) throw new ConfigRefusal(`${file} has no instanceId; fix it, or delete it to give this server a new identity`);
     return id;
   }
   const document: InstanceDocument = { instanceId: randomUUID(), createdAt: new Date().toISOString() };

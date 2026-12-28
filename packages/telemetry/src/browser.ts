@@ -45,6 +45,8 @@ export interface BrowserTelemetryConfig {
   enabled(): boolean;
   /** The screen on show, as its route pattern: never the address */
   where(): { route?: string; area?: TelemetryArea };
+  /** Whether a translator has rewritten the page; `pageTranslated` when not given */
+  translated?(): boolean;
 }
 
 export interface PageTiming {
@@ -114,7 +116,33 @@ function withCode(event: ErrorEvent, thrown: unknown): ErrorEvent {
   return { ...event, exception: { ...event.exception, values: [...values.slice(0, -1), { ...caught, code } as typeof caught] } };
 }
 
+/** What react-dom calls on a node it owns at commit, and the browser names in the error it throws */
+const COMMIT_DOM_CALL = /\b(?:removeChild|insertBefore)\b/;
+
+/** Chrome's translator marks the page it rewrote, and wraps the words it put in in `<font>` */
+function pageTranslated(): boolean {
+  const doc = (globalThis as { document?: Document }).document;
+  if (!doc) return false;
+  return /\btranslated-(?:ltr|rtl)\b/.test(doc.documentElement.className) || doc.querySelector('font') !== null;
+}
+
+/**
+ * A translator or an extension that replaces nodes React owns makes React's next commit throw
+ * `NotFoundError` from react-dom alone (CLAUDIO-2). In the page every frame is the one bundle, so
+ * the shape of the error and what the translator left on the page are what tell it from a bug of
+ * Claudio's. A tag, not a drop: a bug of ours can take the same shape, and it must still arrive.
+ */
+function withDomConflict(event: ErrorEvent, thrown: unknown, translated: () => boolean): ErrorEvent {
+  const own = (thrown ?? {}) as { name?: unknown; message?: unknown };
+  const caught = event.exception?.values?.at(-1);
+  const name = typeof own.name === 'string' ? own.name : caught?.type;
+  const message = typeof own.message === 'string' ? own.message : caught?.value;
+  if (name !== 'NotFoundError' || typeof message !== 'string' || !COMMIT_DOM_CALL.test(message)) return event;
+  return { ...event, tags: { ...event.tags, dom_conflict: translated() ? 'translator' : 'unknown' } };
+}
+
 export function browserOptions(config: BrowserTelemetryConfig): BrowserOptions {
+  const translated = config.translated ?? pageTranslated;
   const rebuild: Rebuild = createRebuilder({
     facts: CHECKED_AT_EGRESS,
     roots: [config.origin],
@@ -142,7 +170,7 @@ export function browserOptions(config: BrowserTelemetryConfig): BrowserOptions {
     traceLifecycle: 'static',
     maxBreadcrumbs: MAX_BREADCRUMBS,
     beforeBreadcrumb: (breadcrumb) => (breadcrumb.category === 'navigation' ? breadcrumb : null),
-    beforeSend: (event, hint) => prepared(withCode(event, hint.originalException)),
+    beforeSend: (event, hint) => prepared(withDomConflict(withCode(event, hint.originalException), hint.originalException, translated)),
     beforeSendTransaction: (event) => prepared(event),
     transport: (options) => {
       const inner = createTransport(options, async ({ body }) => {

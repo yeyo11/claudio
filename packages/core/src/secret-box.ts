@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { ConfigRefusal } from '@claudio/shared';
 
 const PREFIX = 'enc:v1:';
 const KEY_BYTES = 32;
@@ -15,7 +16,7 @@ export class SecretBox {
 
   constructor(keyHex?: string | null) {
     const key = keyHex ? Buffer.from(keyHex.trim(), 'hex') : null;
-    if (key && key.length !== KEY_BYTES) throw new Error('CLAUDIO_SECRET_KEY must be 32 bytes as hex');
+    if (key && key.length !== KEY_BYTES) throw new ConfigRefusal('CLAUDIO_SECRET_KEY must be 32 bytes as hex');
     this.key = key;
   }
 

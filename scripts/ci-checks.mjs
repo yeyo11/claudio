@@ -86,6 +86,27 @@ function threeOutOfEntry() {
   return 0;
 }
 
+/**
+ * The page tells browsers not to translate it (CLAUDIO-2): the app has its own languages, and a
+ * translator that swaps the text nodes React owns makes its next commit throw, which took the whole
+ * app to the route's error page. `translate="no"` on <html> is the standard; Chrome's translator also
+ * reads Google's own meta. Read from the built page, which is what ships.
+ */
+function noTranslate() {
+  const html = readFileSync(join(dist, 'index.html'), 'utf8');
+  const root = /<html\b[^>]*>/i.exec(html)?.[0] ?? '';
+  const missing = [
+    ...(/\stranslate=["']?no\b/i.test(root) ? [] : ['translate="no" on <html>']),
+    ...(/<meta\b(?=[^>]*\bname=["']?google\b)(?=[^>]*\bcontent=["']?notranslate\b)[^>]*>/i.test(html) ? [] : ['<meta name="google" content="notranslate">']),
+  ];
+  if (missing.length > 0) {
+    console.error(`${join(dist, 'index.html')} lacks ${missing.join(' and ')}`);
+    return 1;
+  }
+  console.log('the page asks browsers not to translate it');
+  return 0;
+}
+
 const steps = [
   { id: 'openapi', groups: ['fast'], name: 'OpenAPI schemas are up to date with the shared types', cmd: 'pnpm', args: ['--filter', '@claudio/api', 'openapi:schemas', '--check'] },
   { id: 'docs-status', groups: ['fast', 'docs'], name: 'docs/status.md counts are up to date', cmd: 'node', args: ['scripts/docs-status.mjs', '--check'] },
@@ -106,6 +127,7 @@ const steps = [
     run: () => (existsSync(join(apiBundle(), 'server.mjs')) ? 0 : bundleApi()) || spawnSync('node', ['scripts/bundle-smoke.mjs', apiBundle()], { stdio: 'inherit' }).status,
   },
   { id: 'three-entry', groups: ['fast'], name: "three.js stays out of the web app's entry chunks", run: threeOutOfEntry },
+  { id: 'no-translate', groups: ['fast'], name: 'The built page asks browsers not to translate it', run: noTranslate },
   // Every file in one process here; the local `e2e-runner` gate runs the same script with `--jobs`
   { id: 'runner-tests', groups: [], name: "The e2e runner's own tests", cmd: 'node', args: ['scripts/runner-tests.mjs'] },
 ];

@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { ConfigRefusal } from '@claudio/shared';
 
 /** What bounds the workspaces of one Claudio (docs/plans/headless-image.md, D7). */
 export interface WorkspaceSettings {
@@ -39,7 +40,7 @@ function positiveInteger(env: NodeJS.ProcessEnv, name: string, fallback: number)
   const value = env[name];
   if (!isSet(value)) return fallback;
   const n = Number(value.trim());
-  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${name}: '${value}' is not a whole number above 0`);
+  if (!Number.isSafeInteger(n) || n < 1) throw new ConfigRefusal(`${name}: '${value}' is not a whole number above 0`);
   return n;
 }
 
@@ -52,7 +53,7 @@ function hostsFrom(value: string | undefined): string[] {
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
   for (const host of hosts) {
-    if (!HOST_RE.test(host)) throw new Error(`CLAUDIO_WORKSPACE_HOSTS: '${host}' is not a host name`);
+    if (!HOST_RE.test(host)) throw new ConfigRefusal(`CLAUDIO_WORKSPACE_HOSTS: '${host}' is not a host name`);
   }
   return hosts;
 }
@@ -88,9 +89,9 @@ export function workspaceSettingsFromEnv(
     ['CLAUDIO_DATA_DIR', places.dataDir],
     ['CLAUDE_CONFIG_DIR', places.configDir],
   ] as const) {
-    if (overlaps(root, resolve(dir))) throw new Error(`CLAUDIO_WORKSPACES_DIR: '${root}' overlaps ${name} ('${dir}'); point it at a folder of its own`);
+    if (overlaps(root, resolve(dir))) throw new ConfigRefusal(`CLAUDIO_WORKSPACES_DIR: '${root}' overlaps ${name} ('${dir}'); point it at a folder of its own`);
   }
-  if (root === dirname(root)) throw new Error('CLAUDIO_WORKSPACES_DIR: the file system root cannot hold workspaces');
+  if (root === dirname(root)) throw new ConfigRefusal('CLAUDIO_WORKSPACES_DIR: the file system root cannot hold workspaces');
   const timeoutMs = positiveInteger(env, 'CLAUDIO_WORKSPACE_TIMEOUT_SECONDS', 60) * 1000;
   return {
     root,

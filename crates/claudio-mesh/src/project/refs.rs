@@ -270,6 +270,53 @@ pub async fn round_locked(
 /// op it carried.
 type MovedRef = (String, String, Vec<(String, u64)>);
 
+/// What one ref's sealed batches held, once opened and decoded.
+#[derive(Default)]
+struct Opened {
+    batches: usize,
+    unreadable: usize,
+    bad: usize,
+    entries: Vec<Entry>,
+    ops: Vec<Op>,
+    roster: Vec<RosterEntry>,
+    /// The device and seq of every op of this project the ref carried
+    carried: Vec<(String, u64)>,
+}
+
+/// Opens and decodes a ref's batches: CPU only, for a blocking thread.
+fn open_batches(identity: &age::x25519::Identity, project: &str, blobs: Vec<Vec<u8>>) -> Opened {
+    let mut out = Opened::default();
+    for blob in blobs {
+        out.batches += 1;
+        let plain = match seal::open(identity, &blob) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                out.unreadable += 1;
+                continue;
+            }
+            Err(_) => {
+                out.bad += 1;
+                continue;
+            }
+        };
+        match Batch::decode(&plain) {
+            Ok(b) if b.project.0 == project => {
+                out.entries.extend(b.entries);
+                out.carried.extend(
+                    b.ops
+                        .iter()
+                        .filter(|o| o.project.0 == project && o.check_shape().is_ok())
+                        .map(|o| (o.device.0.clone(), o.seq)),
+                );
+                out.ops.extend(b.ops);
+                out.roster.extend(b.roster);
+            }
+            _ => out.bad += 1,
+        }
+    }
+    out
+}
+
 async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
     let me = d.project_me()?;
     let remote = d
@@ -316,36 +363,19 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
         let blobs = git.batches(&commits, &mut budget).await.map_err(git_err)?;
         let Some(upto) = blobs.len().checked_sub(1).map(|i| commits[i].clone()) else { continue };
         rep.refs += 1;
-        let mut carried = Vec::new();
-        let mut its_entries = Vec::new();
-        for blob in blobs {
-            rep.batches += 1;
-            let plain = match seal::open(&identity, &blob) {
-                Ok(Some(p)) => p,
-                Ok(None) => {
-                    rep.unreadable += 1;
-                    continue;
-                }
-                Err(_) => {
-                    rep.bad += 1;
-                    continue;
-                }
-            };
-            match Batch::decode(&plain) {
-                Ok(b) if b.project.0 == project => {
-                    its_entries.extend(b.entries);
-                    carried.extend(
-                        b.ops
-                            .iter()
-                            .filter(|o| o.project.0 == project && o.check_shape().is_ok())
-                            .map(|o| (o.device.0.clone(), o.seq)),
-                    );
-                    ops.extend(b.ops);
-                    roster.extend(b.roster);
-                }
-                _ => rep.bad += 1,
-            }
-        }
+        // Opening and decoding hundreds of MiB takes seconds of CPU: on a runtime worker it would
+        // stall every task and the I/O driver with it, and the core kills a daemon that does not
+        // answer its liveness probe (CLAUDIO-3)
+        let (identity, project_id) = (identity.clone(), project.to_string());
+        let opened = tokio::task::spawn_blocking(move || open_batches(&identity, &project_id, blobs))
+            .await
+            .map_err(|e| RpcError::app("bad-state", format!("reading the refs failed: {e}")))?;
+        rep.batches += opened.batches;
+        rep.unreadable += opened.unreadable;
+        rep.bad += opened.bad;
+        ops.extend(opened.ops);
+        roster.extend(opened.roster);
+        let (its_entries, carried) = (opened.entries, opened.carried);
         entries.push(its_entries);
         moved.push((name, upto, carried));
     }
@@ -357,7 +387,12 @@ async fn run(d: &Arc<Daemon>, project: &str) -> Result<Value, RpcError> {
             group.retain(|e| dedup.insert(e.id()));
         }
         entries.retain(|g| !g.is_empty());
-        if let Some(r) = d.project_ingest_from(project, entries, ops) {
+        // The same for taking them in: merging and projecting a large log is seconds of CPU
+        let (d2, project_id) = (d.clone(), project.to_string());
+        let ingested = tokio::task::spawn_blocking(move || d2.project_ingest_from(&project_id, entries, ops))
+            .await
+            .map_err(|e| RpcError::app("bad-state", format!("taking the refs' ops in failed: {e}")))?;
+        if let Some(r) = ingested {
             rep.ops = r.added.len();
             rep.entries = r.entries.len();
             rep.refused = r.refused.len();

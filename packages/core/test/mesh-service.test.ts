@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { MeshError } from '../src/mesh/protocol.ts';
 import { MESH_VAULT_TOOL, MeshService, type MeshServiceEvent, type MeshServiceStatus } from '../src/mesh/service.ts';
-import { MESH_BIN_ENV, MeshSupervisor, type MeshDeath, RELAY_TOKEN_FILE, meshSocketPath } from '../src/mesh/supervisor.ts';
+import { MESH_BIN_ENV, MeshSupervisor, type MeshDeath, RELAY_TOKEN_FILE, meshSocketPath, meshThreads } from '../src/mesh/supervisor.ts';
 import { SecretVault, VAULT_FILE } from '../src/secret-vault.ts';
 
 /*
@@ -126,6 +126,8 @@ const server = net.createServer((socket) => {
       const answer = (out) => { if (req.id !== undefined) socket.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, ...out }) + '\\n'); };
       const failed = (e) => answer({ error: { code: -32000, message: e.message, data: { reason: e.reason || 'bad-state' } } });
       if (req.method === 'events.subscribe') { subscribers.add(socket); answer({ result: {} }); continue; }
+      // A runtime whose every worker is stuck: the socket takes the probe and nothing answers it
+      if (req.method === 'core.liveness' && fs.existsSync(path.join(dataDir, 'mute'))) continue;
       try { Promise.resolve(methods[req.method](req.params)).then((result) => answer({ result }), failed); }
       catch (e) { failed(e); }
     }
@@ -586,4 +588,115 @@ test("a probe whose answer arrived while the core's own loop was busy counts as 
   assert.equal(await probe, 'answered');
   // The daemon answers the probe's unknown method with an error, which counts as an answer too
   assert.equal(await supervisor.client.probe(5_000), 'answered');
+});
+
+/** How many daemons were started on this data directory: the fake logs its arguments once at each start */
+const starts = (meshDir: string): number => readFileSync(join(meshDir, 'calls.log'), 'utf8').split('\n').filter((line) => line.startsWith('argv ')).length;
+
+test('a daemon that connects and never answers the probe is killed three times, then given up as kept-dying, and spawns no more', async (t) => {
+  const { dataDir, vault } = setup();
+  const meshDir = join(dataDir, 'mesh');
+  mkdirSync(meshDir, { recursive: true });
+  writeFileSync(join(meshDir, 'mute'), '');
+  const deaths: MeshDeath[] = [];
+  const logs: string[] = [];
+  // Production's proportions, the 10 s probe as 20 ms: a 5 s timeout, 3 misses, crashes counted over
+  // 60 s (6 probes), kills over 15 min (90 probes), the count cleared after 10 min of answers (60).
+  // A kill-and-restart cycle then outlasts the crash window, as the 46 s cycle of CLAUDIO-3 did
+  const service = new MeshService({
+    dataDir: meshDir,
+    vault,
+    binPath: fakeBin,
+    died: (death) => deaths.push(death),
+    log: (m) => logs.push(m),
+    livenessIntervalMs: 20,
+    livenessTimeoutMs: 10,
+    livenessFailures: 3,
+    restartWindowMs: 120,
+    unresponsiveWindowMs: 1_800,
+    answeredResetMs: 1_200,
+    restartDelayMs: () => 10,
+  });
+  t.after(() => service.stop());
+  service.start();
+  await until('the mesh given up', () => service.status.availability === 'unavailable', 20_000);
+  assert.equal(service.status.unavailable?.reason, 'kept-dying');
+  assert.match(service.status.unavailable?.message ?? '', /stopped answering.*, and stopped answering again after each of its last 2 restarts$/);
+  assert.equal(service.pid, null);
+  await until('every death to be told', () => deaths.length === 3);
+  assert.deepEqual(
+    deaths.map((death) => [death.signal, death.unresponsive]),
+    [
+      ['SIGKILL', true],
+      ['SIGKILL', true],
+      ['SIGKILL', true],
+    ],
+  );
+  assert.equal(starts(meshDir), 3);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(starts(meshDir), 3, 'no daemon started after the mesh was given up');
+  assert.equal(service.pid, null);
+  assert.equal(logs.filter((l) => l.includes('restart ')).length, 2, logs.join('\n'));
+  if (process.platform === 'linux') {
+    // What its threads were doing, read just before the kill, on the death and in what is reported
+    const threads = deaths[0]?.threads;
+    assert.ok(threads && threads.total > 0, JSON.stringify(deaths[0]));
+    assert.equal(threads.running + threads.futex + threads.disk + threads.other, threads.total);
+    assert.match(deaths[0]?.output.at(-1) ?? '', /^threads before the kill: \d+ in all, \d+ running, \d+ waiting on a futex, \d+ in disk wait, \d+ other$/);
+  }
+});
+
+test('a daemon that answered long enough clears the count of kills, so a later freeze restarts it again', async (t) => {
+  const { dataDir, vault } = setup();
+  const meshDir = join(dataDir, 'mesh');
+  mkdirSync(meshDir, { recursive: true });
+  const mute = join(meshDir, 'mute');
+  writeFileSync(mute, '');
+  const deaths: MeshDeath[] = [];
+  const service = new MeshService({
+    dataDir: meshDir,
+    vault,
+    binPath: fakeBin,
+    died: (death) => deaths.push(death),
+    livenessIntervalMs: 20,
+    // A healthy daemon on a loaded machine still answers within it
+    livenessTimeoutMs: 200,
+    livenessFailures: 3,
+    restartWindowMs: 120,
+    // Long enough that the first two kills are still in it when the third comes
+    unresponsiveWindowMs: 60_000,
+    answeredResetMs: 600,
+    restartDelayMs: () => 10,
+  });
+  t.after(() => service.stop());
+  service.start();
+  await until('two kills', () => deaths.length === 2, 20_000);
+  rmSync(mute);
+  await until('running again', () => service.status.availability === 'running');
+  const healthy = service.pid;
+  // Answers for longer than the reset asks
+  await new Promise((r) => setTimeout(r, 1_000));
+  assert.equal(service.pid, healthy);
+  writeFileSync(mute, '');
+  await until('the third kill', () => deaths.length === 3, 20_000);
+  await until('a restart after it', () => service.pid !== null && service.pid !== healthy, 10_000);
+  assert.notEqual(service.status.availability, 'unavailable');
+});
+
+test("a daemon's threads are counted by what they wait on, from /proc", () => {
+  const proc = join(scratch, 'proc');
+  const thread = (tid: number, state: string, wchan: string): void => {
+    mkdirSync(join(proc, '42', 'task', String(tid)), { recursive: true });
+    // The command name may hold spaces and parentheses: the state is the field after the last `)`
+    writeFileSync(join(proc, '42', 'task', String(tid), 'stat'), `${tid} (tokio-runtime (w)) ${state} 1 42 42 0 -1 4194560`);
+    writeFileSync(join(proc, '42', 'task', String(tid), 'wchan'), wchan);
+  };
+  thread(42, 'S', 'do_epoll_wait');
+  thread(43, 'S', 'futex_wait_queue');
+  thread(44, 'S', 'futex_do_wait');
+  thread(45, 'R', '0');
+  thread(46, 'D', 'folio_wait_bit_common');
+  thread(47, 'T', 'do_signal_stop');
+  assert.deepEqual(meshThreads(42, proc), { total: 6, running: 1, futex: 2, disk: 1, other: 2 });
+  assert.equal(meshThreads(7, proc), null, 'a process that is gone has nothing to count');
 });

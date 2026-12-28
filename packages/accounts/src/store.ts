@@ -15,7 +15,7 @@ import { apiKeyOf, checkCredential, usageOf, type CredentialCheck } from './cli-
 import { ModelCache, offers, type ModelsOptions } from './models.ts';
 import { cliLogin, readCache, Readings, type Reading } from './usage.ts';
 import { claudeIdentityOf, twinsOf } from './twins.ts';
-import { isRecord, NotFoundError } from '@claudio/shared';
+import { ConfigRefusal, isRecord, NotFoundError } from '@claudio/shared';
 
 /** The CLI's own config dir: the account a fresh install already has, with nothing to set up. */
 export { DEFAULT_ID };
@@ -324,7 +324,7 @@ export class AccountStore {
       }
     } catch {
       // Overwriting a document that does not parse would drop the accounts in it
-      throw new Error(`${this.file} is not valid JSON; fix or remove it`);
+      throw new ConfigRefusal(`${this.file} is not valid JSON; fix or remove it`);
     }
     const before = this.lastText;
     this.lastText = text;

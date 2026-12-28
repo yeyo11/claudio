@@ -6,8 +6,9 @@
 //    many, and a fold over the composer says from whom, and lists them.
 // 2. Rubén's chat claims the item the chat works on: "Works on" and the composer's chip name him, and a
 //    claim on an item of the project the chat does not work on is not shown.
-// 3. On You, Yeyo lets the members wake his agents: a message is delivered, and the transcript shows it
-//    as a card with the dashed rail, the sender's mark, their agent and the member word.
+// 3. On You, a wake rule that fails to load says why and retries (axe in both themes); then Yeyo lets
+//    the members wake his agents: a message is delivered, and the transcript shows it as a card with the
+//    dashed rail, the sender's mark, their agent and the member word.
 // 4. A message Yeyo's chat sent says where it stands at the end of its head: queued with the device that
 //    is off, then delivered once it is on.
 // 5. An agent writes to Yeyo the person, not to a chat: the bell tells him and For you lists it with
@@ -97,6 +98,30 @@ export default async ({ check, peers: { yeyo, ana } }) => {
   await tab.shot('mesh-chat-claim');
 
   // ---------- 3. who wakes my agents, and the card ----------
+  // A rule that fails to load says why and offers a retry, never an endless disabled "Loading…"; the
+  // card in that state passes axe in both themes, and the retry brings the rule back
+  const lift = await tab.blockUrls(['*/sharing/wake*']);
+  for (const theme of ['dark', 'light']) {
+    await tab.eval(`localStorage.setItem('claudio-theme', ${JSON.stringify(theme)}); return true`);
+    await tab.goto('/me', 1500);
+    await tab.waitFor(`return !!document.querySelector('[data-testid=me-wake-error]')`, { label: `the failed rule (${theme})` });
+    check(await tab.eval(`return document.documentElement.dataset.theme === ${JSON.stringify(theme)}`), `the ${theme} theme is on`);
+    const failed = await tab.text('[data-testid=me-wake-row]');
+    check(failed.includes('The rule could not be loaded') && failed.includes('There is no connection to the server.'), `the row says what failed and why (${failed})`);
+    check(await tab.eval(`return !document.querySelector('[data-testid=me-wake-open]')`), 'no trigger waits for ever in its place');
+    const violations = await tab.axe({ include: '[data-testid=me-wake]' });
+    check(violations.length === 0, `axe finds nothing on the failed card in ${theme} (${violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`).join('; ')})`);
+    await tab.shot(`mesh-wake-failed-${theme}`);
+  }
+  await tab.eval(`localStorage.removeItem('claudio-theme'); return true`);
+  await lift();
+  const retryName = await tab.eval(`return document.querySelector('[data-testid=me-wake-retry]').getAttribute('aria-label')`);
+  check(retryName.startsWith('Retry'), `the retry's name starts with what it shows (${retryName})`);
+  await tab.click('[data-testid=me-wake-retry]', undefined, 600);
+  await tab.waitFor(`return !!document.querySelector('[data-testid=me-wake-open]:not([disabled])')`, { label: 'the rule read again' });
+  const named = await tab.eval(`const b = document.querySelector('[data-testid=me-wake-open]'); return { name: b.getAttribute('aria-label'), shown: b.innerText.trim() }`);
+  check(named.name.startsWith(named.shown), `the trigger's name starts with the words it shows (${named.name} / ${named.shown})`);
+  check(await tab.eval(`return document.activeElement?.dataset.testid === 'me-wake-open'`), 'the rule read again hands focus to its trigger, never to the page');
   await tab.goto('/me', 1500);
   await tab.waitFor(`return !!document.querySelector('[data-testid=me-wake-open]:not([disabled])')`, { label: 'the wake row' });
   check((await tab.text('[data-testid=me-wake-row]')).includes('Nobody'), 'nobody wakes them by default');
