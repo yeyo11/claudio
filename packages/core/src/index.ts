@@ -359,6 +359,7 @@ export {
   VIEW_TIMEOUT_MS,
   apiFit,
   checkForwardPath,
+  connectionLost,
   deviceActor,
   deviceForbidden,
   devicesChats,
@@ -371,6 +372,7 @@ export {
   isDeviceActor,
   isForwardRefusal,
   queryWithoutToken,
+  retryWhenLost,
   sensitiveRead,
   updateDevices,
   type DeviceAnswer,
@@ -2903,9 +2905,10 @@ export class Core {
   /**
    * What a process gets of the private space between the person's own devices, by the `own_*` column
    * of the same table (`OWN_TOOLSET_TABLE`, docs/plans/my-devices-channel.md §6.1): a worker and a flow
-   * run by their row, and an interactive chat the person switched Claudio's server on for gets the five
-   * with every write asking (`ask`). Only where the repository has a scope and the person has another
-   * device: elsewhere every call would be answered `404 my-devices.no-scope` or `409 my-devices.alone`.
+   * run by their row, and an interactive chat gets the five with every write asking (`ask`), whether or
+   * not the person switched all of Claudio's server on for it (§6.1: a chat started through `POST /chats`
+   * has it off). Only where the repository has a scope and the person has another device: elsewhere every
+   * call would be answered `404 my-devices.no-scope` or `409 my-devices.alone`.
    */
   private ownAccessOf(chat: MeshChatView): MeshAccess {
     if (chat.purpose === 'orchestration') {
@@ -2915,7 +2918,7 @@ export class Core {
     if (!project) return 'none';
     if (chat.purpose === 'flow') return chat.meshRun ? this.flowOwnAccess(project.id, chat.meshRun, chat.provider) : 'none';
     // A person's chat (`person`, or none recorded); the other runs Claudio starts by itself get nothing here
-    if ((chat.purpose !== null && chat.purpose !== 'person') || !chat.claudioMcp || chat.provider !== LEGACY_PROVIDER) return 'none';
+    if ((chat.purpose !== null && chat.purpose !== 'person') || chat.provider !== LEGACY_PROVIDER) return 'none';
     return this.ownReadyFor(project.id) ? 'ask' : 'none';
   }
 
@@ -2964,11 +2967,11 @@ export class Core {
   }
 
   /** The same server for a live process, handed over with `mcp_set_servers`; null when it gets none. */
-  private claudioServer(chat: { dir: string; permissionMode: PermissionMode; claudio: boolean } & ClaudioMcpIdentity): Record<string, unknown> | null {
-    if (!chat.claudio) return null;
-    // As at a launch: the `own_*` tools join, every write asking, only where the private space is there
-    const project = this.projectOf(resolve(chat.dir)).project;
-    const toolsets: ClaudioMcpToolset[] = ['claudio', ...(project && this.ownReadyFor(project.id) ? (['own-ask'] as const) : [])];
+  private claudioServer(chat: { dir: string; permissionMode: PermissionMode; claudio: boolean; coordination: readonly ClaudioMcpToolset[] } & ClaudioMcpIdentity): Record<string, unknown> | null {
+    // As at a launch: the coordination toolsets the chat gets (`coordinationAccessOf`) join, and stay when
+    // the rest of Claudio's tools are switched off
+    const toolsets: ClaudioMcpToolset[] = [...(chat.claudio ? (['claudio'] as const) : []), ...chat.coordination];
+    if (!toolsets.length) return null;
     return dynamicClaudioServer({ dataDir: this.config.dataDir, apiUrl: this.runtime.apiUrl, version: CLAUDIO_VERSION, toolsets }, { chatId: chat.chatId, token: chat.token });
   }
 

@@ -1,15 +1,16 @@
 /**
  * The private space between the person's own devices, per repository (docs/my-devices-channel.md): the
- * My devices tab's stream, a thread, the person's post or reply, the read position and Clear. The
- * routes are this Claudio's own, so every call goes to the hub (`HUB_API`) whatever the page's scope.
- * `mesh.my-devices` refreshes what is cached under a project (lib/events.ts).
+ * My devices tab's stream, a thread, the person's post or reply, the read position and Clear. Each
+ * call goes to the device the page is on, as every project read does: a project's id is its own
+ * device's, so another device's project is read there, through the mesh gateway, which names that
+ * device when it cannot be reached. `mesh.my-devices` refreshes what is cached under a project
+ * (lib/events.ts).
  */
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { MyDevicesCleared, MyDevicesFilter, MyDevicesPage, MyDevicesPosted, MyDevicesPostRequest, MyDevicesSeen, MyDevicesThread } from '@claudio/shared';
-import { HUB_API } from '@claudio/ui/lib/server-scope';
-import { ApiRequestError, enc, requestAt, type ReadOptions } from '../../api';
+import { ApiRequestError, enc, request, type ReadOptions } from '../../api';
 
-const hub = <T>(path: string, init: Parameters<typeof requestAt>[2] = {}) => requestAt<T>(HUB_API, path, init);
+const scoped = <T>(path: string, init: Parameters<typeof request>[1] = {}) => request<T>(path, init);
 const space = (id: string) => `/projects/${enc(id)}/my-devices`;
 
 export const myDevicesApi = {
@@ -19,12 +20,12 @@ export const myDevicesApi = {
     if (query.cursor) params.set('cursor', query.cursor);
     if (query.limit !== undefined) params.set('limit', String(query.limit));
     const search = params.toString();
-    return hub<MyDevicesPage>(`${space(id)}${search ? `?${search}` : ''}`, o);
+    return scoped<MyDevicesPage>(`${space(id)}${search ? `?${search}` : ''}`, o);
   },
-  thread: (id: string, op: string, o: ReadOptions = {}) => hub<MyDevicesThread>(`${space(id)}/${enc(op)}`, o),
-  post: (id: string, body: MyDevicesPostRequest) => hub<MyDevicesPosted>(space(id), { method: 'POST', body }),
-  seen: (id: string, op: string) => hub<MyDevicesSeen>(`${space(id)}/seen`, { method: 'PUT', body: { op } }),
-  clear: (id: string) => hub<MyDevicesCleared>(`${space(id)}/clear`, { method: 'POST' }),
+  thread: (id: string, op: string, o: ReadOptions = {}) => scoped<MyDevicesThread>(`${space(id)}/${enc(op)}`, o),
+  post: (id: string, body: MyDevicesPostRequest) => scoped<MyDevicesPosted>(space(id), { method: 'POST', body }),
+  seen: (id: string, op: string) => scoped<MyDevicesSeen>(`${space(id)}/seen`, { method: 'PUT', body: { op } }),
+  clear: (id: string) => scoped<MyDevicesCleared>(`${space(id)}/clear`, { method: 'POST' }),
 };
 
 export const myDevicesKeys = {

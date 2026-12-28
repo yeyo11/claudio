@@ -191,6 +191,8 @@ const REFUSALS: Record<string, { status: number; code: string }> = {
   refused: { status: 403, code: 'forward.refused' },
   timeout: { status: 504, code: 'forward.timeout' },
   'target-failed': { status: 502, code: 'forward.target-failed' },
+  // The connection to the device went away under the answer (asked once more first when a GET)
+  'connection-lost': { status: 502, code: 'forward.connection-lost' },
   'not-upgraded': { status: 502, code: 'forward.not-upgraded' },
 };
 

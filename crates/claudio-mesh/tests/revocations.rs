@@ -26,12 +26,6 @@ const SECOND: Duration = Duration::from_secs(1);
 /// through the environment, which the others must not inherit.
 static SPAWN: Mutex<()> = Mutex::new(());
 
-/// A fixed port, so a daemon that restarts is found where its peers last reached it
-fn free_port() -> String {
-    let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    format!("127.0.0.1:{}", sock.local_addr().unwrap().port())
-}
-
 fn start(s: &Scratch, name: &str) -> Node {
     let _g = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
     let bind = free_port();

@@ -183,6 +183,12 @@ interface CoreOptions {
   byPerson?: (chatId: string) => boolean;
   devices?: Array<{ device: string; name: string; revoked?: boolean }>;
   waking?: () => boolean;
+  /** Whether a chat's process runs; every chat does unless said */
+  live?: (chatId: string) => boolean;
+  /** How long `own_send` waits for the receiving device's ack; the fake carries an op in a few ticks */
+  ackWaitMs?: number;
+  /** Devices the daemon says are off */
+  offline?: string[];
 }
 
 const PERSON_DEVICES: Array<{ device: string; name: string; revoked?: boolean }> = [
@@ -216,7 +222,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
           personName: 'Jose',
           devices: dyn.list.map((d) => ({ device: d.device, name: d.name, enrolledMs: 0, holdsPersonKey: true, revoked: d.revoked ? { atMs: 1, reason: 'lost' } : null, self: d.device === device, online: true })),
         }),
-      presence: () => Promise.resolve(dyn.list.filter((d) => d.device !== device).map((d) => ({ device: d.device, name: d.name, online: true, sinceMs: 0, lastSeenMs: 0, rttMs: 1, addrs: [], mine: 1 }))),
+      presence: () => Promise.resolve(dyn.list.filter((d) => d.device !== device).map((d) => ({ device: d.device, name: d.name, online: !(opts.offline ?? []).includes(d.device), sinceMs: 0, lastSeenMs: 0, rttMs: 1, addrs: [], mine: 1 }))),
       status,
     },
     projectPath: (projectId) => (projectId === 'p1' || projectId === 'p2' ? `/repos/${projectId}` : null),
@@ -224,7 +230,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
     chats: {
       exists: (chatId) => chatId in chats,
       projectOf: (chatId) => chats[chatId] ?? null,
-      live: () => true,
+      live: opts.live ?? (() => true),
       ids: () => Object.keys(chats),
       notice: (chatId, text) => void notices.push({ chatId, text }),
       agentOf: opts.agentOf ?? (() => 'backend'),
@@ -239,6 +245,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
     ...(opts.waking ? { waking: opts.waking } : {}),
     ...(opts.monotonic ? { monotonic: opts.monotonic } : {}),
     renewMs: 3_600_000,
+    ackWaitMs: opts.ackWaitMs ?? 500,
   });
   my.start();
   return {
@@ -386,6 +393,45 @@ test("another device's open chats count for three minutes after its last signal"
   }
 });
 
+// Tested with three real machines on 0.27.0: own_read held only the calling device and its 49 to 77 chats, mostly
+// closed ones of old orchestrations, and the cut of the MCP answer dropped the other devices
+test("a chat's read lists every device of the person, each with only its live chats and the closed ones counted", async () => {
+  const space = new FakeSpace();
+  const devices = [...PERSON_DEVICES, { device: 'dz', name: 'Laptop' }];
+  const many = (prefix: string, n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}-${String(i)}`, 'p1']));
+  const live = new Set(['c-y', 'c-r', 'c-r-7', 'c-z']);
+  const isLive = (chatId: string) => live.has(chatId);
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1', ...many('c-y', 60) }, devices, live: isLive });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1', ...many('c-r', 60) }, devices, live: isLive });
+  const lap = core(space, 'dz', 'Laptop', { chats: { 'c-z': 'p1', ...many('c-z', 60) }, devices, live: isLive });
+  const say = (of: ReturnType<typeof core>) => (of.my as unknown as { announceAll(): void }).announceAll();
+  try {
+    await settle();
+    for (const c of [yeyo, rati, lap]) await c.my.page('p1');
+    say(rati);
+    say(lap);
+    await settle();
+    const { presence } = await yeyo.my.chatView('c-y');
+    assert.deepEqual(
+      presence.devices.map((d) => ({ device: d.device, chats: d.chats.map((c) => c.chat).sort(), closedChats: d.closedChats })),
+      [
+        { device: 'dy', chats: ['c-y'], closedChats: 60 },
+        { device: 'dr', chats: ['c-r', 'c-r-7'], closedChats: 59 },
+        { device: 'dz', chats: ['c-z'], closedChats: 60 },
+      ],
+      'this device first, then every other one, each with the chats open now',
+    );
+    assert.ok(presence.devices.every((d) => d.chats.every((c) => c.live)));
+    const strip = (await yeyo.my.page('p1')).presence.devices.find((d) => d.device === 'dr');
+    assert.equal(strip?.chats.length, 61, "the person's strip still lists the chats touched lately");
+    assert.equal(strip?.closedChats, undefined);
+  } finally {
+    yeyo.close();
+    rati.close();
+    lap.close();
+  }
+});
+
 // L2 of the own-devices review
 test("a restarted core's presence is taken at once, not after the old one lapses", async () => {
   const space = new FakeSpace();
@@ -481,8 +527,8 @@ test('two devices claim one topic at once: the earlier claim wins on both, and t
 });
 
 /** A wake service on Yeyo's core over one idle chat `c-y`, with the person's own-devices policy */
-function wakeOn(db: Db, ownPolicy?: OwnDevicesWakePolicy) {
-  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false } };
+function wakeOn(db: Db, ownPolicy?: OwnDevicesWakePolicy, chat: Partial<WakeChatView> = {}) {
+  const view: WakeChatView = { state: 'idle', permissionMode: 'manual', role: 'interactive', anyCommand: false, admission: { room: true }, quota: { account: 'a', utilization: 0.1, out: false }, ...chat };
   const delivered: string[] = [];
   const host: WakeHost = {
     view: (chatId) => (chatId === 'c-y' ? view : null),
@@ -561,6 +607,52 @@ test("a message from a run Claudio started on another device waits in the intera
     assert.equal(inbox[0]?.state, 'queued');
     assert.equal(inbox[0]?.reason, 'sender');
     assert.deepEqual(wake.delivered, [], 'no turn started');
+  } finally {
+    wake?.service.close();
+    yeyo.close();
+    rati.close();
+  }
+});
+
+// The owner's three-machine test of 0.27.0: every chat of his runs in bypassPermissions, and a message
+// from his interactive chat on another device stayed queued with reason `bypass`, starting no turn. A
+// chat the person drives is the person's own agent: through the space its message wakes the chat as the
+// person's would, with no switch. A run Claudio started still needs `allowBypass` for a worker there
+test("a message from my interactive chat on another device wakes my chat that runs in bypassPermissions", async () => {
+  const space = new FakeSpace();
+  let wake: ReturnType<typeof wakeOn> | null = null;
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, wake: (chatId) => wake?.service.evaluate(chatId) });
+  wake = wakeOn(yeyo.db, undefined, { permissionMode: 'bypassPermissions' });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'got your reply' });
+    await settle();
+    const inbox = new MeshInbox(yeyo.db.connection).ofScope('c-y', space.scopeOf(SCOPE_KEY));
+    assert.equal(inbox.length, 1, 'it arrived');
+    assert.equal(inbox[0]?.state, 'delivered', `not left queued (${String(inbox[0]?.reason)})`);
+    assert.equal(wake.delivered.length, 1, 'a turn started');
+  } finally {
+    wake?.service.close();
+    yeyo.close();
+    rati.close();
+  }
+});
+
+test("a message from a run Claudio started on another device waits in a worker that runs in bypassPermissions", async () => {
+  const space = new FakeSpace();
+  let wake: ReturnType<typeof wakeOn> | null = null;
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' }, wake: (chatId) => wake?.service.evaluate(chatId) });
+  wake = wakeOn(yeyo.db, undefined, { permissionMode: 'bypassPermissions', role: 'worker' });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-w': 'p1' }, byPerson: () => false });
+  try {
+    await settle();
+    await rati.my.chatSend('c-w', { toChat: 'c-y', device: 'dy', text: 'the interface changed' });
+    await settle();
+    const inbox = new MeshInbox(yeyo.db.connection).ofScope('c-y', space.scopeOf(SCOPE_KEY));
+    assert.equal(inbox[0]?.state, 'queued');
+    assert.equal(inbox[0]?.reason, 'bypass');
+    assert.deepEqual(wake.delivered, []);
   } finally {
     wake?.service.close();
     yeyo.close();
@@ -809,6 +901,83 @@ test('a message whose scope lookup failed once is delivered later from its store
     assert.equal(space.logs.get(scope)?.get('dy')?.some((o) => o.payload.kind === 'ack' && o.payload.message === sent.id), true, 'acked');
   } finally {
     yeyo.close();
+    rati.close();
+  }
+});
+
+// The owner's test on 0.27.0: own_send answered `delivered: false` for messages the other chat received and
+// answered within seconds, since the answer read the ack right after writing the message, before the
+// receiving device could have read it. It waits for that ack now while the device is online
+test('own_send to a chat on another device that is online answers delivered once that device acked it', async () => {
+  const space = new FakeSpace();
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1' } });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' } });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'types.ts is ready' });
+    assert.equal(sent.delivered, true, 'Yeyo acked it while the call waited');
+    assert.equal(sent.queued, undefined);
+    assert.equal(space.logs.get(space.scopeOf(SCOPE_KEY))?.get('dy')?.some((o) => o.payload.kind === 'ack' && o.payload.message === sent.id), true);
+    const view = await rati.my.chatView('c-r');
+    assert.deepEqual(view.sent.map((m) => [m.id, m.toChat, m.toDevice, m.toDeviceName, m.text, m.state]), [[sent.id, 'c-y', 'dy', 'PC-Yeyo', 'types.ts is ready', 'delivered']]);
+  } finally {
+    yeyo.close();
+    rati.close();
+  }
+});
+
+test('a message the receiving device has not acked when the call ends is queued, and own_read says when it is delivered', async () => {
+  const space = new FakeSpace();
+  // Yeyo's daemon is online but its core does not answer: no ack within the wait
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 100 });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'are you on the API?' });
+    assert.deepEqual([sent.delivered, sent.queued, typeof sent.id], [false, true, 'string']);
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.state]), [[sent.id, 'queued']]);
+    // Yeyo's core comes back and acks it: the next read says so
+    space.raw('dy', space.scopeOf(SCOPE_KEY), { v: 1, kind: 'ack', message: sent.id });
+    await settle();
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.state]), [[sent.id, 'delivered']]);
+    // An ack by another device than the one named says nothing of this message
+    const other = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'second' });
+    space.raw('dx', space.scopeOf(SCOPE_KEY), { v: 1, kind: 'ack', message: other.id });
+    await settle();
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.text, m.state]), [['second', 'queued'], ['are you on the API?', 'delivered']]);
+  } finally {
+    rati.close();
+  }
+});
+
+test('own_send does not wait for a device that is offline: the message is queued at once', async () => {
+  const space = new FakeSpace();
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 60_000, offline: ['dy'] });
+  try {
+    await settle();
+    const started = Date.now();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'when you are back' });
+    assert.deepEqual([sent.delivered, sent.queued], [false, true]);
+    assert.ok(Date.now() - started < 5_000, 'no wait for a device that is off');
+  } finally {
+    rati.close();
+  }
+});
+
+test('a message kept while the daemon holds writes is held in own_read, then queued once it is sent', async () => {
+  const space = new FakeSpace();
+  space.writes.set('dr', 'held');
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1' }, ackWaitMs: 50 });
+  try {
+    await settle();
+    const sent = await rati.my.chatSend('c-r', { toChat: 'c-y', device: 'dy', text: 'kept' });
+    assert.deepEqual([sent.id, sent.delivered, sent.held], [null, false, true]);
+    assert.deepEqual((await rati.my.chatView('c-r')).sent.map((m) => [m.id, m.text, m.state]), [[null, 'kept', 'held']]);
+    space.unhold('dr');
+    await settle();
+    const after = (await rati.my.chatView('c-r')).sent;
+    assert.deepEqual(after.map((m) => [m.text, m.state]), [['kept', 'queued']]);
+    assert.equal(typeof after[0]?.id, 'string');
+  } finally {
     rati.close();
   }
 });

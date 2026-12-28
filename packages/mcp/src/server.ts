@@ -67,7 +67,7 @@ export function createServer(options: { api: ApiClient; version: string; tools?:
     if (problem) return outcome(`invalid arguments for ${tool.name}: ${problem}`, true);
     try {
       const result = await tool.run((args ?? {}) as Record<string, unknown>, options.api);
-      return outcome(render(result, undefined, tool.paging ?? DEFAULT_HINT, tool.thirdParty ? escapeThirdParty : undefined), false);
+      return outcome(render(result, undefined, tool.paging ?? DEFAULT_HINT, tool.thirdParty ? escapeThirdParty : undefined, tool.keepLists), false);
     } catch (err) {
       if (err instanceof ApiError) return outcome(`${tool.name} failed: ${err.message}`, true);
       return outcome(`${tool.name} failed: ${errorMessage(err)}`, true);

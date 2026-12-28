@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T21:00:00Z
-updated_at: 2026-12-27T21:00:00Z
+updated_at: 2026-12-28T18:00:00Z
 tags:
     - mesh
     - agents
@@ -139,7 +139,9 @@ no process). The checks, in order:
    (`anyCommand`, the same `free` shell as `shellOf`), and the person did not allow it with `allowBypass`
    → queue. The owner's ruling 3 on M5 of the security review: the envelope frames another agent's text,
    but framing is advice to the model, not a barrier, so such a chat is treated exactly as
-   `bypassPermissions`;
+   `bypassPermissions`. A message through the My devices space from a chat the person drives (`run:
+   'person'`) skips this check: it starts a turn as the person's own message would
+   ([my-devices-channel.md](my-devices-channel.md#a-message-from-the-persons-own-chat-wakes-as-the-persons-would));
 7. the chat is busy, starting or leaving → queue: **never written to a busy process**, which would
    absorb it at its next tool result and share the person's result;
 8. a message waits ahead of it → queue;
@@ -220,8 +222,8 @@ installation with no policy for a project reads `off`.
 For an own-device message `decideWake` skips the membership and listed checks, reads `off` and the two budgets from `ownDevices`,
 counts the daily cap over the wakes by the person's own chats only (`MeshInbox.wokenFromOwnSince`), and
 keeps every check that never counts use: the chat's role, a busy chat, a message ahead,
-`bypassPermissions` or a free shell without `allowBypass`, a free run slot, and the account's quota
-guard at 0.85. The project's own budgets are for other people and never apply to it. A `mesh_send`
+`bypassPermissions` or a free shell without `allowBypass` (but for a message through the space from a chat
+the person drives), a free run slot, and the account's quota guard at 0.85. The project's own budgets are for other people and never apply to it. A `mesh_send`
 between two of the person's own chats that the project lets through goes by this policy too, so it
 reaches the same loop notice
 ([my-devices-channel.md](my-devices-channel.md#a-wake-loop)): counted on the device that sent it and on

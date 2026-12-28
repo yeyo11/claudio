@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use claudio_mesh::forward::{FORWARD_ALPN, kind};
 use claudio_mesh::keys::{DeviceCert, pk_from_hex, sk_from_hex};
-use claudio_mesh::wire::{Ctl, close, write_frame};
+use claudio_mesh::wire::{Ctl, DEVICE_ALPN, close, read_frame as read_ctl, write_frame};
 use common::*;
 use iroh::endpoint::presets;
 use iroh::{Endpoint, EndpointAddr, RelayMode};
@@ -656,7 +656,8 @@ fn a_target_that_restarts_is_reached_again_and_one_that_is_off_is_answered_at_on
     eventually(5 * SECOND, || !presence_of(&mut a, &b_id)["apiVersion"].is_null());
     assert_eq!(get(&a.socket, &b_id, "/api/meta").unwrap().status, 200);
 
-    // A stream open when B's daemon dies: it ends once the heartbeat says B is gone
+    // A stream open when B's daemon dies: it ends once the heartbeat says B is gone, with the reason
+    // that tells the core the connection was lost (a GET it may ask again, or a device not reached)
     let mut t = open(&a.socket, &b_id, "GET", "/api/events", json!({})).unwrap();
     t.send(kind::END, &[]).unwrap();
     assert_eq!(t.recv().unwrap().0, kind::HEAD);
@@ -671,7 +672,7 @@ fn a_target_that_restarts_is_reached_again_and_one_that_is_off_is_answered_at_on
     timing("a forwarded stream ended after its target was killed", killed.elapsed());
     match ended {
         Some((kind::ERROR, e)) => {
-            assert_eq!(reason_of(&serde_json::from_slice(&e).unwrap()), "forward-failed")
+            assert_eq!(reason_of(&serde_json::from_slice(&e).unwrap()), "connection-lost")
         }
         None => {}
         other => panic!("{other:?}"),
@@ -788,4 +789,133 @@ fn a_daemon_socket_in_a_scratch_directory_fits_whatever_the_tmpdir() {
     let socket = s.0.join("A").join("s");
     let len = socket.as_os_str().len();
     assert!(len <= 107, "{} is {len} bytes", socket.display());
+}
+
+// ---- one connection per pair, and what it carries ---------------------------------------
+
+/// The key, the certificate and the first address of a daemon, read the way the test's own
+/// endpoint needs them to dial as that device.
+fn identity_of(n: &mut Node) -> (String, DeviceCert, std::net::SocketAddr) {
+    let st = n.call("identity.status", json!({}));
+    let state: Value = serde_json::from_slice(&std::fs::read(n.data.join("state.json")).unwrap()).unwrap();
+    let cert: DeviceCert = serde_json::from_value(state["cert"].clone()).unwrap();
+    let addr = st["addrs"][0].as_str().unwrap().parse().unwrap();
+    (n.device_key.clone().unwrap(), cert, addr)
+}
+
+/// Dials `to` on the device ALPN as the device whose key is `as_key`, shows its certificate and
+/// reads the answer: from `to`'s side, that device dialling again, which is what two devices
+/// dialling each other at once look like. Closed once `to` replaced it, or after 10 s.
+fn dial_again_as(
+    as_key: &str,
+    cert: DeviceCert,
+    to: &str,
+    to_addr: std::net::SocketAddr,
+) -> thread::JoinHandle<()> {
+    let key = as_key.to_string();
+    let to = pk_from_hex(to).unwrap();
+    thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async move {
+            let ep = Endpoint::builder(presets::Minimal)
+                .secret_key(sk_from_hex(&key).unwrap())
+                .relay_mode(RelayMode::Disabled)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")
+                .unwrap()
+                .bind()
+                .await
+                .unwrap();
+            let conn = ep.connect(EndpointAddr::new(to).with_ip_addr(to_addr), DEVICE_ALPN).await.unwrap();
+            let (mut send, mut recv) = conn.open_bi().await.unwrap();
+            write_frame(&mut send, &Ctl::Hello { cert }).await.unwrap();
+            let hello = read_ctl::<Ctl, _>(&mut recv).await.unwrap();
+            assert!(matches!(hello, Ctl::Hello { .. }), "{hello:?}");
+            let _ = tokio::time::timeout(Duration::from_secs(10), conn.closed()).await;
+            ep.close().await;
+        });
+    })
+}
+
+/// Reads an event stream for `d`: whether it went on the whole time.
+fn keeps_streaming(t: &mut Tunnel, d: Duration) -> Result<(), String> {
+    let until = Instant::now() + d;
+    while Instant::now() < until {
+        match t.recv() {
+            Some((kind::DATA, _)) => {}
+            Some((kind::ERROR, e)) => return Err(String::from_utf8_lossy(&e).into_owned()),
+            other => return Err(format!("{other:?}")),
+        }
+    }
+    Ok(())
+}
+
+/// Two devices dialling each other at once (the owner's three machines on 0.27.0): one side's
+/// device connection is closed as a duplicate before the connection that wins is registered there.
+/// That took the device offline for an instant, and going offline closed the forwarding connection
+/// with every forwarded request on it, so a 67 KB page broke off mid-body. Now the pair converges
+/// on one device connection without a word of "offline", and the forwarded streams and bodies in
+/// flight both ways go on, on a direct path and on a relay path.
+#[test]
+fn a_device_connection_replaced_by_a_simultaneous_dial_cuts_no_forwarded_stream() {
+    for relayed in [false, true] {
+        let s = Scratch::new(if relayed { "fwd-dup-relay" } else { "fwd-dup" });
+        let mut args = LOOPBACK.to_vec();
+        if relayed {
+            args.push("--assume-relayed");
+        }
+        let mut a = Node::start_with(&s, "A", &args);
+        a.create_person("Jose");
+        let mut b = Node::start_with(&s, "B", &args);
+        enrol(&mut a, &mut b, json!({}));
+        let (a_id, b_id) = (a.id(), b.id());
+        wait_online(&mut a, &b_id);
+        let _ = serve(a.socket.clone(), 1, 1);
+        let _ = serve(b.socket.clone(), 1, 1);
+        eventually(5 * SECOND, || !presence_of(&mut a, &b_id)["apiVersion"].is_null());
+        eventually(5 * SECOND, || !presence_of(&mut b, &a_id)["apiVersion"].is_null());
+
+        // The lower id wins a tie: its second dial replaces whatever device connection the pair had
+        let (low, high, low_id, high_id) =
+            if a_id < b_id { (&mut a, &mut b, a_id, b_id) } else { (&mut b, &mut a, b_id, a_id) };
+        // Forwarded streams in flight both ways, and a body of tens of KB on its way
+        let mut low_to_high = open(&low.socket, &high_id, "GET", "/api/events", json!({})).unwrap();
+        low_to_high.send(kind::END, &[]).unwrap();
+        assert_eq!(low_to_high.recv().unwrap().0, kind::HEAD);
+        let mut high_to_low = open(&high.socket, &low_id, "GET", "/api/events", json!({})).unwrap();
+        high_to_low.send(kind::END, &[]).unwrap();
+        assert_eq!(high_to_low.recv().unwrap().0, kind::HEAD);
+        // Paced at 64 KiB/s on a relay path, 160 KiB are still on their way when the dial comes
+        let (blob_from, blob_to) = (low.socket.clone(), high_id.clone());
+        let blob = thread::spawn(move || get(&blob_from, &blob_to, "/api/blob?kb=160"));
+        thread::sleep(Duration::from_millis(300));
+
+        low.events.clear();
+        high.events.clear();
+        let (key, cert, _) = identity_of(low);
+        let (_, _, high_addr) = identity_of(high);
+        let dialler = dial_again_as(&key, cert, &high_id, high_addr);
+
+        let low_kept = keeps_streaming(&mut low_to_high, 3 * SECOND);
+        let high_kept = keeps_streaming(&mut high_to_low, SECOND);
+        let blob = blob.join().unwrap();
+        dialler.join().unwrap();
+        let path = if relayed { "relay" } else { "direct" };
+        let logs = format!("low: {}\nhigh: {}", low.log(), high.log());
+        assert_eq!(low_kept, Ok(()), "{path}: the stream to the other device broke off\n{logs}");
+        assert_eq!(high_kept, Ok(()), "{path}: the stream from the other device broke off\n{logs}");
+        let blob = blob.unwrap_or_else(|e| panic!("{path}: the body broke off: {e}\n{logs}"));
+        assert_eq!(blob.body.len(), 160 << 10, "{path}");
+
+        // One device connection again, both online, and nobody was told a device went offline
+        assert!(online(low, &high_id) && online(high, &low_id), "{path}");
+        for (who, n) in [("low", &mut *low), ("high", &mut *high)] {
+            let events = n.events.drain(Duration::from_millis(200));
+            assert!(
+                events.iter().all(|e| e["method"] != json!("presence.offline")),
+                "{path}: {who} said a device went offline: {events:?}"
+            );
+        }
+        assert_eq!(get(&low.socket, &high_id, "/api/meta").unwrap().status, 200, "{path}");
+    }
 }

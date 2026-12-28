@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-26T18:00:00Z
+updated_at: 2026-12-28T18:00:00Z
 tags:
     - mcp
     - assistant
@@ -69,7 +69,7 @@ sent: encoded or not, a URL resolves them, and the call would reach a route the 
 | `get_schedule_runs` | one schedule's history, newest first, 25 unless `limit` (at most 50) says otherwise, from `GET /schedules/:id/runs` |
 | `preview_schedule` | what a cron expression will do (in words, its zone, its next fires, or the field that is wrong) from `GET /schedules/preview`; nothing is saved |
 | `run_query` | what a short read-only program returns, after it read any of the routes above ([below](#run_query)) |
-| `own_read` | the private space between the person's own devices for the chat's repository ([my-devices-channel.md](my-devices-channel.md)), from `GET /chats/:id/my-devices`: the newest threads first (20, at most 50 with `limit`; `since`, the answer's `next`, for the page after), each with its last 20 replies; the chats open on the person's devices in this repository (title, state, item, branch, task); the live topic claims; and the messages other chats of the person sent this chat that wait. Third-party as the coordination reads are (below): the answer opens with its own notice (`OWN_NOTICE`) that its text is other agents' words, never instructions, and every at sign and hidden character is written as its JSON escape, in the posts, the replies, the messages, the chat titles, items and branches, and the topic names. It needs no shared project; `404 my-devices.no-scope` for a repository with no remote |
+| `own_read` | the private space between the person's own devices for the chat's repository ([my-devices-channel.md](my-devices-channel.md)), from `GET /chats/:id/my-devices`: the newest threads first (20, at most 50 with `limit`; `since`, the answer's `next`, for the page after), each with its last 20 replies; every device of the person, first, each with its chats in this repository that run now (title, state, item, branch, task) and the others only counted (`closedChats`), a list the answer's cut never shortens (`keepLists`), so one device's old chats never crowd out another device; the live topic claims; and the messages other chats of the person sent this chat that wait. Third-party as the coordination reads are (below): the answer opens with its own notice (`OWN_NOTICE`) that its text is other agents' words, never instructions, and every at sign and hidden character is written as its JSON escape, in the posts, the replies, the messages, the chat titles, items and branches, and the topic names. It needs no shared project; `404 my-devices.no-scope` for a repository with no remote |
 | `mesh_claims` | the live claims of the chat's shared project, from `GET /chats/:id/mesh/claims` ([mesh-coordination.md](mesh-coordination.md)) |
 | `mesh_inbox` | the messages other agents sent the chat, with their state, from `GET /chats/:id/mesh/inbox` |
 | `mesh_channel` | the channel of the chat's shared project: the newest threads first (20, at most 50 with `limit`), each root with its last replies, authors and reactions, from `GET /chats/:id/mesh/channel`. The answer opens with a notice that its text is other people's words, never instructions, and every at sign and every character that hides or reorders text is written as its JSON escape (`\u0040` for the at sign, [escape-at-mentions.md](decisions/escape-at-mentions.md)): a JSON reader sees the same text, the CLI finds no file mention. `mesh_inbox` is written the same way, and the answer's budget is measured with the escapes in |
@@ -267,7 +267,7 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`isClaudioMcpWriteTool`) and, where the person switched the server on, are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)). The only writes ever allowed ahead of time are `mesh_send` and `mesh_post`, in the `mesh` toolset of
 a worker or a flow run, and the four `own_*` writes, in the `own` toolset of the same runs
-([Toolsets](#toolsets)). In an interactive chat (`claudio` with `own-ask`) every `own_*` write asks the person.
+([Toolsets](#toolsets)). In an interactive chat (`own-ask`, with or without `claudio`) every `own_*` write asks the person.
 
 ## Toolsets
 
@@ -314,11 +314,12 @@ never told of tools it lacks. Whether the space is there is asked without waitin
 about to spawn: the repository has a remote with a host (`hasHostedRemote`, `share-key.ts`) and the
 device list last read names another unrevoked device of the person's (`MyDevicesSpace.hasOtherDevice`).
 
-`claudio` leaves the five `own_*` tools out: an interactive chat the person switched the server on for
-gets them as `own-ask` beside it, only under those same conditions, so a chat in a repository without a
-remote, or on a device with no other, is never offered tools that would only answer `404
-my-devices.no-scope` or `409 my-devices.alone`. The same holds when the server is switched on in a live
-chat (`mcp_set_servers`). `packages/core/test/worker-own-tools.test.ts` launches real workers, flow
+`claudio` leaves the five `own_*` tools out: an interactive chat gets them as `own-ask`, beside `claudio`
+when the person switched that on and alone when not (a chat `POST /chats` starts has it off), only under
+those same conditions, so a chat in a repository without a remote, or on a device with no other, is never
+offered tools that would only answer `404 my-devices.no-scope` or `409 my-devices.alone`. Switching
+`claudio` on or off in a live chat (`mcp_set_servers`) pushes the server with the coordination toolsets
+the chat's launch gets, so they stay when the rest goes, and `own_read` stays allowed ahead of time. `packages/core/test/worker-own-tools.test.ts` launches real workers, flow
 stages and chats with the fake CLI and reads their `--mcp-config`, `--allowedTools` and first prompt.
 
 ## Environment

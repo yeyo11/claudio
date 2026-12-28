@@ -62,6 +62,13 @@ macro_rules! log {
 /// transfer with it.
 pub const RELAY_OFFLINE_AFTER: Duration = Duration::from_secs(15);
 
+/// How long a device whose connection the other side closed as a duplicate has to come back on the
+/// connection that won before it counts as offline. Two devices that dial each other at once each
+/// keep the connection the lower id dialled; one side may see its own closed before the winner is
+/// registered there, and taking the device offline in that instant closed its forwarding connection
+/// with every request in flight on it.
+pub const REJOIN_GRACE: Duration = Duration::from_secs(3);
+
 /// When a device was last heard from. A frame on the control stream counts, and so does any
 /// datagram on any connection with it (plan §7.6d): on a relay path the control frames wait behind
 /// a forwarded transfer, whose data shows the device is there all the same.
@@ -412,6 +419,9 @@ pub struct Daemon {
     /// Lock order: `peers` before `id`, never the other way round
     peers: Mutex<HashMap<String, Peer>>,
     dialing: Mutex<HashMap<String, Option<Backoff>>>,
+    /// Devices whose connection was closed as a duplicate, waiting for the one that won
+    /// ([`REJOIN_GRACE`]); still online for whoever asks the presence events
+    rejoining: Mutex<HashSet<String>>,
     enrolments: Mutex<Enrolments>,
     limiter: Mutex<RateLimiter>,
     unadmitted: Arc<Semaphore>,
@@ -496,6 +506,19 @@ struct Want {
     /// is taken as an anchor
     anchor: bool,
     sent: bool,
+    /// The peer showed an op above `target` while this want was in flight (a frame dropped at the
+    /// gate, or one that did not follow the head): the page that answers it may stop short of that
+    /// op, which nothing else would ask for again, so the answer asks once more
+    stale: bool,
+}
+
+impl Want {
+    fn raise(&mut self, top: u64) {
+        if top > self.target {
+            self.target = top;
+            self.stale |= self.sent;
+        }
+    }
 }
 
 impl Daemon {
@@ -544,6 +567,7 @@ impl Daemon {
             events,
             peers: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashMap::new()),
+            rejoining: Mutex::new(HashSet::new()),
             enrolments: Mutex::new(Enrolments::default()),
             limiter: Mutex::new(RateLimiter::default()),
             unadmitted: Arc::new(Semaphore::new(MAX_UNADMITTED)),
@@ -2304,22 +2328,28 @@ impl Daemon {
 
     async fn accept_device(self: Arc<Self>, conn: Connection, permit: OwnedSemaphorePermit) {
         let remote = pk_hex(&conn.remote_id());
+        // The send half outlives a refusal until the close: dropping it first would finish the
+        // stream, and the dialler could read that end before it sees the connection refused
+        let mut held = None;
         let r = async {
             let (send, mut recv) = tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+            held = Some(send);
             let hello: Ctl =
                 tokio::time::timeout(Duration::from_secs(5), read_frame_max(&mut recv, MAX_UNADMITTED_FRAME))
                     .await??;
             let Ctl::Hello { cert } = hello else { bail!("expected a hello") };
             let name = self.admit(&remote, &cert)?;
-            Ok::<_, anyhow::Error>((send, recv, name))
+            Ok::<_, anyhow::Error>((recv, name))
         }
         .await;
         drop(permit);
-        let (mut send, recv, name) = match r {
-            Ok(x) => x,
-            Err(e) => {
+        let (mut send, recv, name) = match (r, held.take()) {
+            (Ok((recv, name)), Some(send)) => (send, recv, name),
+            (r, held) => {
+                let e = r.err().unwrap_or_else(|| anyhow!("no stream"));
                 // Nothing was sent: a refused dialler gets a close and no application byte
                 conn.close(close::REFUSED.into(), b"refused");
+                drop(held);
                 log!("refused {}: {e:#}", &remote[..8]);
                 self.emit("presence.refused", json!({"device": remote, "reason": format!("{e:#}")}));
                 return;
@@ -2457,7 +2487,8 @@ impl Daemon {
             log!("refused {}: revoked after its admission", &device[..8.min(device.len())]);
             return false;
         }
-        let mut was_online = false;
+        // A device coming back on the connection that won a duplicate never went offline
+        let mut was_online = self.rejoining.lock().unwrap().remove(device);
         if let Some(old) = peers.get(device)
             && old.conn.close_reason().is_none()
         {
@@ -2597,9 +2628,27 @@ impl Daemon {
         };
         if let Some(p) = removed {
             self.mine_peers.lock().unwrap().remove(&device);
-            self.went_offline(&device, &p.name, &reason);
-            let id = self.id.lock().unwrap();
-            self.persist(&id);
+            if closed_as_duplicate(&conn) {
+                // The device dialled this one too, and the other side kept that connection: it is
+                // on its way. Its forwarding connections and the requests on them stay; the device
+                // counts as offline only if no session comes back within the grace
+                self.rejoining.lock().unwrap().insert(device.clone());
+                let d = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(REJOIN_GRACE).await;
+                    let back = d.peers.lock().unwrap().contains_key(&device);
+                    if !back && d.rejoining.lock().unwrap().remove(&device) {
+                        d.went_offline(&device, &p.name, &reason);
+                        let id = d.id.lock().unwrap();
+                        d.persist(&id);
+                    }
+                });
+            } else {
+                self.rejoining.lock().unwrap().remove(&device);
+                self.went_offline(&device, &p.name, &reason);
+                let id = self.id.lock().unwrap();
+                self.persist(&id);
+            }
         }
         // Let a queued close flush; the writer ends once every sender is gone
         drop(tx);
@@ -3522,10 +3571,10 @@ impl Daemon {
                     }
                     let w = if differs {
                         // Ask for the peer's op at its head: merging it compares the two and notes the fork
-                        Want { target: hi, after: hi - 1, anchor: false, sent: false }
+                        Want { target: hi, after: hi - 1, anchor: false, sent: false, stale: false }
                     } else {
                         // Below the peer's floor this device takes the first op it is served as an anchor
-                        Want { target: hi, after: head, anchor: head + 1 < lo, sent: false }
+                        Want { target: hi, after: head, anchor: head + 1 < lo, sent: false, stale: false }
                     };
                     m.wants.insert(k.clone(), w);
                     m.queue.push_back(k);
@@ -3629,9 +3678,13 @@ impl Daemon {
                         m.queue.push_front(k);
                     }
                     (None, None) if top > 0 && room => {
-                        m.wants.insert(k.clone(), Want { target: top, after: 0, anchor: false, sent: false });
+                        m.wants.insert(
+                            k.clone(),
+                            Want { target: top, after: 0, anchor: false, sent: false, stale: false },
+                        );
                         m.queue.push_back(k);
                     }
+                    (None, Some(w)) => w.raise(top),
                     _ => {}
                 }
             }
@@ -3673,15 +3726,24 @@ impl Daemon {
                         Some(more) => {
                             if let Some(w) = m.wants.get_mut(&k) {
                                 let clean = merged.refused.is_empty();
-                                if more && clean && head > w.after {
+                                // Short of an op the peer showed since: on from here
+                                let short = head < w.target && (head > w.after || w.stale);
+                                if (more && head > w.after || short) && clean {
                                     w.after = head;
                                     w.anchor = false;
                                     w.sent = false;
+                                    w.stale = false;
                                     m.queue.push_front(k.clone());
                                 } else if merged.behind && clean && !w.anchor {
                                     // The peer's floor rose since its summary: start above it
                                     w.after = head;
                                     w.anchor = true;
+                                    w.sent = false;
+                                    m.queue.push_front(k.clone());
+                                } else if clean && head > w.after && head < w.target {
+                                    // New ops dropped while this want was out (they did not follow
+                                    // the head) lie above the page it was served: asked for too
+                                    w.after = head;
                                     w.sent = false;
                                     m.queue.push_front(k.clone());
                                 } else {
@@ -3690,13 +3752,22 @@ impl Daemon {
                             }
                         }
                         // A new op that does not follow the head: what lies between is asked for
-                        None if merged.behind && m.on && !m.wants.contains_key(&k) => {
-                            m.wants.insert(
-                                k.clone(),
-                                Want { target: top, after: head, anchor: false, sent: false },
-                            );
-                            m.queue.push_back(k.clone());
-                        }
+                        None if merged.behind && m.on => match m.wants.get_mut(&k) {
+                            Some(w) => w.raise(top),
+                            None => {
+                                m.wants.insert(
+                                    k.clone(),
+                                    Want {
+                                        target: top,
+                                        after: head,
+                                        anchor: false,
+                                        sent: false,
+                                        stale: false,
+                                    },
+                                );
+                                m.queue.push_back(k.clone());
+                            }
+                        },
                         None => {}
                     }
                 }
@@ -3986,6 +4057,14 @@ pub(crate) fn endpoint_addr(pk: &PublicKey, hints: &KnownAddrs) -> EndpointAddr 
         addr = addr.with_relay_url(r);
     }
     addr
+}
+
+/// Whether the other side closed this connection because it keeps another one with this device.
+fn closed_as_duplicate(conn: &Connection) -> bool {
+    matches!(
+        conn.close_reason(),
+        Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == close::DUPLICATE.into()
+    )
 }
 
 fn bad_state(e: impl std::fmt::Display) -> RpcError {

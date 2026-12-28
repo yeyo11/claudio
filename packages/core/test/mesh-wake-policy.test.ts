@@ -194,3 +194,32 @@ test('a chat that runs any command unasked is woken only when the person allows 
   assert.equal(decideWake(input({ chat: free, policy: { ...DEFAULT_WAKE_POLICY, mode: 'members', allowBypass: true } })).action, 'wake');
   assert.equal(decideWake(input({ chat: free, ownDevice: true, mySpace: true, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, allowBypass: true } })).action, 'wake');
 });
+
+// The owner's three-machine test of 0.27.0: `own_send` from his interactive chat on one device to his
+// interactive chat on another, which runs in bypassPermissions as all of his do, stayed queued with
+// reason `bypass` until he told that chat to call `own_read`. A chat the person drives, writing through
+// the My devices space, is the person's own agent: its message starts a turn there as the person's would.
+// What a run Claudio started sends, a sender that did not say, and anything through a shared project
+// still need `allowBypass`
+test('a message from a chat the person drives, through the My devices space, wakes a chat that runs any command unasked', () => {
+  const person = { person: 'jose', member: true, revoked: false, run: 'person' as const };
+  const own = (over: Partial<WakeInput>) => decideWake(input({ policy: DEFAULT_WAKE_POLICY, ownDevice: true, mySpace: true, sender: person, ...over }));
+  const bypass = { state: 'idle' as const, permissionMode: 'bypassPermissions' as const, role: 'interactive' as const, anyCommand: false };
+  const free = { state: 'idle' as const, permissionMode: 'acceptEdits' as const, role: 'interactive' as const, anyCommand: true };
+  assert.deepEqual(own({ chat: bypass }), { action: 'wake', respawn: false });
+  assert.deepEqual(own({ chat: free }), { action: 'wake', respawn: false });
+  assert.deepEqual(own({ chat: { ...bypass, state: 'no-process' } }), { action: 'wake', respawn: true });
+  assert.deepEqual(own({ chat: { ...bypass, role: 'worker' } }), { action: 'wake', respawn: false });
+  // Every other check still holds
+  assert.deepEqual(own({ chat: { ...bypass, state: 'busy' } }), { action: 'queue', reason: 'busy' });
+  assert.deepEqual(own({ chat: bypass, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, mode: 'off' } }), { action: 'queue', reason: 'policy-off' });
+  // A run Claudio started, writing to a worker that runs any command unasked: only with the switch
+  const worker = { ...bypass, role: 'worker' as const };
+  assert.deepEqual(own({ chat: worker, sender: { ...person, run: 'claudio' } }), { action: 'queue', reason: 'bypass' });
+  assert.equal(own({ chat: worker, sender: { ...person, run: 'claudio' }, ownDevices: { ...DEFAULT_OWN_DEVICES_WAKE_POLICY, allowBypass: true } }).action, 'wake');
+  // A sender that did not say who drives it
+  assert.deepEqual(own({ chat: bypass, sender: { person: 'jose', member: true, revoked: false } }), { action: 'queue', reason: 'bypass' });
+  // Through a shared project, whose log carries other members' text: the switch still decides
+  const project = { ...DEFAULT_WAKE_POLICY, mode: 'members' as const };
+  assert.deepEqual(own({ chat: bypass, mySpace: false, policy: project }), { action: 'queue', reason: 'bypass' });
+});
