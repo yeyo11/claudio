@@ -880,6 +880,8 @@ export type MeshErrorReason =
   | 'refused'
   | 'bad-frame'
   | 'forward-failed'
+  // The connection to the device went away under the answer (asked once more when a GET)
+  | 'connection-lost'
   | 'target-failed'
   | 'not-upgraded'
   | 'aborted'

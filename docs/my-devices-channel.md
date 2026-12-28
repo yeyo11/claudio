@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-27T23:00:00Z
+updated_at: 2026-12-28T12:00:00Z
 tags:
     - mesh
     - devices
@@ -244,6 +244,12 @@ presence lapses, three minutes after its last signal.
 `GET`/`PUT /me/my-devices/wake`; a chat's token is refused there, reads included. The chat's (the `own_*` tools):
 `GET /chats/:id/my-devices`, `POST …/posts`, `POST …/messages`, `POST …/claims`, `POST
 …/claims/release`, for its own chat only.
+
+The web asks the project's routes of the device the page is on, as every project read: a project's id
+is its own device's, so on another device's page (`/d/<id>/…`) the tab reads that device's routes through
+the mesh gateway. Asked of this device with another device's project id, the routes answered `404` and the
+tab said only "My devices could not be read". When the device cannot be reached the tab names it and why
+(`errors.deviceUnreachable`, the gateway's `forward.*` code in words) and keeps its Retry.
 
 ## Tests
 

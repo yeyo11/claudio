@@ -132,6 +132,7 @@ const KNOWN_CODES = [
   'forward.timeout',
   'forward.target-failed',
   'forward.failed',
+  'forward.connection-lost',
   'forward.target-refused',
   'forward.needs-auth',
   'forward.device-forbidden',
@@ -170,5 +171,12 @@ export const codeKey = (code: KnownCode): Underscored<KnownCode> => code.replace
  * The gateway's refusals that mean the device is not there to answer, rather than that it said no. A
  * page open on it when it goes off learns it from the next thing it asks.
  */
-const GONE: ReadonlySet<unknown> = new Set(['forward.device-offline', 'forward.not-serving', 'forward.failed']);
+const GONE: ReadonlySet<unknown> = new Set(['forward.device-offline', 'forward.not-serving', 'forward.failed', 'forward.connection-lost']);
 export const deviceGone = (error: unknown): boolean => typeof error === 'object' && error !== null && GONE.has((error as { code?: unknown }).code);
+
+/** The gateway's refusals that mean the device could not be reached (off, silent, its connection lost), as their known code; null for any other */
+const UNREACHED: ReadonlySet<KnownCode> = new Set(['forward.device-offline', 'forward.not-serving', 'forward.failed', 'forward.connection-lost', 'forward.timeout', 'forward.busy', 'forward.target-failed', 'forward.mesh-unavailable']);
+export function deviceUnreached(code: string | null | undefined): KnownCode | null {
+  const known = knownCode(code);
+  return known && UNREACHED.has(known) ? known : null;
+}

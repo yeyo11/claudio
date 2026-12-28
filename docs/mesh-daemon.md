@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-17T08:00:00Z
-updated_at: 2026-12-26T20:00:00Z
+updated_at: 2026-12-28T12:00:00Z
 tags:
     - mesh
     - peer-to-peer
@@ -342,6 +342,14 @@ replacing A, and has C enrol D.
   them parents first in one pass, so a chain sent newest first costs the same as one in order.
 - **One connection per pair**: the connection dialled by the lower device id wins, and a newer one
   from the same dialler replaces the old (a restarted peer whose old connection is not dead yet).
+  Two devices that dial each other at once each keep the lower id's connection, and one side may see
+  its own closed as a duplicate (code 2) before the winner is registered there. That side does not
+  take the device offline: it waits up to 3 s (`REJOIN_GRACE`) for the connection that won, says
+  nothing to the core when it comes, and only then counts the device offline. Going offline closes
+  the forwarding connection with every request on it, so on 0.27.0 that instant cut forwarded
+  answers mid-body (a 67 KB page, "the forwarded body broke off"). A forwarding connection is likewise
+  never replaced while it lives: a request that dialled one at the same time as another uses the one
+  pooled and closes its own.
 - **Heartbeat**: a ping every 1 s each way; a device silent for 3 s closes the session (code 3) and
   is marked offline. **Any data from the device is a sign of life**, not only a session frame: a
   datagram on the device connection or on a forwarding connection with it, in either direction
@@ -437,8 +445,11 @@ entry core --socket--> entry daemon ==forward/1==> target daemon --socket--> tar
     the person sees that a device is reached through a relay before asking it for a large answer.
 - **Leaving.** The entry core closing its socket before the answer's end (a browser that went away)
   resets the stream, and the target's daemon closes its core's socket at once: an event stream does
-  not wait for its next write to find out. A device that goes away mid-answer ends it with
-  `forward-failed`, and a target core that leaves before its answer's end with `target-failed`.
+  not wait for its next write to find out. A connection to the device lost mid-answer (closed,
+  timed out, reset) ends it with `connection-lost`; any other break on the device's side with
+  `forward-failed`, and a target core that leaves before its answer's end with `target-failed`. The
+  entry core asks a GET or HEAD without a body once more on `connection-lost` before its head, and
+  reads a page of JSON whole first so a loss inside its body is asked again too (`retryWhenLost`).
 
 ### Who asks: the claim
 

@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-18T12:00:00Z
-updated_at: 2026-12-26T20:00:00Z
+updated_at: 2026-12-28T12:00:00Z
 tags:
     - mesh
     - remote-access
@@ -137,7 +137,14 @@ only the transport changed, from a paired token over HTTPS to the daemons' authe
 | `unavailable`, `disconnected` | `503 forward.mesh-unavailable` |
 | `timeout` | `504 forward.timeout` |
 | `target-failed` | `502 forward.target-failed` |
+| `connection-lost` | `502 forward.connection-lost`, once a GET asked again also lost its connection |
 | anything else | `502 forward.failed` |
+
+A GET without a body whose answer is JSON is read whole on the entry, up to 8 MiB
+(`WHOLE_PAGE_BYTES`), before the browser gets it: a connection to the device lost under its head or
+inside its body is asked again once, and a second loss answers `502 forward.connection-lost` naming
+the device. The browser gets the page or a refusal it can word, never half a page. A larger answer,
+an event stream or a file streams on as it comes.
 
 ## The gateway, target side
 
