@@ -29,7 +29,9 @@ export const DEFAULT_WAKE_POLICY: MeshWakePolicy = {
  * Messages between the person's own chats on their own devices (docs/my-devices-channel.md): through
  * the My devices space they wake by default (through a shared project, only once that project allows it), with no budget until the person switches one on (suggested: 50 a day, 2 minutes): the
  * owner's ruling 1 leaves the person's own agents with no usage limit by default. What stays
- * on is what never counts use: a busy chat, `bypassPermissions`, a free run slot, the account quota.
+ * on is what never counts use: a busy chat, a free run slot, the account quota, and `bypassPermissions`
+ * (or a free shell) unless `allowBypass`, which a message from a chat the person drives, through the
+ * space, does not need: it starts a turn as the person's own message would.
  */
 export const DEFAULT_OWN_DEVICES_WAKE_POLICY: OwnDevicesWakePolicy = {
   mode: 'wake',
@@ -195,8 +197,12 @@ export function decideWake(input: WakeInput): WakeDecision {
   if (sender.run === 'claudio' && chat.role === 'interactive') return { action: 'queue', reason: 'sender' };
   // Another agent's words never start a turn in a chat that runs any command unasked, whether by
   // `bypassPermissions` or by `Bash` whole in its allow list (the owner's ruling 3), unless the person
-  // said so with that one switch. The envelope frames the text, but framing is advice to the model
-  if ((chat.permissionMode === 'bypassPermissions' || chat.anyCommand) && !policy.allowBypass) return { action: 'queue', reason: 'bypass' };
+  // said so with that one switch. The envelope frames the text, but framing is advice to the model.
+  // A chat the person drives, writing through the My devices space, which no one else reads or writes,
+  // is the person's own agent: its message starts a turn as the person's would (the owner's test of
+  // 0.27.0, where every chat of his runs unasked and `own_send` woke none of them)
+  const personsOwn = input.mySpace && sender.run === 'person';
+  if ((chat.permissionMode === 'bypassPermissions' || chat.anyCommand) && !policy.allowBypass && !personsOwn) return { action: 'queue', reason: 'bypass' };
   // Never written into a running turn, which would absorb it at its next tool result
   if (chat.state === 'busy' || chat.state === 'starting' || chat.state === 'leaving') return { action: 'queue', reason: 'busy' };
   if (input.queuedAhead > 0) return { action: 'queue', reason: 'queued-ahead' };

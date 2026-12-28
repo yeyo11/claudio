@@ -13401,7 +13401,8 @@ export interface MeshPostResult {
  * `mesh-wake.json`). One that came through a shared project (`mesh_send`) also needs that project's
  * {@link MeshWakeMode} not to be `off`. `wake` is the default; the budgets are null, off, unless the
  * person switches them on (suggested: 50 a day, 2 minutes). The checks that never count use stay: never
- * into a busy chat, `bypassPermissions` only with `allowBypass`, a free run slot, the account quota.
+ * into a busy chat, `bypassPermissions` only with `allowBypass` (but for a person's own chat through the
+ * space), a free run slot, the account quota.
  */
 export interface OwnDevicesWakePolicy {
   mode: 'wake' | 'off';
@@ -13409,6 +13410,10 @@ export interface OwnDevicesWakePolicy {
   dailyCap: number | null;
   /** Least time between two wakes of one chat; null is no interval */
   minIntervalMs: number | null;
+  /**
+   * Whether another chat's message may wake a chat that runs any command unasked. A message through the
+   * My devices space from a chat the person drives does not need it: it wakes as the person's would
+   */
   allowBypass: boolean;
 }
 

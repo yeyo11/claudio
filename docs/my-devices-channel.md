@@ -1,6 +1,6 @@
 ---
 created_at: 2026-12-25T21:00:00Z
-updated_at: 2026-12-28T12:00:00Z
+updated_at: 2026-12-28T18:00:00Z
 tags:
     - mesh
     - devices
@@ -199,7 +199,38 @@ Only interactive chats and workers whose task still runs are woken (the owner's 
 task's chat, a flow stage, or a chat that reviews or judges, a message waits in the inbox. A turn another
 agent's message started never becomes a task's result. A chat that runs any shell command unasked
 (`bypassPermissions`, or `Bash` whole in its allow list) is woken only when the person allows it with
-`allowBypass` (the owner's ruling 3).
+`allowBypass` (the owner's ruling 3), **except by a message from a chat the person drives, through this
+space**, which wakes it with no switch.
+
+### A message from the person's own chat wakes as the person's would
+
+Decided on 2026-12-28 from the owner's test of 0.27.0 with three machines. `own_send` from his
+interactive chat on one device reached his interactive chat on another, and stayed in its inbox (`queued`)
+until he told that chat to call `own_read`. The inbox row said why: reason `bypass`, sender `run: person`.
+Every chat of his runs in `bypassPermissions`, and `allowBypass` is `false` by default, with no switch for
+it on the My devices card, so no `own_send` between his chats could ever start a turn.
+
+The owner's standing rules settle the default:
+
+- no usage limit is on by default for the person's own agents (ruling 9 of the plan);
+- what a run Claudio started sends never wakes an interactive chat (M2 of the 2026-12-27 review).
+
+A message from one of the person's own interactive chats to another is neither. Its sender is the
+person's own agent, writing through a space no one else reads or writes, so it starts a turn when the
+receiving chat is idle, as the person's own message would. `decideWake` skips the `bypass` check when the
+message came through the space (`mySpace`) and its sending chat is one the person drives (`run:
+'person'`, which the sending device's core writes into the signed op, never the agent). Everything else
+holds: the role table, a busy chat, the run slots, the quota guard, `mode: 'off'` and the person's
+budgets.
+
+`allowBypass` still decides, `false` by default:
+
+- a message from a run Claudio started (`run: 'claudio'`) to a worker that runs any command unasked;
+- a message whose sender did not say who drives it;
+- a `mesh_send` between the person's own chats through a shared project, whose log carries other
+  members' text (the owner's ruling on M4).
+
+Peers on 0.27.0 already write `run` into every `own_send`, so the receiving device's update is enough.
 
 On the Tú page's My devices card the two budgets apply only while waking is on. Switched off there,
 their rows are hidden but keep their room until the card is left (`wakeRows` in
@@ -258,6 +289,14 @@ presence lapses, three minutes after its last signal.
 `GET /chats/:id/my-devices`, `POST …/posts`, `POST …/messages`, `POST …/claims`, `POST
 …/claims/release`, for its own chat only.
 
+An interactive chat is offered the five tools (`own-ask`: `own_read` allowed ahead of time, every write
+asking the person) wherever the space is there, a repository with a remote on an enrolled device whose
+person has another device, **whether or not Claudio's own server is switched on for it**, as §6.1 of
+[the plan](plans/my-devices-channel.md#which-runs-get-them) says. A chat `POST /chats` starts has that
+switch off, and on 0.27.0 got no `own_*` tool until someone called `PUT /chats/:id/claudio-mcp`. Switching
+the rest of Claudio's tools on or off in a live chat leaves the `own_*` tools where they are. The
+assistant, housekeeping and confined API chats still get none.
+
 ## Tests
 
 - `packages/core/test/my-devices-space.test.ts`, against a fake daemon: the fold and unread; a reply held
@@ -274,10 +313,15 @@ presence lapses, three minutes after its last signal.
   waking.
 - `packages/core/test/worker-own-tools.test.ts`, with the fake CLI: a worker by its row (a whole shell
   `own`, none `own-read`), both families in a shared project with the private space first, the flow's
-  refine `own-read`, work `own`, verify nothing, the person's no, and an interactive chat with Claudio
-  switched on given `own-ask` only in a repository with a remote.
+  refine `own-read`, work `own`, verify nothing, the person's no, and an interactive chat given `own-ask`
+  only in a repository with a remote and another device, with Claudio's server switched on or not.
+- `apps/api/test/claudio-mcp-switch.test.ts`: a chat `POST /chats` starts there has `own-ask`, and keeps
+  it, with `own_read` allowed, when Claudio's server is switched off in the live process.
 - `packages/core/test/mesh-wake-policy.test.ts`: an own-device message wakes with no stored policy; 1,000
-  wakes a day with both budgets `null`; the always-on checks; each budget switched on.
+  wakes a day with both budgets `null`; the always-on checks; each budget switched on; a message from a
+  chat the person drives, through the space, waking a chat in `bypassPermissions` or with a free shell,
+  while one from a run Claudio started, an unsaid sender or a shared project still needs `allowBypass`.
+  `my-devices-space.test.ts` does the same across two cores.
 - `packages/core/test/mesh-coordination.test.ts`: `mesh_send` to the person's own chat answers
   `audience: "project-members"` with the notice; the own-devices policy round-trips.
 - `apps/api/test/my-devices-daemon.test.ts`, with real daemons and real cores: Jose's devices A and B, and

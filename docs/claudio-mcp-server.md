@@ -1,6 +1,6 @@
 ---
 created_at: 2026-10-01T12:00:00Z
-updated_at: 2026-12-28T12:00:00Z
+updated_at: 2026-12-28T18:00:00Z
 tags:
     - mcp
     - assistant
@@ -267,7 +267,7 @@ refuse, before any request, to message, hint, interrupt or stop the chat the ser
 (`isClaudioMcpWriteTool`) and, where the person switched the server on, are never in `--allowedTools`: the CLI asks the person before each call,
 and Claudio shows no "always allow" for them ([claudio-assistant.md](claudio-assistant.md#writes-confirmed-one-by-one-option-a)). The only writes ever allowed ahead of time are `mesh_send` and `mesh_post`, in the `mesh` toolset of
 a worker or a flow run, and the four `own_*` writes, in the `own` toolset of the same runs
-([Toolsets](#toolsets)). In an interactive chat (`claudio` with `own-ask`) every `own_*` write asks the person.
+([Toolsets](#toolsets)). In an interactive chat (`own-ask`, with or without `claudio`) every `own_*` write asks the person.
 
 ## Toolsets
 
@@ -314,11 +314,12 @@ never told of tools it lacks. Whether the space is there is asked without waitin
 about to spawn: the repository has a remote with a host (`hasHostedRemote`, `share-key.ts`) and the
 device list last read names another unrevoked device of the person's (`MyDevicesSpace.hasOtherDevice`).
 
-`claudio` leaves the five `own_*` tools out: an interactive chat the person switched the server on for
-gets them as `own-ask` beside it, only under those same conditions, so a chat in a repository without a
-remote, or on a device with no other, is never offered tools that would only answer `404
-my-devices.no-scope` or `409 my-devices.alone`. The same holds when the server is switched on in a live
-chat (`mcp_set_servers`). `packages/core/test/worker-own-tools.test.ts` launches real workers, flow
+`claudio` leaves the five `own_*` tools out: an interactive chat gets them as `own-ask`, beside `claudio`
+when the person switched that on and alone when not (a chat `POST /chats` starts has it off), only under
+those same conditions, so a chat in a repository without a remote, or on a device with no other, is never
+offered tools that would only answer `404 my-devices.no-scope` or `409 my-devices.alone`. Switching
+`claudio` on or off in a live chat (`mcp_set_servers`) pushes the server with the coordination toolsets
+the chat's launch gets, so they stay when the rest goes, and `own_read` stays allowed ahead of time. `packages/core/test/worker-own-tools.test.ts` launches real workers, flow
 stages and chats with the fake CLI and reads their `--mcp-config`, `--allowedTools` and first prompt.
 
 ## Environment
