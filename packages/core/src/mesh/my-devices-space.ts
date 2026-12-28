@@ -539,11 +539,12 @@ export class MyDevicesSpace {
     return {
       projectId,
       scope,
+      // Who is there comes first: it is what an agent picks a chat to write to from
+      presence: liveOnly(await this.presence(scope, chatId, await this.status(scope))),
+      waiting,
       // What a chat reads is not what the person read: no read position
       threads: shown.map((root) => this.thread(scope, root, CHAT_REPLIES, null)),
       next: last && roots.length > limit ? cursorText(last) : null,
-      presence: await this.presence(scope, chatId, await this.status(scope)),
-      waiting,
     };
   }
 
@@ -1349,6 +1350,22 @@ export class MyDevicesSpace {
     if (self) this.topics.release(claim.scope, claim.topic, { device: self.device, chat: claim.chat });
     if (say) this.released.set(claim.scope, [...(this.released.get(claim.scope) ?? []), { topic: claim.topic, chat: claim.chat }]);
   }
+}
+
+/**
+ * The strip as a chat reads it: every device, each with only the chats running now and the others
+ * counted. A device lists every chat touched in the last week, dozens once orchestrations ran there,
+ * and an agent can only write to the running ones; the list, not the devices, is what grows. A peer on
+ * an older release says the same list, so it is cut here, on reading
+ */
+function liveOnly(presence: MyDevicesPresence): MyDevicesPresence {
+  return {
+    ...presence,
+    devices: presence.devices.map((d) => {
+      const chats = d.chats.filter((c) => c.live);
+      return { ...d, chats, closedChats: d.chats.length - chats.length };
+    }),
+  };
 }
 
 function topicOf(value: unknown): string {

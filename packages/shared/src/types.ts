@@ -13517,7 +13517,16 @@ export interface MyDevicesDevice {
   self: boolean;
   online: boolean;
   takesPart: 'yes' | 'off' | 'needs-update';
+  /**
+   * Its chats in this repository: in the person's strip, each one running or touched lately; in a chat's
+   * read (`own_read`), only those running now, the ones an agent can write to
+   */
   chats: MyDevicesChat[];
+  /**
+   * In a chat's read only: how many of its chats in this repository it said, or holds, that are not
+   * running now and are left out of `chats`, so the old chats of one device never crowd out another
+   */
+  closedChats?: number;
 }
 
 /** A chat open on one of the person's devices in this repository, as that device said it last */

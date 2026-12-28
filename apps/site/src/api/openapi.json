@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Claudio API",
-    "version": "0.26.1",
+    "version": "0.27.0",
     "description": "REST + SSE API over the Claude Code CLI: runs, sessions, orchestration, plugins, memory and every piece of user or project configuration.\n\nErrors are `{ \"error\": \"…\" }` with a 4xx status.\n\nAuthentication is off by default (`mode: none`), which is what a local install wants. With `token` or `oidc` (see the Security tag) every route needs `Authorization: Bearer …` except `GET /api/health`; Claudio never terminates TLS itself, so put a reverse proxy in front before exposing the port.\n\nWith a daily spend cap set (`dailySpendCapUsd`), the routes that start work on a person's say-so answer `409 { error, code: \"spend-cap\", spend }` once the day's spend reaches it. A request carrying `X-Claudio-Spend-Override: 1` goes on, and on a route that starts or resumes a graph it gives that graph today's pass. A request authenticated by a chat's token cannot override: the header is ignored and the 409 stands."
   },
   "components": {
@@ -26966,7 +26966,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MyDevicesChat"
-            }
+            },
+            "description": "Its chats in this repository: in the person's strip, each one running or touched lately; in a chat's read (`own_read`), only those running now, the ones an agent can write to"
+          },
+          "closedChats": {
+            "type": "number",
+            "description": "In a chat's read only: how many of its chats in this repository it said, or holds, that are not running now and are left out of `chats`, so the old chats of one device never crowd out another"
           }
         },
         "required": [

@@ -183,6 +183,8 @@ interface CoreOptions {
   byPerson?: (chatId: string) => boolean;
   devices?: Array<{ device: string; name: string; revoked?: boolean }>;
   waking?: () => boolean;
+  /** Whether a chat's process runs; every chat does unless said */
+  live?: (chatId: string) => boolean;
 }
 
 const PERSON_DEVICES: Array<{ device: string; name: string; revoked?: boolean }> = [
@@ -224,7 +226,7 @@ function core(space: FakeSpace, device: string, name: string, opts: CoreOptions 
     chats: {
       exists: (chatId) => chatId in chats,
       projectOf: (chatId) => chats[chatId] ?? null,
-      live: () => true,
+      live: opts.live ?? (() => true),
       ids: () => Object.keys(chats),
       notice: (chatId, text) => void notices.push({ chatId, text }),
       agentOf: opts.agentOf ?? (() => 'backend'),
@@ -383,6 +385,45 @@ test("another device's open chats count for three minutes after its last signal"
   } finally {
     yeyo.close();
     rati.close();
+  }
+});
+
+// Tested with three real machines on 0.27.0: own_read held only the calling device and its 49 to 77 chats, mostly
+// closed ones of old orchestrations, and the cut of the MCP answer dropped the other devices
+test("a chat's read lists every device of the person, each with only its live chats and the closed ones counted", async () => {
+  const space = new FakeSpace();
+  const devices = [...PERSON_DEVICES, { device: 'dz', name: 'Laptop' }];
+  const many = (prefix: string, n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${prefix}-${String(i)}`, 'p1']));
+  const live = new Set(['c-y', 'c-r', 'c-r-7', 'c-z']);
+  const isLive = (chatId: string) => live.has(chatId);
+  const yeyo = core(space, 'dy', 'PC-Yeyo', { chats: { 'c-y': 'p1', ...many('c-y', 60) }, devices, live: isLive });
+  const rati = core(space, 'dr', 'PC-Rati', { chats: { 'c-r': 'p1', ...many('c-r', 60) }, devices, live: isLive });
+  const lap = core(space, 'dz', 'Laptop', { chats: { 'c-z': 'p1', ...many('c-z', 60) }, devices, live: isLive });
+  const say = (of: ReturnType<typeof core>) => (of.my as unknown as { announceAll(): void }).announceAll();
+  try {
+    await settle();
+    for (const c of [yeyo, rati, lap]) await c.my.page('p1');
+    say(rati);
+    say(lap);
+    await settle();
+    const { presence } = await yeyo.my.chatView('c-y');
+    assert.deepEqual(
+      presence.devices.map((d) => ({ device: d.device, chats: d.chats.map((c) => c.chat).sort(), closedChats: d.closedChats })),
+      [
+        { device: 'dy', chats: ['c-y'], closedChats: 60 },
+        { device: 'dr', chats: ['c-r', 'c-r-7'], closedChats: 59 },
+        { device: 'dz', chats: ['c-z'], closedChats: 60 },
+      ],
+      'this device first, then every other one, each with the chats open now',
+    );
+    assert.ok(presence.devices.every((d) => d.chats.every((c) => c.live)));
+    const strip = (await yeyo.my.page('p1')).presence.devices.find((d) => d.device === 'dr');
+    assert.equal(strip?.chats.length, 61, "the person's strip still lists the chats touched lately");
+    assert.equal(strip?.closedChats, undefined);
+  } finally {
+    yeyo.close();
+    rati.close();
+    lap.close();
   }
 });
 
