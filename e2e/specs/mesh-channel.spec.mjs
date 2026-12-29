@@ -217,8 +217,12 @@ export default async ({ check, peers: { yeyo, ana } }) => {
     await his.viewport(width, height);
     await his.goto(`/?project=${pid}&view=channel`, 1000);
     await his.waitFor(onMessage(POST, 'return true'), { label: `the stream in Spanish, light, at ${width} px`, timeout: 30_000 });
-    // The box sticks over the end of the stream: opened there, the last line is above it
-    const last = await his.eval(`return Math.round(document.querySelector('.ch-foot').getBoundingClientRect().top - document.querySelector('.ch-stream > :nth-last-child(2)').getBoundingClientRect().bottom)`);
+    // The box sticks over the end of the stream: opened there, the last line is above it. Waited
+    // for, not read once: the box's height is measured by an observer after the first paint and the
+    // stream re-places its end when it lands, which on a loaded runner came after the message did
+    const lastLine = `return Math.round(document.querySelector('.ch-foot').getBoundingClientRect().top - document.querySelector('.ch-stream > :nth-last-child(2)').getBoundingClientRect().bottom)`;
+    const settled = await his.waitFor(`const gap = (() => { ${lastLine} })(); return gap >= 0 ? { gap } : null`, { label: `the last line of the stream above the box at ${width} px`, timeout: 5_000 }).catch(() => null);
+    const last = settled ? settled.gap : await his.eval(lastLine);
     check(last >= 0, `the last line of the stream is not under the box (${last} px)`);
     await his.shot(`mesh-channel-${width}-light-es`);
     // Every tab that carries a figure (Resumen, Personas and Ajustes never do) with two digits
